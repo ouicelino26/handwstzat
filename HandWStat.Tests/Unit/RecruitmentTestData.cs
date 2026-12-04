@@ -10,7 +10,9 @@ namespace HandWStat.Tests.Unit;
 //  - Every int default is GLOBALLY distinct across all five DTOs. Because
 //    every feature extractor receives a single RecruitmentSourceRow bundling all
 //    DTOs, a cross-DTO collision (e.g. Global.InterceptionCount == Defense.Interceptions)
-//    would let a bug that reads from the wrong DTO pass silently.
+//    would let a bug that reads from the wrong DTO pass silently. Distinct ints also
+//    detect within-DTO swaps (e.g. TurnoverCount vs AssistCount) since banding gives
+//    each field a unique value.
 //  - Integer values are assigned by band so the source DTO is immediately
 //    recognisable at a glance:
 //      Global simple counts : 51–60
@@ -22,8 +24,12 @@ namespace HandWStat.Tests.Unit;
 //      Global.totalGoals    = goalCount + penaltyGoalCount  (51+52 = 103)
 //      Global.shotAttempts  = ≥ totalGoals                  (104)
 //      Offense.totalButs    = buts + buts7m                 (71+72 = 143)
-//      Goalkeeper.tirsSubis ≥ arrets + butsPris             (110+112+1 = 223)
-//  - double defaults are distinct and non-zero (all in (0,1), no int collision).
+//      Goalkeeper.tirsSubis ≥ arrets+arretsPenalty+butsPris+butsPenalty  (110+111+112+113+1 = 447)
+//  - Global rate defaults are on the 0-100 scale (NormalizeRate is a pass-through;
+//    see Services/DemoDataFactory.cs and Components/Pages/Teams.razor:1267):
+//      penaltySuccessRate = 73.0, shotSuccessRate = 68.0, goalkeeperSaveRate = 65.0
+//    These are distinct from each other and from Offense/Goalkeeper DTO rate fields
+//    (which live on separate DTOs and remain on [0,1] scale).
 //  - playerId, matchesPlayed, and playingTimeMinutes are exempt: they are
 //    structural/realistic values (handball season ~10 matches, ~420 min) rather
 //    than feature-source discriminators.
@@ -35,6 +41,7 @@ internal static class RecruitmentTestData
     // Simple counts: 51–60 band.
     // totalGoals = 51+52 = 103 (coherent; exempt from band).
     // shotAttempts = 104 (≥ totalGoals=103 and ≥ penaltyAttempts=59; exempt from band).
+    // Rate fields are on the 0-100 scale (see header comment above).
     public static PlayerGlobalStatsDto Global(
         int playerId = 1,
         int matchesPlayed = 10,                // exempt — realistic handball season value
@@ -50,7 +57,10 @@ internal static class RecruitmentTestData
         int openShotAttempts = 58,
         int shotAttempts = 104,                // ≥ totalGoals=103 (coherent; exempt)
         int penaltyAttempts = 59,
-        int shotsFaced = 60)
+        int shotsFaced = 60,
+        double penaltySuccessRate = 73.0,      // 0-100 scale, distinct from shotSuccessRate/goalkeeperSaveRate
+        double shotSuccessRate = 68.0,         // 0-100 scale
+        double goalkeeperSaveRate = 65.0)      // 0-100 scale
         => new PlayerGlobalStatsDto
         {
             PlayerId = playerId,
@@ -68,6 +78,9 @@ internal static class RecruitmentTestData
             ShotAttempts = shotAttempts,
             PenaltyAttempts = penaltyAttempts,
             ShotsFaced = shotsFaced,
+            PenaltySuccessRate = penaltySuccessRate,
+            ShotSuccessRate = shotSuccessRate,
+            GoalkeeperSaveRate = goalkeeperSaveRate,
         };
 
     // ── PlayerOffenseStatsDto ────────────────────────────────────────────────
@@ -132,7 +145,8 @@ internal static class RecruitmentTestData
 
     // ── PlayerGoalkeeperStatsDto ─────────────────────────────────────────────
     // Simple counts: 110–121 band.
-    // tirsSubis = arrets + butsPris + 1 = 110+112+1 = 223 (coherent; exempt from band).
+    // tirsSubis = arrets+arretsPenalty+butsPris+butsPenalty+1 = 110+111+112+113+1 = 447
+    //   (coherent; exempt from band). Includes all four terms per AnalyticsCalculationService:118.
     // ArretsPenalty=111 and ButsPenalty=113 are both > 0 → penalty-save-rate denominator
     // (ArretsPenalty + ButsPenalty = 224) is non-zero.
     public static PlayerGoalkeeperStatsDto Goalkeeper(
@@ -149,7 +163,7 @@ internal static class RecruitmentTestData
         int tirsLoupes = 119,
         int passeDecisives = 120,
         int mauvaisePasse = 121,
-        int tirsSubis = 223,                   // ≥ arrets+butsPris=222 (coherent; exempt)
+        int tirsSubis = 447,                   // ≥ arrets+arretsPenalty+butsPris+butsPenalty=446 (coherent; exempt)
         double tauxReussiteTir = 0.44,
         double tauxArret = 0.56)
         => new PlayerGoalkeeperStatsDto

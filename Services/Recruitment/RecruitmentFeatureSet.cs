@@ -9,8 +9,11 @@ namespace HandWStat.Services.Recruitment;
 // Rules (extends AnalyticsCalculationService contract):
 //  - double? where null means NotApplicable. Never return 0 as a proxy for N/A.
 //  - All DTO accesses are null-guarded; a missing thematic block → null.
-//  - Rate features (IsRate = true) are mode-independent: they are ratios that
-//    do not depend on PlayingTimeMinutes or MatchesPlayed.
+//  - Some features are mode-independent: their numerator and denominator are both
+//    counts from the same period, so dividing by time or matches cancels out.
+//    IsRate = true means "display as percentage (0-100)". A mode-independent feature
+//    may have IsRate = false (e.g. C9 ASSIST_TURNOVER_RATIO is a ratio, not a %).
+//    Do NOT use IsRate to gate mode-independent logic; use the feature's lambda instead.
 //  - NormalizeCount handles both Per60 and PerMatch from a single call site.
 //  - Reuses AnalyticsCalculationService helpers for all rate computations;
 //    no formula is reimplemented here (§6.5 of the design spec).
@@ -65,9 +68,12 @@ public static class RecruitmentFeatureSet
                     row.Global.GoalCount, row.Global.OpenShotAttempts)),
 
             // C8 — % tirs 7m (rate, mode-independent)
-            // Source: PlayerGlobalStatsDto.PenaltySuccessRate (API-provided, may be in [0,1])
+            // Source: PlayerGlobalStatsDto.PenaltySuccessRate (API-provided, 0-100 scale)
+            // Guard: null when PenaltyAttempts = 0 → never-took-a-7m is not "0% penalty taker".
+            // Same logic as GK_SAVE_RATE on TirsSubis = 0 (see §6.5 / house contract).
             new("PENALTY_RATE", "% tirs 7m", true, false,
-                (row, _) => NormalizeRate(row.Global.PenaltySuccessRate)),
+                (row, _) => row.Global.PenaltyAttempts <= 0 ? null
+                    : NormalizeRate(row.Global.PenaltySuccessRate)),
 
             // C9 — Ratio PD/PDB (ratio, mode-independent, null when no turnovers)
             // Source: ComputeAssistTurnoverRatio(AssistCount, TurnoverCount) — CAT-05
@@ -130,9 +136,11 @@ public static class RecruitmentFeatureSet
                 (row, mode) => NormalizeCount(row.Global.TotalGoals, row, mode)),
 
             // D2 — % tirs global (rate, mode-independent, display only)
-            // Source: PlayerGlobalStatsDto.ShotSuccessRate (API-provided, may be in [0,1])
+            // Source: PlayerGlobalStatsDto.ShotSuccessRate (API-provided, 0-100 scale)
+            // Guard: null when ShotAttempts = 0 → no attempts is not "0% shooter".
             new("SHOT_RATE", "% tirs global", true, false,
-                (row, _) => NormalizeRate(row.Global.ShotSuccessRate)),
+                (row, _) => row.Global.ShotAttempts <= 0 ? null
+                    : NormalizeRate(row.Global.ShotSuccessRate)),
         }.AsReadOnly();
 
     // ── Goalkeeper — all clustered (9) ────────────────────────────────────────
@@ -247,14 +255,18 @@ public static class RecruitmentFeatureSet
     }
 
     /// <summary>
-    /// Normalizes an API-provided rate to the 0-100 scale.
-    /// A value in [0, 1] is multiplied by 100; a value already above 1 is kept as-is.
-    /// Returns null for negative values (invalid / no data).
+    /// Passes an API-provided rate through unchanged (the API already delivers 0-100):
+    ///   - Services/DemoDataFactory.cs:117,125,137,149,160 populate ShotSuccessRate and
+    ///     PenaltySuccessRate with values such as 40.0, 77.8, 72.7, 75.0, 62.5.
+    ///   - Components/Pages/Teams.razor:1267 appends "%" to the raw value without multiplying.
+    /// If this assumption ever turns out wrong, players would show ~0.5% instead of 50% —
+    /// glaringly wrong and caught in seconds, which is a safer failure mode than silent inflation.
+    /// Returns null for negative values (impossible / no data sentinel).
     /// </summary>
     public static double? NormalizeRate(double apiRate)
     {
         if (apiRate < 0) return null;
-        return apiRate <= 1.0 ? apiRate * 100.0 : apiRate;
+        return apiRate;
     }
 
     /// <summary>

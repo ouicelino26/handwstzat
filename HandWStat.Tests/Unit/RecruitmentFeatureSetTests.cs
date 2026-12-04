@@ -9,15 +9,14 @@ namespace HandWStat.Tests.Unit;
 // Design rules for these tests:
 //  - Mapping tests (one per feature in §7.3/§7.4) use RecruitmentTestData.Row() with
 //    globally-unique default ints so a cross-DTO read produces a detectably wrong value.
-//  - PerMatch mode is used for count features (uses raw counts directly) so the
-//    expected value is simply count / 10 (MatchesPlayed = 10 in the fixture).
-//  - Rate features (IsRate = true) are mode-independent; their mapping tests verify
-//    the correct source field is read.
-//  - Global's PenaltySuccessRate and ShotSuccessRate default to 0.0 (not set by
-//    fixture). To distinguish them from each other and from non-Global sources, the
-//    mapping tests for C8 and D2 set a non-zero value on the specific field under test.
-//    All other DTOs' rate fields are non-zero in the fixture (Offense: 0.45/0.67,
-//    Goalkeeper: 0.44/0.56), so a cross-DTO read would produce a different value.
+//    Within-DTO swaps are also detected because banding gives each field a unique int.
+//  - PerMatch mode is used for most count mapping tests (expected = count / 10).
+//    Representative features also carry a Per60 assertion to pin the /60 arithmetic.
+//  - Rate features are mode-independent; mapping tests run both Per60 and PerMatch and
+//    assert equal results.
+//  - Global rate fields (PenaltySuccessRate = 73.0, ShotSuccessRate = 68.0) are now
+//    banded into the fixture on the 0-100 scale (NormalizeRate is a pass-through).
+//    C8 and D2 mapping tests use the fixture directly — no local overrides needed.
 //  - Eligibility tests construct PlayerGlobalStatsDto directly (bypassing the fixture)
 //    because they need specific PlayingTimeMinutes/MatchesWithPlayingTime/MatchesPlayed
 //    values that the fixture does not expose as parameters.
@@ -54,17 +53,13 @@ public class RecruitmentFeatureSetTests
     [Fact]
     public void All_Field_OrdersClusteredBeforeDisplayOnly()
     {
+        // FeatureVector.Raw column order is load-bearing for every task that indexes
+        // into ScaledMatrix. Assert exact sequence, not just set membership.
         var all = RecruitmentFeatureSet.All(RecruitmentPopulation.Field);
-        var clusteredCodes = RecruitmentFeatureSet.FieldClustered.Select(f => f.Code).ToHashSet();
-        var displayOnlyCodes = new HashSet<string> { "TOTAL_GOALS", "SHOT_RATE" };
-
-        // First 15 must all be clustered
-        for (int i = 0; i < 15; i++)
-            Assert.Contains(all[i].Code, clusteredCodes);
-
-        // Last 2 must be display-only
-        Assert.Contains(all[15].Code, displayOnlyCodes);
-        Assert.Contains(all[16].Code, displayOnlyCodes);
+        var expectedCodes = RecruitmentFeatureSet.FieldClustered.Select(f => f.Code)
+            .Concat(RecruitmentFeatureSet.FieldDisplayOnly.Select(f => f.Code))
+            .ToList();
+        Assert.Equal(expectedCodes, all.Select(f => f.Code).ToList());
     }
 
     [Fact]
@@ -88,13 +83,15 @@ public class RecruitmentFeatureSetTests
     // ══════════════════════════════════════════════════════════════════════════
 
     [Theory]
-    [InlineData(0.75, 75.0)]
-    [InlineData(56.1, 56.1)]
-    [InlineData(1.0, 100.0)]
-    [InlineData(0.0, 0.0)]
-    public void RateFeatures_AreNormalizedTo0To100(double api, double expected)
+    [InlineData(0.75, 0.75)]   // small value: passed through, NOT multiplied by 100
+    [InlineData(56.1, 56.1)]   // typical handball rate on 0-100 scale: unchanged
+    [InlineData(1.0, 1.0)]     // exactly 1.0: passed through (not inflated to 100)
+    [InlineData(73.0, 73.0)]   // realistic 7m rate on 0-100 scale (fixture default)
+    [InlineData(0.0, 0.0)]     // zero: passed through
+    public void NormalizeRate_IsPassThrough_ForNonNegativeInput(double api, double expected)
     {
-        // NormalizeRate returns double? but for non-negative inputs it is never null.
+        // NormalizeRate is a pass-through. The API already delivers rates on 0-100.
+        // Evidence: DemoDataFactory.cs:117,125,137,149,160; Teams.razor:1267.
         double? result = RecruitmentFeatureSet.NormalizeRate(api);
         Assert.NotNull(result);
         Assert.Equal(expected, result.Value, precision: 10);
@@ -117,6 +114,19 @@ public class RecruitmentFeatureSetTests
             new PlayerGlobalStatsDto { PlayingTimeMinutes = 0, MatchesPlayed = 10 },
             null, null, null, null);
         Assert.Null(RecruitmentFeatureSet.NormalizeCount(10, row, NormalizationMode.Per60));
+    }
+
+    [Fact]
+    public void NormalizeCount_Per60_ReturnsCountDividedByTimeScaledTo60()
+    {
+        // 42 / 180 * 60 = 14.0 — if the multiplier were 90 or if it divided by MatchesPlayed
+        // instead of PlayingTimeMinutes, this assertion catches it immediately.
+        var row = new RecruitmentSourceRow(
+            new PlayerGlobalStatsDto { PlayingTimeMinutes = 180, MatchesPlayed = 10 },
+            null, null, null, null);
+        double? result = RecruitmentFeatureSet.NormalizeCount(42, row, NormalizationMode.Per60);
+        Assert.NotNull(result);
+        Assert.Equal(14.0, result.Value, precision: 10);
     }
 
     [Fact]
@@ -211,9 +221,14 @@ public class RecruitmentFeatureSetTests
     public void GoalsInPlay_UsesGlobalGoalCount() // C1
     {
         // Global.GoalCount = 51 (band 51-60, distinct from Offense.Buts=71 etc.)
+        // PTM = 420, MatchesPlayed = 10.
         var row = RecruitmentTestData.Row(global: RecruitmentTestData.Global());
         var feature = RecruitmentFeatureSet.FieldClustered.Single(f => f.Code == "GOALS_IN_PLAY");
         Assert.Equal<double?>(51.0 / 10.0, feature.Extract(row, NormalizationMode.PerMatch));
+        // Per60: 51 / 420 * 60 = 7.285714... — pins the /60 multiplier and divisor
+        double? per60 = feature.Extract(row, NormalizationMode.Per60);
+        Assert.NotNull(per60);
+        Assert.Equal(51.0 / 420.0 * 60.0, per60.Value, precision: 10);
     }
 
     [Fact]
@@ -232,6 +247,10 @@ public class RecruitmentFeatureSetTests
         var row = RecruitmentTestData.Row(global: RecruitmentTestData.Global());
         var feature = RecruitmentFeatureSet.FieldClustered.Single(f => f.Code == "ASSISTS");
         Assert.Equal<double?>(53.0 / 10.0, feature.Extract(row, NormalizationMode.PerMatch));
+        // Per60: 53 / 420 * 60
+        double? per60 = feature.Extract(row, NormalizationMode.Per60);
+        Assert.NotNull(per60);
+        Assert.Equal(53.0 / 420.0 * 60.0, per60.Value, precision: 10);
     }
 
     [Fact]
@@ -281,15 +300,24 @@ public class RecruitmentFeatureSetTests
     [Fact]
     public void PenaltyRate_UsesGlobalPenaltySuccessRate() // C8
     {
-        // Global.PenaltySuccessRate is set to 0.73 to distinguish it from
-        // Global.ShotSuccessRate (default 0.0) and from Offense.TauxReussitePenalty (0.67).
-        // NormalizeRate(0.73) = 73.0 (in [0,1] → × 100)
-        var global = RecruitmentTestData.Global();
-        global.PenaltySuccessRate = 0.73;
-        var row = RecruitmentTestData.Row(global: global);
+        // Global.PenaltySuccessRate = 73.0 (fixture default, 0-100 scale).
+        // Global.PenaltyAttempts = 59 (non-zero → result is non-null).
+        // NormalizeRate is a pass-through: 73.0 → 73.0.
+        var row = RecruitmentTestData.Row(global: RecruitmentTestData.Global());
         var feature = RecruitmentFeatureSet.FieldClustered.Single(f => f.Code == "PENALTY_RATE");
         Assert.Equal<double?>(73.0, feature.Extract(row, NormalizationMode.PerMatch));
         Assert.Equal<double?>(73.0, feature.Extract(row, NormalizationMode.Per60));
+    }
+
+    [Fact]
+    public void PenaltyRate_ZeroPenaltyAttempts_ReturnsNull() // C8 — no data ≠ bad penalty taker
+    {
+        // A player who never took a 7m must not appear as "0% penalty taker" in K-Means.
+        var global = RecruitmentTestData.Global(penaltyAttempts: 0);
+        var row = RecruitmentTestData.Row(global: global);
+        var feature = RecruitmentFeatureSet.FieldClustered.Single(f => f.Code == "PENALTY_RATE");
+        Assert.Null(feature.Extract(row, NormalizationMode.PerMatch));
+        Assert.Null(feature.Extract(row, NormalizationMode.Per60));
     }
 
     [Fact]
@@ -344,6 +372,10 @@ public class RecruitmentFeatureSetTests
             defense: RecruitmentTestData.Defense());
         var feature = RecruitmentFeatureSet.FieldClustered.Single(f => f.Code == "BLOCKS");
         Assert.Equal<double?>(82.0 / 10.0, feature.Extract(row, NormalizationMode.PerMatch));
+        // Per60: 82 / 420 * 60 — exercises a Defense-sourced count in Per60 mode
+        double? per60 = feature.Extract(row, NormalizationMode.Per60);
+        Assert.NotNull(per60);
+        Assert.Equal(82.0 / 420.0 * 60.0, per60.Value, precision: 10);
     }
 
     [Fact]
@@ -385,15 +417,23 @@ public class RecruitmentFeatureSetTests
     [Fact]
     public void ShotRate_UsesGlobalShotSuccessRate() // D2
     {
-        // Global.ShotSuccessRate is set to 0.68 to distinguish it from
-        // Global.PenaltySuccessRate (default 0.0) and Offense.TauxReussiteTir (0.45).
-        var global = RecruitmentTestData.Global();
-        global.ShotSuccessRate = 0.68;
-        var row = RecruitmentTestData.Row(global: global);
+        // Global.ShotSuccessRate = 68.0 (fixture default, 0-100 scale).
+        // Global.ShotAttempts = 104 (non-zero → result is non-null).
+        // NormalizeRate is a pass-through: 68.0 → 68.0.
+        var row = RecruitmentTestData.Row(global: RecruitmentTestData.Global());
         var feature = RecruitmentFeatureSet.FieldDisplayOnly.Single(f => f.Code == "SHOT_RATE");
-        // NormalizeRate(0.68) = 68.0
         Assert.Equal<double?>(68.0, feature.Extract(row, NormalizationMode.PerMatch));
         Assert.Equal<double?>(68.0, feature.Extract(row, NormalizationMode.Per60));
+    }
+
+    [Fact]
+    public void ShotRate_ZeroShotAttempts_ReturnsNull() // D2 — no attempts is not "0% shooter"
+    {
+        var global = RecruitmentTestData.Global(shotAttempts: 0);
+        var row = RecruitmentTestData.Row(global: global);
+        var feature = RecruitmentFeatureSet.FieldDisplayOnly.Single(f => f.Code == "SHOT_RATE");
+        Assert.Null(feature.Extract(row, NormalizationMode.PerMatch));
+        Assert.Null(feature.Extract(row, NormalizationMode.Per60));
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -425,12 +465,12 @@ public class RecruitmentFeatureSetTests
     [Fact]
     public void GkShotsFaced_UsesGoalkeeperTirsSubis() // G3
     {
-        // Goalkeeper.TirsSubis = 223 (coherent exempt = Arrets+ButsPris+1 = 110+112+1)
+        // Goalkeeper.TirsSubis = 447 (coherent: Arrets+ArretsPenalty+ButsPris+ButsPenalty+1 = 110+111+112+113+1)
         var row = RecruitmentTestData.Row(
             global: RecruitmentTestData.Global(),
             goalkeeper: RecruitmentTestData.Goalkeeper());
         var feature = RecruitmentFeatureSet.GoalkeeperClustered.Single(f => f.Code == "GK_SHOTS_FACED");
-        Assert.Equal<double?>(223.0 / 10.0, feature.Extract(row, NormalizationMode.PerMatch));
+        Assert.Equal<double?>(447.0 / 10.0, feature.Extract(row, NormalizationMode.PerMatch));
     }
 
     [Fact]
@@ -459,12 +499,12 @@ public class RecruitmentFeatureSetTests
     public void GkSaveRate_UsesGoalkeeperArretsAndTirsSubis() // G6
     {
         // ComputeTotalSaveRate(Arrets + ArretsPenalty, TirsSubis)
-        // = (110 + 111) / 223 * 100 = 221/223 * 100
+        // = (110 + 111) / 447 * 100 = 221/447 * 100 ≈ 49.4% (realistic)
         var row = RecruitmentTestData.Row(
             global: RecruitmentTestData.Global(),
             goalkeeper: RecruitmentTestData.Goalkeeper());
         var feature = RecruitmentFeatureSet.GoalkeeperClustered.Single(f => f.Code == "GK_SAVE_RATE");
-        double expected = 221.0 / 223.0 * 100.0;
+        double expected = 221.0 / 447.0 * 100.0;
         double? resultPerMatch = feature.Extract(row, NormalizationMode.PerMatch);
         double? resultPer60   = feature.Extract(row, NormalizationMode.Per60);
         Assert.NotNull(resultPerMatch);
@@ -490,6 +530,27 @@ public class RecruitmentFeatureSetTests
         Assert.NotNull(resultPer60);
         Assert.Equal(expected, resultPerMatch.Value, precision: 10);
         Assert.Equal(expected, resultPer60.Value,   precision: 10);
+    }
+
+    [Fact]
+    public void GkSaveRate_ZeroTirsSubis_ReturnsNull() // G6 — undefined when no shots faced
+    {
+        var gk = RecruitmentTestData.Goalkeeper(tirsSubis: 0);
+        var row = RecruitmentTestData.Row(global: RecruitmentTestData.Global(), goalkeeper: gk);
+        var feature = RecruitmentFeatureSet.GoalkeeperClustered.Single(f => f.Code == "GK_SAVE_RATE");
+        Assert.Null(feature.Extract(row, NormalizationMode.PerMatch));
+        Assert.Null(feature.Extract(row, NormalizationMode.Per60));
+    }
+
+    [Fact]
+    public void GkPenaltySaveRate_ZeroPenaltyShotsFaced_ReturnsNull() // G7 — undefined when no penalties faced
+    {
+        // ArretsPenalty=0 AND ButsPenalty=0 → denominator = 0 → null
+        var gk = RecruitmentTestData.Goalkeeper(arretsPenalty: 0, butsPenalty: 0);
+        var row = RecruitmentTestData.Row(global: RecruitmentTestData.Global(), goalkeeper: gk);
+        var feature = RecruitmentFeatureSet.GoalkeeperClustered.Single(f => f.Code == "GK_PENALTY_SAVE_RATE");
+        Assert.Null(feature.Extract(row, NormalizationMode.PerMatch));
+        Assert.Null(feature.Extract(row, NormalizationMode.Per60));
     }
 
     [Fact]
@@ -547,10 +608,14 @@ public class RecruitmentFeatureSetTests
     // ══════════════════════════════════════════════════════════════════════════
 
     [Theory]
-    [InlineData(NormalizationMode.Per60, EligibilityPreset.Large,  119, 5, 5, false)]
-    [InlineData(NormalizationMode.Per60, EligibilityPreset.Large,  120, 5, 5, true)]
-    [InlineData(NormalizationMode.Per60, EligibilityPreset.Strict, 299, 10, 10, false)]
-    [InlineData(NormalizationMode.PerMatch, EligibilityPreset.Large, 0, 0, 5, true)]
+    [InlineData(NormalizationMode.Per60,    EligibilityPreset.Large,  119, 5,  5,  false)] // PTM below Large threshold
+    [InlineData(NormalizationMode.Per60,    EligibilityPreset.Large,  120, 5,  5,  true)]  // PTM at exact Large threshold
+    [InlineData(NormalizationMode.Per60,    EligibilityPreset.Strict, 299, 10, 10, false)] // PTM below Strict threshold
+    [InlineData(NormalizationMode.Per60,    EligibilityPreset.Strict, 300, 10, 10, true)]  // PTM at exact Strict threshold
+    [InlineData(NormalizationMode.Per60,    EligibilityPreset.Strict, 300, 9,  10, false)] // PTM passes but MWPT < 10
+    [InlineData(NormalizationMode.PerMatch, EligibilityPreset.Large,  0,   0,  5,  true)]  // PerMatch/Large: MP=5 ≥ 5
+    [InlineData(NormalizationMode.PerMatch, EligibilityPreset.Strict, 0,   0,  9,  false)] // PerMatch/Strict: MP=9 < 10
+    [InlineData(NormalizationMode.PerMatch, EligibilityPreset.Strict, 0,   0,  10, true)]  // PerMatch/Strict: MP=10 ≥ 10
     public void Evaluate_AppliesPresetThresholds(
         NormalizationMode mode, EligibilityPreset preset,
         double playingTimeMinutes, int matchesWithPlayingTime, int matchesPlayed, bool expected)
