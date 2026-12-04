@@ -32,7 +32,10 @@ namespace HandWStat.Tests.Unit;
 //   Label_NegativeShotStopping_IsGardienneEnDifficulte
 //       → Returns "Mur" (ignores sign)
 //   Label_ExposureDominant_OnlyWhenNoOtherAxisQualifies
-//       → Case 1: returns "Profil médian" or wrong name; Case 2: "Gardienne très sollicitée" as primary
+//       → Case 1: returns "Profil médian" or wrong name;
+//         Case 2: "Gardienne très sollicitée" as primary (or just "Mur" with no qualifier)
+//   Label_ExposureAsSecondaryQualifier_IsRetained
+//       → Returns "Mur" (exposure suppressed as secondary) instead of full composite string
 //   Label_SecondAxisAboveThreshold_IsAppendedAsQualifier
 //       → Returns "Scoreuse" without qualifier
 //   CanonicalOrder_SortsFieldByOffensiveProduction
@@ -195,8 +198,23 @@ public class RecruitmentClusterLabelerTests
         axes2["GK_SHOT_STOPPING"] = 0.7;
 
         var label2 = ClusterLabeler.Label(axes2, RecruitmentPopulation.Goalkeeper);
-        // Primary name must come from GK_SHOT_STOPPING, not GK_EXPOSURE
-        Assert.Equal("Mur", label2.Split(" · ")[0]);
+        // Full string: GK_SHOT_STOPPING primary, GK_EXPOSURE secondary qualifier
+        Assert.Equal("Mur · gardienne très sollicitée", label2);
+    }
+
+    [Fact]
+    public void Label_ExposureAsSecondaryQualifier_IsRetained()
+    {
+        // GK_SHOT_STOPPING=0.9 dominant → "Mur"
+        // GK_EXPOSURE=0.7 secondary (above threshold) → "gardienne très sollicitée"
+        // A broken implementation that suppresses GK_EXPOSURE as secondary would return "Mur".
+        var axes = ClusterLabeler.AxisNames(RecruitmentPopulation.Goalkeeper)
+            .ToDictionary(a => a, _ => 0.0);
+        axes["GK_SHOT_STOPPING"] = 0.9;
+        axes["GK_EXPOSURE"]      = 0.7;
+
+        Assert.Equal("Mur · gardienne très sollicitée",
+            ClusterLabeler.Label(axes, RecruitmentPopulation.Goalkeeper));
     }
 
     [Fact]

@@ -55,6 +55,25 @@ public static class ClusterLabeler
             [("GK_RELAUNCH_ASSISTS", false), ("GK_BALL_LOSSES", true)]),
     ];
 
+    // ── Cached axis-name lists and definition-order lookups ──────────────────
+    // These are computed once and reused; Label and AxisNames are called once
+    // per cluster per render cycle, so the per-call Dictionary allocations add
+    // up and the static shape is consistent with the rest of the table-driven design.
+
+    private static readonly IReadOnlyList<string> _fieldAxisNames =
+        Array.AsReadOnly(FieldAxes.Select(a => a.Name).ToArray());
+
+    private static readonly IReadOnlyList<string> _gkAxisNames =
+        Array.AsReadOnly(GkAxes.Select(a => a.Name).ToArray());
+
+    // Index of each axis in its population's definition array; used as the
+    // tie-break key when two axes share the same |score|.
+    private static readonly Dictionary<string, int> _fieldDefOrder =
+        FieldAxes.Select((a, i) => (a.Name, i)).ToDictionary(x => x.Name, x => x.i);
+
+    private static readonly Dictionary<string, int> _gkDefOrder =
+        GkAxes.Select((a, i) => (a.Name, i)).ToDictionary(x => x.Name, x => x.i);
+
     // ── Name lookup table: (axis, positive) → French label ──────────────────
 
     private static readonly Dictionary<(string Axis, bool Positive), string> NameTable =
@@ -90,11 +109,8 @@ public static class ClusterLabeler
     /// Returns the axis names for the population, in definition order.
     /// Field: 6 axes.  Goalkeeper: 5 axes (including GK_EXPOSURE).
     /// </summary>
-    public static IReadOnlyList<string> AxisNames(RecruitmentPopulation population)
-    {
-        var defs = population == RecruitmentPopulation.Field ? FieldAxes : GkAxes;
-        return Array.AsReadOnly(defs.Select(a => a.Name).ToArray());
-    }
+    public static IReadOnlyList<string> AxisNames(RecruitmentPopulation population) =>
+        population == RecruitmentPopulation.Field ? _fieldAxisNames : _gkAxisNames;
 
     /// <summary>
     /// Computes axis scores from a centroid z-score vector.
@@ -138,12 +154,7 @@ public static class ClusterLabeler
     /// </summary>
     public static string Label(IReadOnlyDictionary<string, double> axes, RecruitmentPopulation population)
     {
-        var defs = population == RecruitmentPopulation.Field ? FieldAxes : GkAxes;
-
-        // Build order index for deterministic tie-breaking
-        var defOrder = new Dictionary<string, int>(defs.Length);
-        for (int i = 0; i < defs.Length; i++)
-            defOrder[defs[i].Name] = i;
+        var defOrder = population == RecruitmentPopulation.Field ? _fieldDefOrder : _gkDefOrder;
 
         // Collect axes above threshold, sorted by |score| desc then by definition order
         var above = axes
@@ -154,7 +165,14 @@ public static class ClusterLabeler
 
         if (above.Count == 0) return "Profil médian";
 
-        // Find dominant: skip GK_EXPOSURE if any non-exposure axis is above threshold
+        // GK_EXPOSURE is a pure volume axis: a keeper who faces many shots is not thereby
+        // good or bad.  It therefore cannot be the dominant axis while a real quality axis
+        // also qualifies — that would let volume masquerade as quality.
+        // However, as a secondary qualifier it is *conditioning* a quality claim made by the
+        // dominant axis ("Mur · gardienne très sollicitée" means high save rate under heavy
+        // fire), which is materially useful context, not a misleading quality judgement.
+        // So GK_EXPOSURE is excluded from the dominant slot only when another axis is above
+        // threshold, but remains eligible as a secondary qualifier.
         var nonExposure = above.Where(kv => kv.Key != "GK_EXPOSURE").ToList();
         var dominant = nonExposure.Count > 0 ? nonExposure[0] : above[0];
 
