@@ -360,15 +360,20 @@ chaque axe étant la **moyenne** (pas la somme) des z de ses features :
 | Étanchéité | G4 (inversée), G5 (inversée) | + |
 | Relance | G9, G8 (inversée) | + |
 
-Le nom découle du couple (axe dominant, signe de l'axe dominant). La table complète est en Tâche 7 de ce plan.
+**Règle de nommage, commune aux deux populations.** Le nom découle du couple
+(axe dominant en valeur absolue, signe de cet axe) ; quand un second axe dépasse lui aussi
+le seuil de 0,5, il ajoute un qualificatif. Le signe compte : un axe dominant négatif ne
+donne jamais le nom de son versant positif — un « Arrêt pur » très inférieur à la moyenne
+donne « Gardienne en difficulté », pas « Mur ». Si tous les axes sont sous 0,5 en valeur
+absolue → « Profil médian ». La table complète des couples (axe, signe) est en Tâche 7 du
+plan d'implémentation.
 
-Le nom découle des deux axes dominants en valeur absolue, par table de règles — par
-exemple volume offensif fort + sécurité forte → « Scoreuse fiable », volume offensif fort +
-sécurité faible → « Scoreuse volumineuse », création dominante → « Créatrice », volume
-défensif dominant → « Spécialiste défense » ; pour les gardiennes arrêt pur dominant →
-« Mur », spécialité 7m dominante → « Spécialiste 7m », relance dominante → « Relanceuse »,
-exposition dominante → « Gardienne très sollicitée ». Si tous les axes sont sous 0,5 en
-valeur absolue → « Profil médian ».
+Exemples, joueuses de champ : volume offensif fort + sécurité forte → « Scoreuse fiable »,
+volume offensif fort + sécurité faible → « Scoreuse volumineuse », création dominante →
+« Créatrice », volume défensif dominant → « Spécialiste défense ».
+Exemples, gardiennes : arrêt pur dominant → « Mur », spécialité 7m dominante →
+« Spécialiste 7m », relance dominante → « Relanceuse », exposition dominante →
+« Gardienne très sollicitée ».
 
 Le nom est toujours accompagné du tableau des centroïdes. Il oriente, il ne tranche pas.
 
