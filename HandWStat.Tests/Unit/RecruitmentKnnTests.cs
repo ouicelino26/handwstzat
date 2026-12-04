@@ -14,6 +14,8 @@ namespace HandWStat.Tests.Unit;
 //   - Formula: (1 - cosineDistance / 2) * 100.  cosineDistance in [0,2] on mean-
 //     centred data, so result is bounded [0,100]. This fixes the thesis bug where
 //     (1 - cosineDistance) * 100 returns negative values for opposite vectors.
+//   - excludePlayerId is a required non-defaulted int?. Every call site must state
+//     its intent; callers who want no exclusion write null explicitly.
 //
 // Broken-impl column (what a wrong implementation produces instead):
 //   Similarity_IdenticalVectors_Is100               → < 100 or NaN
@@ -22,7 +24,9 @@ namespace HandWStat.Tests.Unit;
 //   Similarity_ZeroNormVector_ReturnsNull            → 100 or NaN/Infinity
 //   Similarity_NeverReturnsNaNOrInfinity             → NaN when all-zero vector
 //   Similarity_StaysWithinZeroToHundred              → values outside [0,100]
-//   Nearest_ExcludesTargetItself                     → target appears in results
+//   Nearest_ExcludesPlayerIdWhenRequested            → reference player appears in results
+//   Nearest_NullExcludePlayerId_ReturnsAllCandidates → PlayerId 0 accidentally excluded
+//   Nearest_ExcludedPlayerIdNotInCandidates          → throws or silently drops a candidate
 //   Nearest_TiedSimilarity_OrdersByPlayerIdAscending → higher PlayerId wins ties
 //   Nearest_FewerCandidatesThanTopN_ReturnsAllAvailable → throws or returns topN
 //   Nearest_AllCandidatesUndefined_ReturnsEmpty      → throws or returns non-empty
@@ -114,21 +118,54 @@ public sealed class RecruitmentKnnTests
     // ── Nearest ───────────────────────────────────────────────────────────────
 
     [Fact]
-    public void Nearest_ExcludesTargetItself()
+    public void Nearest_ExcludesPlayerIdWhenRequested()
     {
-        double[] target = [1.0, 0.0];
-        // Target player has PlayerId = 1.  Pass the SAME array reference so that
-        // the implementation can exclude it by reference equality, mirroring real
-        // usage where target == ScaledMatrix.Values[i] and that exact row appears
-        // in the candidates list.
+        // Pass a CLONE of the reference vector as target so the test proves that
+        // exclusion works via PlayerId comparison, not ReferenceEquals — the exact
+        // failure path of the previous implementation.
+        double[] referenceVector = [1.0, 0.0];
+        double[] target = (double[])referenceVector.Clone();  // different object, same values
+
         var candidates = new List<(int, double[])>
         {
-            (1, target),         // same reference → must be excluded
+            (1, referenceVector),  // different reference from target → ReferenceEquals would miss this
             (2, [0.9, 0.1]),
             (3, [0.8, 0.2]),
         };
-        var result = KnnIndex.Nearest(target, candidates, topN: 5);
+        var result = KnnIndex.Nearest(target, excludePlayerId: 1, candidates, topN: 5);
         Assert.DoesNotContain(result, n => n.PlayerId == 1);
+        // Other candidates must still appear
+        Assert.Equal(2, result.Count);
+    }
+
+    [Fact]
+    public void Nearest_NullExcludePlayerId_ReturnsAllCandidates()
+    {
+        // null means "exclude nothing" — not accidentally excluding PlayerId 0.
+        double[] target = [1.0, 0.0];
+        var candidates = new List<(int, double[])>
+        {
+            (0, [0.9, 0.1]),   // PlayerId 0 — must NOT be excluded
+            (1, [0.8, 0.2]),
+            (2, [0.7, 0.3]),
+        };
+        var result = KnnIndex.Nearest(target, excludePlayerId: null, candidates, topN: 10);
+        Assert.Equal(3, result.Count);
+        Assert.Contains(result, n => n.PlayerId == 0);
+    }
+
+    [Fact]
+    public void Nearest_ExcludedPlayerIdNotInCandidates_ReturnsAllCandidates()
+    {
+        // excludePlayerId that doesn't appear → no candidate silently dropped.
+        double[] target = [1.0, 0.0];
+        var candidates = new List<(int, double[])>
+        {
+            (2, [0.9, 0.1]),
+            (3, [0.8, 0.2]),
+        };
+        var result = KnnIndex.Nearest(target, excludePlayerId: 99, candidates, topN: 10);
+        Assert.Equal(2, result.Count);
     }
 
     [Fact]
@@ -137,14 +174,14 @@ public sealed class RecruitmentKnnTests
         // Both candidates have the identical vector → bit-exact same similarity.
         // Supplied in descending PlayerId order to expose a missing tie-break.
         double[] target = [1.0, 0.0, 0.0];
-        double[] tied   = [0.0, 1.0, 0.0];  // orthogonal → sim = 50 for both
+        double[] tied   = [0.0, 1.0, 0.0];  // orthogonal → sim = 50 for all
         var candidates = new List<(int, double[])>
         {
             (10, (double[])tied.Clone()),
             (5,  (double[])tied.Clone()),
             (3,  (double[])tied.Clone()),
         };
-        var result = KnnIndex.Nearest(target, candidates, topN: 3);
+        var result = KnnIndex.Nearest(target, excludePlayerId: null, candidates, topN: 3);
         Assert.Equal(3, result.Count);
         // Ascending PlayerId: 3, 5, 10
         Assert.Equal(3,  result[0].PlayerId);
@@ -161,7 +198,7 @@ public sealed class RecruitmentKnnTests
             (2, [0.9, 0.1]),
             (3, [0.8, 0.2]),
         };
-        var result = KnnIndex.Nearest(target, candidates, topN: 10);
+        var result = KnnIndex.Nearest(target, excludePlayerId: null, candidates, topN: 10);
         Assert.Equal(2, result.Count);
     }
 
@@ -176,7 +213,7 @@ public sealed class RecruitmentKnnTests
             (2, (double[])zeroNorm.Clone()),
             (3, (double[])zeroNorm.Clone()),
         };
-        var result = KnnIndex.Nearest(target, candidates, topN: 5);
+        var result = KnnIndex.Nearest(target, excludePlayerId: null, candidates, topN: 5);
         Assert.Empty(result);
     }
 }

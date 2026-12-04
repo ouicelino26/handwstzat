@@ -71,15 +71,25 @@ public static class KnnIndex
     /// <paramref name="candidates"/>, sorted by similarity descending then by
     /// <c>PlayerId</c> ascending (total comparator → stable under unstable sort).
     /// <list type="bullet">
+    ///   <item>When <paramref name="excludePlayerId"/> is non-null, that player is
+    ///         excluded by <c>PlayerId</c> comparison. Pass <c>null</c> when scoring
+    ///         a hypothetical vector not present in the cohort.</item>
     ///   <item>Candidates whose similarity is null are silently dropped.</item>
-    ///   <item>The reference player is never returned (matched by reference-equal
-    ///         vector OR by PlayerId when target appears in the list).</item>
     ///   <item>Returns fewer than <paramref name="topN"/> when fewer candidates
     ///         qualify; does not throw.</item>
     /// </list>
     /// </summary>
+    /// <param name="target">Reference feature vector.</param>
+    /// <param name="excludePlayerId">
+    ///   PlayerId to exclude from results, typically the reference player.
+    ///   Required (not optional) so every call site states its intent explicitly;
+    ///   pass <c>null</c> only when no exclusion is desired.
+    /// </param>
+    /// <param name="candidates">Pool to rank.</param>
+    /// <param name="topN">Maximum number of neighbors to return.</param>
     public static IReadOnlyList<Neighbor> Nearest(
         double[] target,
+        int? excludePlayerId,
         IReadOnlyList<(int PlayerId, double[] Vector)> candidates,
         int topN)
     {
@@ -91,13 +101,10 @@ public static class KnnIndex
 
         foreach (var (playerId, vector) in candidates)
         {
-            // Exclude the reference player: identity check on the vector object
-            // covers the common path; a PlayerId check is not performed here
-            // because two players can share the same vector value without being
-            // the same player. The caller is responsible for filtering by ID if
-            // needed. The contract says "never returns the reference player itself"
-            // — here "itself" means the same vector instance passed as target.
-            if (ReferenceEquals(vector, target))
+            // Exclude the reference player by PlayerId. Using PlayerId (not
+            // ReferenceEquals) ensures exclusion is robust against copies and
+            // freshly-transformed vectors.
+            if (excludePlayerId.HasValue && playerId == excludePlayerId.Value)
                 continue;
 
             double? sim = Similarity(target, vector);
