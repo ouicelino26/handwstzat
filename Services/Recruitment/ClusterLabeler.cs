@@ -1,0 +1,224 @@
+using HandWStat.Models.Recruitment;
+
+namespace HandWStat.Services.Recruitment;
+
+// ──────────────────────────────────────────────────────────────────────────────
+// ClusterLabeler — Task 7: profile labelling and canonical cluster ordering
+//
+// Design decisions:
+//  - Absent feature code in axis: skip it, average over those present.
+//    If no features present for an axis → axis score = 0.0 (neutral).
+//  - Equal absolute value tie-break for dominant axis: the axis that appears
+//    first in the axis definition array wins (deterministic, stable).
+//  - GK_EXPOSURE is neutral: never chosen as the primary name when another
+//    axis also exceeds the threshold.  May appear as a secondary qualifier.
+//  - Secondary qualifier has its first character lowercased before concatenation.
+//  - CanonicalOrder tie-breaks: (1) descending key score, (2) descending size,
+//    (3) ascending original index — making the order total and reproducible.
+// ──────────────────────────────────────────────────────────────────────────────
+
+public static class ClusterLabeler
+{
+    // ── Constants ────────────────────────────────────────────────────────────
+
+    public const double DominanceThreshold = 0.5;
+
+    // ── Axis definitions ──────────────────────────────────────────────────────
+
+    private static readonly (string Name, (string Code, bool Inverted)[])[] FieldAxes =
+    [
+        ("OFFENSIVE_VOLUME",
+            [("GOALS_IN_PLAY", false), ("GOALS_7M", false)]),
+        ("CREATION",
+            [("ASSISTS", false), ("ASSIST_TURNOVER_RATIO", false)]),
+        ("SHOT_EFFICIENCY",
+            [("OPEN_PLAY_RATE", false), ("PENALTY_RATE", false)]),
+        ("BALL_SECURITY",
+            [("TURNOVERS", true), ("MISSED_SHOTS", true), ("MISSED_7M", true)]),
+        ("DEFENSIVE_VOLUME",
+            [("INTERCEPTIONS", false), ("BLOCKS", false), ("NEUTRALISATIONS", false), ("FOULS_PROVOKED", false)]),
+        ("DISCIPLINE",
+            [("SANCTIONS_CONCEDED", true), ("PENALTIES_CONCEDED", true)]),
+    ];
+
+    private static readonly (string Name, (string Code, bool Inverted)[])[] GkAxes =
+    [
+        ("GK_SHOT_STOPPING",
+            [("GK_SAVES", false), ("GK_SAVE_RATE", false)]),
+        ("GK_PENALTY_SPECIALTY",
+            [("GK_PENALTY_SAVES", false), ("GK_PENALTY_SAVE_RATE", false)]),
+        ("GK_EXPOSURE",
+            [("GK_SHOTS_FACED", false)]),
+        ("GK_TIGHTNESS",
+            [("GK_GOALS_CONCEDED", true), ("GK_PENALTY_GOALS_CONCEDED", true)]),
+        ("GK_RELAUNCH",
+            [("GK_RELAUNCH_ASSISTS", false), ("GK_BALL_LOSSES", true)]),
+    ];
+
+    // ── Name lookup table: (axis, positive) → French label ──────────────────
+
+    private static readonly Dictionary<(string Axis, bool Positive), string> NameTable =
+        new(22)
+        {
+            { ("OFFENSIVE_VOLUME",    true),  "Scoreuse"              },
+            { ("OFFENSIVE_VOLUME",    false), "Faible volume offensif" },
+            { ("CREATION",            true),  "Créatrice"             },
+            { ("CREATION",            false), "Peu créatrice"         },
+            { ("SHOT_EFFICIENCY",     true),  "Finisseuse efficace"   },
+            { ("SHOT_EFFICIENCY",     false), "Finition fragile"      },
+            { ("BALL_SECURITY",       true),  "Joueuse sûre"          },
+            { ("BALL_SECURITY",       false), "Joueuse déchet"        },
+            { ("DEFENSIVE_VOLUME",    true),  "Spécialiste défense"   },
+            { ("DEFENSIVE_VOLUME",    false), "Apport défensif limité"},
+            { ("DISCIPLINE",          true),  "Joueuse disciplinée"   },
+            { ("DISCIPLINE",          false), "Joueuse sanctionnée"   },
+            { ("GK_SHOT_STOPPING",    true),  "Mur"                   },
+            { ("GK_SHOT_STOPPING",    false), "Gardienne en difficulté"},
+            { ("GK_PENALTY_SPECIALTY",true),  "Spécialiste 7m"        },
+            { ("GK_PENALTY_SPECIALTY",false), "Vulnérable sur 7m"     },
+            { ("GK_TIGHTNESS",        true),  "Gardienne étanche"     },
+            { ("GK_TIGHTNESS",        false), "Gardienne perméable"   },
+            { ("GK_RELAUNCH",         true),  "Relanceuse"            },
+            { ("GK_RELAUNCH",         false), "Relance limitée"       },
+            { ("GK_EXPOSURE",         true),  "Gardienne très sollicitée"},
+            { ("GK_EXPOSURE",         false), "Gardienne peu sollicitée" },
+        };
+
+    // ── Public API ────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Returns the axis names for the population, in definition order.
+    /// Field: 6 axes.  Goalkeeper: 5 axes (including GK_EXPOSURE).
+    /// </summary>
+    public static IReadOnlyList<string> AxisNames(RecruitmentPopulation population)
+    {
+        var defs = population == RecruitmentPopulation.Field ? FieldAxes : GkAxes;
+        return Array.AsReadOnly(defs.Select(a => a.Name).ToArray());
+    }
+
+    /// <summary>
+    /// Computes axis scores from a centroid z-score vector.
+    /// Each axis score is the mean of its features' z-scores, with inverted features
+    /// contributing with negated sign.  Feature codes absent from featureCodes are
+    /// skipped (averaged over those present).  An axis with no present features = 0.0.
+    /// </summary>
+    public static IReadOnlyDictionary<string, double> ComputeAxes(
+        double[] centroidZ, IReadOnlyList<string> featureCodes, RecruitmentPopulation population)
+    {
+        // O(1) lookup by code
+        var codeIndex = BuildIndex(featureCodes);
+        var defs = population == RecruitmentPopulation.Field ? FieldAxes : GkAxes;
+        var result = new Dictionary<string, double>(defs.Length);
+
+        foreach (var (axisName, features) in defs)
+        {
+            double sum = 0.0;
+            int count = 0;
+            foreach (var (code, inverted) in features)
+            {
+                if (!codeIndex.TryGetValue(code, out int idx)) continue;
+                sum += inverted ? -centroidZ[idx] : centroidZ[idx];
+                count++;
+            }
+            result[axisName] = count > 0 ? sum / count : 0.0;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Returns the French profile name for a centroid given its axis scores.
+    /// Rules:
+    ///  - If all axis |scores| are below DominanceThreshold → "Profil médian".
+    ///  - GK_EXPOSURE is only eligible as the dominant axis when no other axis
+    ///    exceeds the threshold.
+    ///  - Dominant = axis with greatest |score| (definition-order tie-break).
+    ///  - If a second axis also exceeds the threshold, its name is appended
+    ///    lowercase after " · ".
+    /// </summary>
+    public static string Label(IReadOnlyDictionary<string, double> axes, RecruitmentPopulation population)
+    {
+        var defs = population == RecruitmentPopulation.Field ? FieldAxes : GkAxes;
+
+        // Build order index for deterministic tie-breaking
+        var defOrder = new Dictionary<string, int>(defs.Length);
+        for (int i = 0; i < defs.Length; i++)
+            defOrder[defs[i].Name] = i;
+
+        // Collect axes above threshold, sorted by |score| desc then by definition order
+        var above = axes
+            .Where(kv => Math.Abs(kv.Value) >= DominanceThreshold)
+            .OrderByDescending(kv => Math.Abs(kv.Value))
+            .ThenBy(kv => defOrder.TryGetValue(kv.Key, out int o) ? o : int.MaxValue)
+            .ToList();
+
+        if (above.Count == 0) return "Profil médian";
+
+        // Find dominant: skip GK_EXPOSURE if any non-exposure axis is above threshold
+        var nonExposure = above.Where(kv => kv.Key != "GK_EXPOSURE").ToList();
+        var dominant = nonExposure.Count > 0 ? nonExposure[0] : above[0];
+
+        string primaryName = NameTable[(dominant.Key, dominant.Value > 0)];
+
+        // Find the highest-|score| secondary axis (above threshold, different from dominant)
+        var secondary = above.FirstOrDefault(kv => kv.Key != dominant.Key);
+        if (secondary.Key is not null)
+        {
+            string qualifierFull = NameTable[(secondary.Key, secondary.Value > 0)];
+            string qualifier = char.ToLowerInvariant(qualifierFull[0]) + qualifierFull[1..];
+            return $"{primaryName} · {qualifier}";
+        }
+
+        return primaryName;
+    }
+
+    /// <summary>
+    /// Returns the permutation of cluster indices in canonical order.
+    /// Field:      descending sum of z-scores for GOALS_IN_PLAY, GOALS_7M, ASSISTS, OPEN_PLAY_RATE.
+    /// Goalkeeper: descending z-score of GK_SAVE_RATE.
+    /// Tie-break 1: descending size.
+    /// Tie-break 2: ascending original cluster index (makes order total and reproducible).
+    /// </summary>
+    public static int[] CanonicalOrder(
+        double[][] centroidsZ, int[] sizes,
+        IReadOnlyList<string> featureCodes, RecruitmentPopulation population)
+    {
+        int n = centroidsZ.Length;
+        var codeIndex = BuildIndex(featureCodes);
+
+        if (population == RecruitmentPopulation.Field)
+        {
+            string[] keyCodes = ["GOALS_IN_PLAY", "GOALS_7M", "ASSISTS", "OPEN_PLAY_RATE"];
+            int[] keyIndices = keyCodes
+                .Where(codeIndex.ContainsKey)
+                .Select(c => codeIndex[c])
+                .ToArray();
+
+            return Enumerable.Range(0, n)
+                .OrderByDescending(i => keyIndices.Sum(idx => centroidsZ[i][idx]))
+                .ThenByDescending(i => sizes[i])
+                .ThenBy(i => i)
+                .ToArray();
+        }
+        else
+        {
+            bool hasSaveRate = codeIndex.TryGetValue("GK_SAVE_RATE", out int srIdx);
+
+            return Enumerable.Range(0, n)
+                .OrderByDescending(i => hasSaveRate ? centroidsZ[i][srIdx] : 0.0)
+                .ThenByDescending(i => sizes[i])
+                .ThenBy(i => i)
+                .ToArray();
+        }
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private static Dictionary<string, int> BuildIndex(IReadOnlyList<string> featureCodes)
+    {
+        var dict = new Dictionary<string, int>(featureCodes.Count);
+        for (int i = 0; i < featureCodes.Count; i++)
+            dict[featureCodes[i]] = i;
+        return dict;
+    }
+}
