@@ -333,10 +333,23 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 ```csharp
 public static class StandardScaler
 {
-    public static ScaledMatrix Fit(IReadOnlyList<FeatureVector> rows, IReadOnlyList<string> featureCodes);
-    public static double[] Transform(double?[] raw, ScaledMatrix fitted);
+    public static ScaledMatrix Fit(
+        IReadOnlyList<FeatureVector> rows,
+        IReadOnlyList<string> featureCodes,
+        RecruitmentPopulation population);
+
+    public static double[] Transform(
+        double?[] raw,
+        ScaledMatrix fitted,
+        RecruitmentPopulation population);
 }
 ```
+
+`population` est obligatoire parce que les deux populations ont des layouts de colonnes
+**incompatibles** : les features de champ occupent les indices 0..16 de `FeatureVector.Raw`,
+celles des gardiennes 0..8. Résoudre un code sans connaître la population permet une lecture
+de colonne silencieusement fausse quand l'indice résolu tombe dans [0, 8]. Les indices sont
+donc résolus contre `RecruitmentFeatureSet.All(population)` seulement.
 
 Moyenne et écart-type calculés **sur les valeurs non nulles seulement**. Écart-type nul, colonne entièrement nulle, ou moins de 2 valeurs non nulles → colonne entière à `0`. Une valeur `null` devient `0` après standardisation, soit la moyenne de la cohorte (§7.3). Écart-type de population, pas d'échantillon.
 
