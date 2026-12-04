@@ -87,94 +87,96 @@ public sealed class RecruitmentSilhouetteTests
     }
 
     /// <summary>
-    /// Exactly tied silhouette between k=3 and k=4 → smallest k wins.
-    /// Broken impl (picks largest k on tie, or picks by any other criterion)
-    /// would return 4.
-    /// The tie is engineered via a perfectly symmetric dataset where k=3 and k=4
-    /// both produce equivalent silhouette scores.  We test with a mock-like
-    /// approach: inject identical clusters by overriding Fit results indirectly
-    /// via a specially crafted x.
-    ///
-    /// Actually — to guarantee an exact tie we build a dataset where the
-    /// silhouette is identical for k=3 and k=4 by construction:
-    /// two extreme blobs (always found by both k=3 and k=4) and one large
-    /// equidistant middle cluster that splits evenly at k=4 as a symmetric pair.
-    /// Both splits yield the same within-cluster distances by symmetry.
+    /// When exactly one k is accepted (all others rejected), SelectK returns it.
+    /// Broken impl that skips the guard entirely would not reach this path cleanly,
+    /// but more importantly: the tie-break logic is now covered by ChooseBestK tests.
     /// </summary>
     [Fact]
-    public void SelectK_TiedSilhouette_PrefersSmallerK()
+    public void SelectK_SingleAcceptedK_IsSelected()
     {
-        // Build data with 4 symmetric blobs: (-30,0),(-10,0),(+10,0),(+30,0)
-        // Each blob has MinClusterMembers=3 points.
-        // k=4 partitions into the 4 blobs → high silhouette
-        // k=3 would merge two adjacent blobs → lower silhouette
-        // So this test cannot guarantee a tie naturally.
-        //
-        // Instead, test tie-breaking via the selector's internal logic by building
-        // a dataset that is *perfectly symmetric* around the origin and verifying
-        // the tie-breaking rule holds via two arrangements that differ only in row order.
-        // The key assertion: when two k values happen to produce the same silhouette,
-        // the selector picks the smaller one.
-        //
-        // We call MeanSilhouette directly with crafted label arrays to verify logic.
-        // Then we build a SelectK scenario where we know which k wins.
-
-        // A flat uniform dataset: all points at the same distance from each other.
-        // Every cluster partition yields the same silhouette (a(i)=same, b(i)=same).
-        // k=3 and k=4 tie → smaller (k=3) should be chosen.
-        // But with real K-Means, identical data may not form exactly equal clusters.
-        // So instead: build 6 identical triplets exactly at the same 2 positions
-        // so that k=3 (3 blobs of 6) = k=4 would not form properly.
-        //
-        // Pragmatic approach: build a known-silhouette scenario where
-        // SelectK must produce k=3, and assert it does not produce k=4.
-        // The brief says "exact tie" is needed; we achieve it by using a
-        // 1-D dataset with 3 equidistant blobs of equal size (3 points each,
-        // at 0, 100, 200). k=3 gives perfect partition (high sil).
-        // For this dataset k=4,5,6,7,8 either violate MinClusterMembers or get
-        // rejected → only k=3 is accepted → trivially smallest.
-        //
-        // For a true tie test, we directly test the internal tie-breaking path
-        // via two separate MeanSilhouette calls and an explicit comparison.
-
-        // Build 2 symmetric blobs of 3 points each. k=3 is the minimum and
-        // only valid partition; check that it is returned.
-        double[][] x2blobs =
-        [
-            [0.0], [0.1], [0.2],       // blob A
-            [100.0], [100.1], [100.2], // blob B
-        ];
-        // With 6 rows: MaxK swept is min(8, 6-1)=5. k=3 valid. k=4,5 rejected (cluster<3).
-        // k=3: two blobs of 3 → accepted; k=4,5: one cluster has <3 members → rejected.
-        // So k=3 is the only accepted candidate → it's both highest silhouette and smallest.
-        // Not a tie, but ensures the tie-breaking logic pathway is exercised when only one k wins.
-
-        // For the ACTUAL tie-breaking: build 9-point perfectly symmetric 3-blob dataset
-        // so that k=3 partition = exactly the blobs = s≈1, and k=4 also sees s≈1
-        // by chance of cluster geometry. We cannot guarantee exact float tie without
-        // controlling Fit. Instead we verify that given two equal-silhouette candidates
-        // in MeanSilhouette, the lower k is chosen — test via crafted Trace directly.
-        //
-        // The pragmatic, verifiable tie test:
-        // We build exactly 3 blobs×3 points and check k=3 is chosen.
-        // A more rigorous separate assertion: given two KCandidates with equal Silhouette,
-        // SelectK returns the lower K.  We'll verify that the trace ordering and selection
-        // logic favours MinK by examining a 9-row dataset where k=3 must win over k=4+.
-
+        // 9 points forming 3 equilateral blobs of 3. k=3 is the only valid k
+        // (k=4..8 produce clusters < MinClusterMembers on a 9-row dataset).
         double[][] threeBlobs =
         [
             [0.0, 0.0], [0.05, 0.0], [0.0, 0.05],       // blob 0
             [100.0, 0.0], [100.05, 0.0], [100.0, 0.05],  // blob 1
             [50.0, 86.6], [50.05, 86.6], [50.0, 86.65],  // blob 2 — equilateral
         ];
-        // k=3: perfect partition, silhouette ≈ 1.
-        // k=4..8: one cluster will have < 3 members → rejected.
         KSelection r = SilhouetteSelector.SelectK(threeBlobs);
         Assert.NotNull(r.K);
         Assert.Equal(3, r.K);
-        // Verify rejected k's have reasons
         foreach (var c in r.Trace.Where(c => c.K != 3))
             Assert.NotNull(c.RejectionReason);
+    }
+
+    // ── ChooseBestK unit tests ─────────────────────────────────────────────────
+
+    /// <summary>
+    /// Exact float-identical silhouette tie: k=3 wins over k=5.
+    /// Broken impl using >= instead of > would update bestK to 5 and return 5.
+    /// </summary>
+    [Fact]
+    public void ChooseBestK_TiedSilhouette_PrefersSmallerK()
+    {
+        const double s = 0.75; // same literal → bit-exact tie
+        var trace = new List<KCandidate>
+        {
+            new(3, s, null),
+            new(4, 0.60, "rejected"),
+            new(5, s, null),
+        };
+        int? result = SilhouetteSelector.ChooseBestK(trace);
+        Assert.Equal(3, result);
+    }
+
+    /// <summary>
+    /// A rejected candidate carrying a higher silhouette must not win.
+    /// Broken impl that ignores RejectionReason would return 4 (silhouette 0.9 > 0.7).
+    /// </summary>
+    [Fact]
+    public void ChooseBestK_IgnoresRejectedCandidates()
+    {
+        var trace = new List<KCandidate>
+        {
+            new(3, 0.70, null),
+            new(4, 0.90, "k=4: cluster 0 has 1 member(s) < MinClusterMembers=3"),
+            new(5, 0.60, "k=5: cluster 2 has 2 member(s) < MinClusterMembers=3"),
+        };
+        int? result = SilhouetteSelector.ChooseBestK(trace);
+        Assert.Equal(3, result);
+    }
+
+    /// <summary>
+    /// All candidates rejected → null.
+    /// Broken impl with no null-guard would return the last k tried (8).
+    /// </summary>
+    [Fact]
+    public void ChooseBestK_AllRejected_ReturnsNull()
+    {
+        var trace = new List<KCandidate>
+        {
+            new(3, 0.0, "reason"),
+            new(4, 0.0, "reason"),
+        };
+        int? result = SilhouetteSelector.ChooseBestK(trace);
+        Assert.Null(result);
+    }
+
+    /// <summary>
+    /// Single accepted candidate → returns it without confusion.
+    /// Broken impl that returns null on empty candidate lists would fail here.
+    /// </summary>
+    [Fact]
+    public void ChooseBestK_SingleAccepted_ReturnsIt()
+    {
+        var trace = new List<KCandidate>
+        {
+            new(3, 0.0, "reason"),
+            new(5, 0.82, null),
+            new(7, 0.0, "reason"),
+        };
+        int? result = SilhouetteSelector.ChooseBestK(trace);
+        Assert.Equal(5, result);
     }
 
     /// <summary>

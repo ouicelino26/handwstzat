@@ -169,9 +169,6 @@ public static class SilhouetteSelector
 
         List<KCandidate> trace = [];
 
-        int?   bestK         = null;
-        double bestSilhouette = double.NegativeInfinity;
-
         for (int k = MinK; k <= kMax; k++)
         {
             ClusterAssignment ca = KMeansClusterer.Fit(x, k);
@@ -189,20 +186,40 @@ public static class SilhouetteSelector
                 : 0.0;
 
             trace.Add(new KCandidate(k, silhouette, reason));
+        }
 
-            if (reason is not null) continue;
+        IReadOnlyList<KCandidate> readonlyTrace = trace.AsReadOnly();
+        int? bestK = ChooseBestK(readonlyTrace);
+        double returnedSilhouette = bestK.HasValue
+            ? readonlyTrace.First(c => c.K == bestK.Value).Silhouette
+            : 0.0;
+        return new KSelection(bestK, returnedSilhouette, readonlyTrace);
+    }
 
-            // Among accepted k: highest silhouette; ascending sweep → first
-            // encounter wins on exact tie (smallest k preferred).
-            if (silhouette > bestSilhouette)
+    /// <summary>
+    /// Picks the accepted candidate with the highest silhouette; smallest k on a tie.
+    /// Candidates with a non-null <c>RejectionReason</c> are ignored.
+    /// Returns <c>null</c> when no accepted candidate exists.
+    /// Visible to the test assembly (compiled via &lt;Compile Include&gt;).
+    /// </summary>
+    internal static int? ChooseBestK(IReadOnlyList<KCandidate> trace)
+    {
+        int?   bestK         = null;
+        double bestSilhouette = double.NegativeInfinity;
+
+        // Ascending iteration: on exact tie the first (smaller) k is already
+        // stored, so strict > correctly keeps the smaller k.
+        foreach (KCandidate c in trace)
+        {
+            if (c.RejectionReason is not null) continue;
+            if (c.Silhouette > bestSilhouette)
             {
-                bestSilhouette = silhouette;
-                bestK          = k;
+                bestSilhouette = c.Silhouette;
+                bestK          = c.K;
             }
         }
 
-        double returnedSilhouette = bestK.HasValue ? bestSilhouette : 0.0;
-        return new KSelection(bestK, returnedSilhouette, trace.AsReadOnly());
+        return bestK;
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
