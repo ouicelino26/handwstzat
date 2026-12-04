@@ -97,6 +97,7 @@
     <Compile Include="..\Models\Recruitment\RecruitmentModels.cs" Link="Models\Recruitment\RecruitmentModels.cs" />
     <Compile Include="..\Services\Recruitment\RecruitmentFeatureSet.cs" Link="Services\Recruitment\RecruitmentFeatureSet.cs" />
     <Compile Include="..\Services\Recruitment\StandardScaler.cs" Link="Services\Recruitment\StandardScaler.cs" />
+    <Compile Include="..\Services\Recruitment\KMeansClusterer.cs" Link="Services\Recruitment\KMeansClusterer.cs" />
     <Compile Include="..\Services\Navigation\AnalyticsNavigationService.cs" Link="Services\Navigation\AnalyticsNavigationService.cs" />
     <Compile Include="..\Models\Analytics\MetricDictionaryModels.cs" Link="Models\Analytics\MetricDictionaryModels.cs" />
     <Compile Include="..\Services\Analytics\AnalyticsMetricLineage.cs" Link="Services\Analytics\AnalyticsMetricLineage.cs" />
