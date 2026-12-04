@@ -28,20 +28,34 @@ namespace HandWStat.Services.Recruitment;
 //      Empty-cluster reseed: the furthest point from its current centroid is
 //                            chosen.  Forward iteration with strict greater-than
 //                            update guarantees the LOWEST canonical row index
-//                            wins among equidistant points.
+//                            wins among equidistant points.  After each reseed
+//                            the reseeded point's dists2 entry is zeroed so that
+//                            a second empty cluster cannot duplicate the same
+//                            point.
 //
 // Convergence criterion (tol):
 //   Squared Frobenius norm of the centroid shift matrix — the same quantity
 //   scikit-learn computes internally (np.sum((centers_old - centers)**2)).
 //   Convergence is declared when this value is ≤ tol.
 //
+//   Note: scikit-learn scales tol by the mean feature variance before comparing.
+//   On standardised input (which this clusterer always receives via ScaledMatrix)
+//   the mean feature variance is ≈ 1, so the two formulas coincide to within the
+//   scaling rounding error.  Task 15 verifies numerically to 1e-9.
+//
 // Input validation:
 //   Consistent with StandardScaler.ResolveIndices: invalid arguments throw
 //   ArgumentException (or ArgumentNullException).
 //     - x null → ArgumentNullException
 //     - x empty → ArgumentException
-//     - ragged x → ArgumentException
+//     - ragged x or null row → ArgumentException
 //     - k < 1 or k > n → ArgumentException
+//     - nInit < 1 → ArgumentException
+//
+// Degenerate cohort note:
+//   Labels.Distinct().Count() may be less than k when the cohort has fewer
+//   distinct points than k (all reseeded centroids collapse to the same point).
+//   Downstream consumers must not assume exactly k non-empty clusters.
 // ──────────────────────────────────────────────────────────────────────────────
 
 public static class KMeansClusterer
@@ -55,14 +69,21 @@ public static class KMeansClusterer
     /// Clusters <paramref name="x"/> into <paramref name="k"/> groups using
     /// K-Means++ initialisation.  Returns the restart with the lowest inertia
     /// (first on tie).
+    /// <para>
+    /// <c>Labels.Distinct().Count()</c> may be less than <paramref name="k"/>
+    /// in degenerate cohorts (fewer distinct points than k).  Downstream
+    /// consumers of cluster sizes must not assume exactly k non-empty clusters.
+    /// </para>
     /// </summary>
     /// <param name="x">Pre-standardised feature matrix; must not be ragged.
     /// The array and its rows are never mutated.</param>
     /// <param name="k">Number of clusters; must be in [1, x.Length].</param>
-    /// <param name="nInit">Number of independent restarts (default 10).</param>
+    /// <param name="nInit">Number of independent restarts (default 10).
+    /// Must be ≥ 1.</param>
     /// <param name="maxIter">Maximum iterations per restart (default 300).</param>
     /// <param name="tol">Convergence threshold on the squared Frobenius norm
-    /// of the centroid shift (default 1e-6; matches scikit-learn's criterion).</param>
+    /// of the centroid shift (default 1e-6; matches scikit-learn's criterion
+    /// on standardised data where mean feature variance ≈ 1).</param>
     public static ClusterAssignment Fit(
         double[][] x,
         int        k,
@@ -76,17 +97,26 @@ public static class KMeansClusterer
             throw new ArgumentException("x must not be empty.", nameof(x));
 
         int n = x.Length;
-        int d = x[0].Length;
+        int d = x[0]?.Length
+            ?? throw new ArgumentException("x must not contain null rows.", nameof(x));
 
         for (int i = 1; i < n; i++)
+        {
+            if (x[i] is null)
+                throw new ArgumentException($"x row {i} is null.", nameof(x));
             if (x[i].Length != d)
                 throw new ArgumentException(
                     $"x is ragged: row 0 has {d} columns but row {i} has {x[i].Length}.",
                     nameof(x));
+        }
 
         if (k < 1 || k > n)
             throw new ArgumentException(
                 $"k must be in [1, {n}] but was {k}.", nameof(k));
+
+        if (nInit < 1)
+            throw new ArgumentException(
+                $"nInit must be ≥ 1 but was {nInit}.", nameof(nInit));
 
         // ── Canonical sort (copy — never mutate caller's array) ───────────────
         int[] canonOrder = BuildCanonicalOrder(x, n, d);
@@ -242,7 +272,9 @@ public static class KMeansClusterer
                 for (int i = 0; i < n; i++)
                 {
                     cumsum += minDist2[i];
-                    if (cumsum >= threshold)
+                    // Strict > skips zero-weight points, preventing duplicate centres
+                    // when NextDouble() returns exactly 0.0 and minDist2[0] == 0.
+                    if (cumsum > threshold)
                     {
                         chosen = i;
                         break;
@@ -263,7 +295,7 @@ public static class KMeansClusterer
     /// Ties (equidistant points) go to the lowest centroid index — strict
     /// less-than in the inner loop achieves this by never updating on a tie.
     /// </summary>
-    private static void AssignLabels(
+    internal static void AssignLabels(
         double[][] xs,
         double[][] centroids,
         int[]      labels,
@@ -300,8 +332,10 @@ public static class KMeansClusterer
     /// An empty cluster is reseeded to the point with the highest squared
     /// distance from its assigned centroid; lowest canonical row index breaks
     /// ties (achieved by forward iteration with strict greater-than update).
+    /// After each reseed the chosen point's dists2 entry is zeroed so that
+    /// a second empty cluster cannot duplicate the same point.
     /// </summary>
-    private static double[][] ComputeCentroids(
+    internal static double[][] ComputeCentroids(
         double[][] xs,
         int[]      labels,
         double[]   dists2,
@@ -331,18 +365,19 @@ public static class KMeansClusterer
             if (counts[c] > 0)
             {
                 double[] mean = new double[d];
-                double inv = 1.0 / counts[c];
-                double[] sum = sums[c];
+                double[] sum  = sums[c];
                 for (int j = 0; j < d; j++)
-                    mean[j] = sum[j] * inv;
+                    mean[j] = sum[j] / counts[c];   // single-rounding division
                 newCentroids[c] = mean;
             }
             else
             {
                 // Empty cluster: reseed to the point furthest from its centroid.
                 // Forward iteration + strict > gives lowest canonical index on ties.
-                int    furthest  = 0;
-                double maxDist2  = dists2[0];
+                // Zero dists2[furthest] afterwards so a second empty cluster
+                // does not duplicate the same point.
+                int    furthest = 0;
+                double maxDist2 = dists2[0];
                 for (int i = 1; i < n; i++)
                 {
                     if (dists2[i] > maxDist2)
@@ -352,6 +387,7 @@ public static class KMeansClusterer
                     }
                 }
                 newCentroids[c] = (double[])xs[furthest].Clone();
+                dists2[furthest] = 0.0; // prevent duplicate reseed
             }
         }
 
