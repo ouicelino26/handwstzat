@@ -55,6 +55,20 @@ public sealed class RecruitmentScoringTests
     private static FeatureVector Vec(int id, params double?[] values) =>
         new(id, values, 0);
 
+    /// <summary>
+    /// Builds a code→Raw-index map where features[i].Code maps to Raw[i].
+    /// For use with ScoreCore in tests that use synthetic feature codes not present
+    /// in RecruitmentFeatureSet (which rejects unknown codes via ArgumentException).
+    /// </summary>
+    private static IReadOnlyDictionary<string, int> PositionMap(
+        IReadOnlyList<FeatureDefinition> features)
+    {
+        var map = new Dictionary<string, int>(features.Count, StringComparer.Ordinal);
+        for (int i = 0; i < features.Count; i++)
+            map[features[i].Code] = i;
+        return map;
+    }
+
     // ── Weight table tests ─────────────────────────────────────────────────────
 
     [Fact]
@@ -110,7 +124,7 @@ public sealed class RecruitmentScoringTests
         };
 
         var normed = RecruitmentScoring.Normalize(weights);
-        var scores = RecruitmentScoring.Score(cohort, features, normed);
+        var scores = RecruitmentScoring.ScoreCore(cohort, features, normed, PositionMap(features));
 
         Assert.Equal(100.0, scores.First(s => s.PlayerId == 1).Score, precision: 8);
     }
@@ -128,7 +142,7 @@ public sealed class RecruitmentScoringTests
         };
 
         var normed = RecruitmentScoring.Normalize(weights);
-        var scores = RecruitmentScoring.Score(cohort, features, normed);
+        var scores = RecruitmentScoring.ScoreCore(cohort, features, normed, PositionMap(features));
 
         Assert.Equal(0.0, scores.First(s => s.PlayerId == 2).Score, precision: 8);
     }
@@ -153,7 +167,7 @@ public sealed class RecruitmentScoringTests
             Vec(7,  3.0,  7.0),
         };
 
-        var scores = RecruitmentScoring.Score(cohort, features, normed);
+        var scores = RecruitmentScoring.ScoreCore(cohort, features, normed, PositionMap(features));
         foreach (var sb in scores)
         {
             Assert.False(double.IsNaN(sb.Score), $"Player {sb.PlayerId}: NaN");
@@ -176,7 +190,7 @@ public sealed class RecruitmentScoringTests
             Vec(2, 10.0),  // higher raw → worse
         };
 
-        var scores = RecruitmentScoring.Score(cohort, features, normed);
+        var scores = RecruitmentScoring.ScoreCore(cohort, features, normed, PositionMap(features));
         double score1 = scores.First(s => s.PlayerId == 1).Score;
         double score2 = scores.First(s => s.PlayerId == 2).Score;
 
@@ -210,8 +224,8 @@ public sealed class RecruitmentScoringTests
             Vec(2, 10.0),
         };
 
-        var fullScores   = RecruitmentScoring.Score(fullCohort, features, normed);
-        var subsetScores = RecruitmentScoring.Score(subset,     features, normed);
+        var fullScores   = RecruitmentScoring.ScoreCore(fullCohort, features, normed, PositionMap(features));
+        var subsetScores = RecruitmentScoring.ScoreCore(subset,     features, normed, PositionMap(features));
 
         double fullP1 = fullScores.First(s => s.PlayerId == 1).Score;
         double fullP2 = fullScores.First(s => s.PlayerId == 2).Score;
@@ -255,7 +269,7 @@ public sealed class RecruitmentScoringTests
             Vec(3, 7.0,  5.0),
         };
 
-        var scores = RecruitmentScoring.Score(cohort, features, normed);
+        var scores = RecruitmentScoring.ScoreCore(cohort, features, normed, PositionMap(features));
 
         // F is constant → contribution = 0.5 × 0.6 × 100 = 30 for every player.
         foreach (var sb in scores)
@@ -290,7 +304,7 @@ public sealed class RecruitmentScoringTests
             Vec(4, (double?)null),   // null — should be imputed to median = 10
         };
 
-        var scores = RecruitmentScoring.Score(cohort, features, normed);
+        var scores = RecruitmentScoring.ScoreCore(cohort, features, normed, PositionMap(features));
         double p4Score = scores.First(s => s.PlayerId == 4).Score;
 
         // Median = 10 → normalized = (10-2)/18 × 100 ≈ 44.44…
@@ -325,7 +339,7 @@ public sealed class RecruitmentScoringTests
             Vec(4,  9.0,  null, 4.0),
         };
 
-        var scores = RecruitmentScoring.Score(cohort, features, normed);
+        var scores = RecruitmentScoring.ScoreCore(cohort, features, normed, PositionMap(features));
         foreach (var sb in scores)
         {
             double contribSum = sb.Contributions.Values.Sum();
@@ -350,7 +364,7 @@ public sealed class RecruitmentScoringTests
             Vec(3, (double?)null),
         };
 
-        var scores = RecruitmentScoring.Score(cohort, features, normed);
+        var scores = RecruitmentScoring.ScoreCore(cohort, features, normed, PositionMap(features));
         foreach (var sb in scores)
             Assert.False(double.IsNaN(sb.Score), $"Player {sb.PlayerId}: NaN");
     }
@@ -378,7 +392,7 @@ public sealed class RecruitmentScoringTests
             Vec(2, 10.0, 7.0),
         };
 
-        var scores = RecruitmentScoring.Score(cohort, features, zeroWeights);
+        var scores = RecruitmentScoring.ScoreCore(cohort, features, zeroWeights, PositionMap(features));
         foreach (var sb in scores)
             Assert.Equal(0.0, sb.Score, precision: 8);
     }

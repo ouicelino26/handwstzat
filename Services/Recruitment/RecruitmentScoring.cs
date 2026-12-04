@@ -19,15 +19,17 @@ namespace HandWStat.Services.Recruitment;
 //   of the cohort for that feature, before the min-max.
 //   This differs deliberately from StandardScaler, which imputes to the mean.
 //
-// Score() has two overloads:
-//   - 3-param: Raw column index = feature-list position. Use only when FeatureVectors
-//     are built with Raw indexed identically to the passed features list (tests).
-//   - 4-param: Raw column index resolved via All(population) — Ruling 1 fix.
-//     The order of the features list never affects Raw column selection, so a
-//     reordered or subset list cannot silently read the wrong column.
-//     Pass All(population), not Clustered(population): TOTAL_GOALS and SHOT_RATE
-//     carry 0.25 + 0.15 of the 0.90 raw field weight (44% of weight mass); passing
-//     Clustered would drop them, which Ruling 1 now makes loud via ArgumentException.
+// Score() resolves Raw column indices via All(population) — Ruling 8-A.
+//   The order of the features list never affects Raw column selection, so a
+//   reordered or subset list cannot silently read the wrong column.
+//   Pass All(population), not Clustered(population): TOTAL_GOALS and SHOT_RATE
+//   carry 0.25 + 0.15 of the 0.90 raw field weight (44% of weight mass); passing
+//   Clustered would drop them, which Ruling 8-A now makes loud via ArgumentException.
+//
+// ScoreCore() is internal to allow tests with synthetic feature codes that do not
+//   exist in RecruitmentFeatureSet to pass an explicit code→Raw-index map directly,
+//   bypassing the population validation. Follow the pattern of KMeansClusterer and
+//   SilhouetteSelector which expose internal statics for the same reason.
 // ──────────────────────────────────────────────────────────────────────────────
 
 public static class RecruitmentScoring
@@ -101,6 +103,19 @@ public static class RecruitmentScoring
     /// <summary>
     /// Scores every player in the cohort and returns a <see cref="ScoreBreakdown"/> per player.
     /// <para>
+    /// Population-aware: Raw column indices are resolved via
+    /// <see cref="RecruitmentFeatureSet.All(RecruitmentPopulation)"/>, so the result is
+    /// correct regardless of the order features are passed — a reordered or subset list
+    /// cannot silently read the wrong column (Ruling 8-A).
+    /// </para>
+    /// <para>
+    /// <paramref name="features"/> must be a subset of codes defined for
+    /// <paramref name="population"/>; any unknown code throws
+    /// <see cref="ArgumentException"/> immediately (loud, not silent).
+    /// Pass <c>All(population)</c>, not <c>Clustered(population)</c>, to ensure
+    /// TOTAL_GOALS and SHOT_RATE contribute their weight share.
+    /// </para>
+    /// <para>
     /// Contract:
     /// <list type="bullet">
     ///   <item>Min-max over the entire cohort, not a filtered subset.</item>
@@ -113,41 +128,8 @@ public static class RecruitmentScoring
     ///   <item>Features absent from normalizedWeights contribute nothing.</item>
     /// </list>
     /// </para>
-    /// <para>
-    /// Position-based overload: the Raw column index for <c>features[i]</c> is <c>i</c>.
-    /// Use only when <paramref name="cohort"/> rows are built with Raw indexed identically
-    /// to the passed <paramref name="features"/> list (e.g. unit tests with synthetic vectors).
-    /// For production usage, prefer the population-aware overload.
-    /// </para>
     /// Precondition: <paramref name="normalizedWeights"/> must not contain negative values
     /// (use <see cref="Normalize"/> first).
-    /// </summary>
-    public static IReadOnlyList<ScoreBreakdown> Score(
-        IReadOnlyList<FeatureVector> cohort,
-        IReadOnlyList<FeatureDefinition> features,
-        IReadOnlyDictionary<string, double> normalizedWeights)
-    {
-        // Position-based: code at features-list position i → Raw[i].
-        var codeToRawIndex = new Dictionary<string, int>(features.Count, StringComparer.Ordinal);
-        for (int i = 0; i < features.Count; i++)
-            codeToRawIndex[features[i].Code] = i;
-
-        return ScoreCore(cohort, features, normalizedWeights, codeToRawIndex);
-    }
-
-    /// <summary>
-    /// Population-aware overload. Resolves Raw column indices via
-    /// <see cref="RecruitmentFeatureSet.All(RecruitmentPopulation)"/>, so the result is
-    /// correct regardless of the order features are passed — a reordered or subset list
-    /// cannot silently read the wrong column.
-    /// <para>
-    /// <paramref name="features"/> must be a subset of codes defined for
-    /// <paramref name="population"/>; any unknown code throws
-    /// <see cref="ArgumentException"/> immediately (loud, not silent).
-    /// Pass <c>All(population)</c>, not <c>Clustered(population)</c>, to ensure
-    /// TOTAL_GOALS and SHOT_RATE contribute their weight share.
-    /// </para>
-    /// All other contracts from the 3-param overload apply.
     /// </summary>
     public static IReadOnlyList<ScoreBreakdown> Score(
         IReadOnlyList<FeatureVector> cohort,
@@ -176,7 +158,7 @@ public static class RecruitmentScoring
 
     // ── Core scoring logic ────────────────────────────────────────────────────
 
-    private static IReadOnlyList<ScoreBreakdown> ScoreCore(
+    internal static IReadOnlyList<ScoreBreakdown> ScoreCore(
         IReadOnlyList<FeatureVector> cohort,
         IReadOnlyList<FeatureDefinition> features,
         IReadOnlyDictionary<string, double> normalizedWeights,
