@@ -16,11 +16,20 @@ namespace HandWStat.Services.Recruitment;
 //    This is the §7.3 neutral-imputation rule: a player with no data for a feature
 //    is placed at the cohort centre, not penalised.
 //  - Column selection is driven by the featureCodes list, never by position.
-//    Codes are resolved to column indices in FeatureVector.Raw via a static lookup
-//    built from RecruitmentFeatureSet.All() for both populations.
+//    Codes are resolved to column indices in FeatureVector.Raw via a per-population
+//    lookup built from RecruitmentFeatureSet.All(population).
+//
+// Population parameter:
+//  - Field features occupy Raw indices 0–16 (15 clustered + 2 display-only).
+//  - Goalkeeper features occupy Raw indices 0–8 (9 clustered).
+//  - These are SEPARATE index namespaces. Callers always know which population
+//    they are scaling (Task 9 fetches field and goalkeeper rows separately),
+//    so resolution is scoped to that population. Passing a goalkeeper code while
+//    scaling field rows — or vice versa — throws ArgumentException with the
+//    population named, rather than silently reading the wrong column.
 //
 // Degenerate column storage in ScaledMatrix:
-//  - Means[j]  = actual mean over non-null values; 0.0 if no non-null values exist.
+//  - Means[j]   = actual mean over non-null values; 0.0 if no non-null values.
 //  - StdDevs[j] = 0.0 for any degenerate column.
 //  Rationale: a future invert step can recover original ≈ mean + scaled × std.
 //  For a degenerate column all scaled values are 0, so invert gives mean, which
@@ -29,30 +38,27 @@ namespace HandWStat.Services.Recruitment;
 
 public static class StandardScaler
 {
-    // ── Code → Raw-column-index lookup ────────────────────────────────────────
-    // Built once at class initialisation from both populations' full feature lists.
-    // All feature codes are globally unique across Field and Goalkeeper; if that
-    // ever changes the population that is registered first wins.
+    // ── Per-population Code → Raw-column-index lookups ────────────────────────
+    // Each population's feature codes map to their own index namespace within
+    // FeatureVector.Raw. Never merged — no cross-population index collisions.
 
-    private static readonly IReadOnlyDictionary<string, int> _codeToIndex
-        = BuildCodeToIndex();
+    private static readonly IReadOnlyDictionary<string, int> _fieldIndex
+        = BuildIndex(RecruitmentPopulation.Field);
 
-    private static Dictionary<string, int> BuildCodeToIndex()
+    private static readonly IReadOnlyDictionary<string, int> _gkIndex
+        = BuildIndex(RecruitmentPopulation.Goalkeeper);
+
+    private static Dictionary<string, int> BuildIndex(RecruitmentPopulation pop)
     {
-        var dict = new Dictionary<string, int>(StringComparer.Ordinal);
-
-        // Field players: FieldClustered (0..14) ++ FieldDisplayOnly (15..16)
-        var fieldAll = RecruitmentFeatureSet.All(RecruitmentPopulation.Field);
-        for (int i = 0; i < fieldAll.Count; i++)
-            dict.TryAdd(fieldAll[i].Code, i);
-
-        // Goalkeepers: GoalkeeperClustered (0..8)
-        var gkAll = RecruitmentFeatureSet.All(RecruitmentPopulation.Goalkeeper);
-        for (int i = 0; i < gkAll.Count; i++)
-            dict.TryAdd(gkAll[i].Code, i);
-
+        var features = RecruitmentFeatureSet.All(pop);
+        var dict = new Dictionary<string, int>(features.Count, StringComparer.Ordinal);
+        for (int i = 0; i < features.Count; i++)
+            dict[features[i].Code] = i;
         return dict;
     }
+
+    private static IReadOnlyDictionary<string, int> IndexFor(RecruitmentPopulation pop)
+        => pop == RecruitmentPopulation.Field ? _fieldIndex : _gkIndex;
 
     // ── Fit ───────────────────────────────────────────────────────────────────
 
@@ -60,30 +66,34 @@ public static class StandardScaler
     /// Fits a scaler on the supplied cohort and returns a <see cref="ScaledMatrix"/>
     /// whose <c>Values[i][j]</c> is the z-score of <c>rows[i]</c> for feature <c>j</c>.
     /// </summary>
-    /// <param name="rows">Cohort rows; each <c>Raw</c> array must contain the column
+    /// <param name="rows">Cohort rows; each <c>Raw</c> array must span the column
     /// indices that the requested <paramref name="featureCodes"/> map to.</param>
     /// <param name="featureCodes">Ordered list of feature codes to extract and scale.
-    /// Must be a subset of codes known to <see cref="RecruitmentFeatureSet"/>.</param>
+    /// Must be a subset of codes known for <paramref name="population"/>.</param>
+    /// <param name="population">The population whose Raw-column ordering to use.
+    /// Field features (indices 0–16) and goalkeeper features (indices 0–8) occupy
+    /// separate index namespaces; resolution is always scoped to this value.</param>
     public static ScaledMatrix Fit(
         IReadOnlyList<FeatureVector> rows,
-        IReadOnlyList<string> featureCodes)
+        IReadOnlyList<string> featureCodes,
+        RecruitmentPopulation population)
     {
         int n = rows.Count;
         int k = featureCodes.Count;
 
-        int[] colIndices = ResolveIndices(featureCodes);
+        int[] colIndices = ResolveIndices(featureCodes, population);
 
         double[] means   = new double[k];
         double[] stdDevs = new double[k];
 
-        // ── Pass 1: compute per-column mean and std over non-null values ───────
+        // ── Pass 1: compute per-column mean and population std ─────────────────
         for (int j = 0; j < k; j++)
         {
             int col = colIndices[j];
 
-            // Collect non-null values for this column.
-            double sum    = 0.0;
-            int    count  = 0;
+            // Accumulate non-null values only — nulls must not bias the mean.
+            double sum   = 0.0;
+            int    count = 0;
             foreach (var row in rows)
             {
                 double? v = row.Raw[col];
@@ -93,7 +103,8 @@ public static class StandardScaler
             if (count < 2)
             {
                 // Degenerate: store actual mean (or 0.0) and zero std.
-                means[j]   = count == 1 ? sum : 0.0;   // sum = single value when count=1
+                // sum equals the single non-null value when count == 1.
+                means[j]   = count == 1 ? sum : 0.0;
                 stdDevs[j] = 0.0;
                 continue;
             }
@@ -112,10 +123,11 @@ public static class StandardScaler
                 }
             }
 
+            // varSum ≥ 0 and count ≥ 2, so Math.Sqrt returns a non-negative finite value.
             double std = Math.Sqrt(varSum / count);
 
             means[j]   = mean;
-            stdDevs[j] = std > 0.0 ? std : 0.0;
+            stdDevs[j] = std;
         }
 
         // ── Pass 2: standardise each row ──────────────────────────────────────
@@ -150,11 +162,16 @@ public static class StandardScaler
     /// <param name="raw">Raw feature array in the same column layout as the rows
     /// that were passed to <see cref="Fit"/>.</param>
     /// <param name="fitted">Scaler parameters produced by <see cref="Fit"/>.</param>
-    public static double[] Transform(double?[] raw, ScaledMatrix fitted)
+    /// <param name="population">The population whose Raw-column ordering to use;
+    /// must match the population passed to <see cref="Fit"/>.</param>
+    public static double[] Transform(
+        double?[] raw,
+        ScaledMatrix fitted,
+        RecruitmentPopulation population)
     {
         int k = fitted.FeatureCodes.Count;
 
-        int[] colIndices = ResolveIndices(fitted.FeatureCodes);
+        int[] colIndices = ResolveIndices(fitted.FeatureCodes, population);
 
         var result = new double[k];
         for (int j = 0; j < k; j++)
@@ -174,15 +191,18 @@ public static class StandardScaler
 
     // ── Internal helpers ──────────────────────────────────────────────────────
 
-    private static int[] ResolveIndices(IReadOnlyList<string> codes)
+    private static int[] ResolveIndices(
+        IReadOnlyList<string> codes,
+        RecruitmentPopulation population)
     {
+        var index   = IndexFor(population);
         var indices = new int[codes.Count];
         for (int j = 0; j < codes.Count; j++)
         {
-            if (!_codeToIndex.TryGetValue(codes[j], out int idx))
+            if (!index.TryGetValue(codes[j], out int idx))
                 throw new ArgumentException(
-                    $"Unknown feature code '{codes[j]}'. " +
-                    "Must be a code defined in RecruitmentFeatureSet.",
+                    $"Unknown feature code '{codes[j]}' for population {population}. " +
+                    "Must be a code defined in RecruitmentFeatureSet for that population.",
                     nameof(codes));
             indices[j] = idx;
         }
