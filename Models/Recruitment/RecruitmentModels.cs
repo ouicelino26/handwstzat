@@ -1,0 +1,82 @@
+using HandWStat.Models.Contracts;
+
+namespace HandWStat.Models.Recruitment;
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Recruitment Engine — Data contracts
+//
+// Rules (extend the house rule from AnalyticsCalculationService):
+//  - double? where null means NotApplicable. Never return 0 as a proxy for N/A.
+//  - FeatureVector.Raw holds ALL features for the population:
+//    17 for field players (15 clustered + 2 display-only), 9 for goalkeepers.
+//    The two display-only features (TOTAL_GOALS, SHOT_RATE) are present because
+//    the compatibility score weights them (0.25 + 0.15 out of 0.90, 44% of the
+//    total weight), while clustering ignores them (§6.5 of the spec).
+//    StandardScaler.Fit receives only the clustered feature codes.
+//  - RecruitmentModel.Profiles is empty when KSelection.K is null — this is the
+//    legitimate "no valid clustering" state; KNN similarity still works.
+// ──────────────────────────────────────────────────────────────────────────────
+
+public enum NormalizationMode { Per60, PerMatch }
+public enum EligibilityPreset { Large, Strict }
+public enum RecruitmentPopulation { Field, Goalkeeper }
+
+public sealed record RecruitmentSourceRow(
+    PlayerGlobalStatsDto Global,
+    PlayerOffenseStatsDto? Offense,
+    PlayerDefenseStatsDto? Defense,
+    PlayerSanctionStatsDto? Sanctions,
+    PlayerGoalkeeperStatsDto? Goalkeeper);
+
+public sealed record FeatureDefinition(
+    string Code,
+    string Label,
+    bool IsRate,
+    bool LowerIsBetter,
+    Func<RecruitmentSourceRow, NormalizationMode, double?> Extract);
+
+public sealed record FeatureVector(int PlayerId, double?[] Raw, int ImputedCount);
+
+public sealed record EligibilityResult(bool IsEligible, string? Reason);
+
+public sealed record ScaledMatrix(
+    double[][] Values,
+    double[] Means,
+    double[] StdDevs,
+    IReadOnlyList<string> FeatureCodes);
+
+public sealed record ClusterAssignment(int[] Labels, double[][] Centroids, double Inertia);
+
+public sealed record KCandidate(int K, double Silhouette, string? RejectionReason);
+
+public sealed record KSelection(int? K, double Silhouette, IReadOnlyList<KCandidate> Trace);
+
+public sealed record ClusterProfile(
+    int ClusterId,
+    string Name,
+    int Size,
+    double[] CentroidZ,
+    IReadOnlyDictionary<string, double> AxisScores,
+    IReadOnlyList<int> RepresentativePlayerIds);
+
+public sealed record Neighbor(int PlayerId, double Similarity);
+
+public sealed record ScoreBreakdown(
+    int PlayerId,
+    double Score,
+    IReadOnlyDictionary<string, double> Contributions);
+
+public sealed record RecruitmentCohort(
+    RecruitmentPopulation Population,
+    NormalizationMode Mode,
+    EligibilityPreset Preset,
+    IReadOnlyList<FeatureVector> Eligible,
+    IReadOnlyList<(int PlayerId, string Reason)> Excluded,
+    double TimeCoverage);
+
+public sealed record RecruitmentModel(
+    RecruitmentCohort Cohort,
+    ScaledMatrix Scaled,
+    KSelection KSelection,
+    IReadOnlyList<ClusterProfile> Profiles,
+    int[] ClusterOfRow);
