@@ -19,6 +19,8 @@ run.*.txt
 tmp_*.png
 tmp_*.svg
 publish-*/
+publish/
+*.lnk
 audit_reports/
 *_backup_*.json
 .ai-context/
