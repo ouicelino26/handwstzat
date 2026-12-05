@@ -6,13 +6,17 @@ namespace HandWStat.Tests.Unit;
 // ──────────────────────────────────────────────────────────────────────────────
 // Tests for RecruitmentScoring (Task 8).
 //
-// Broken-impl column — what a wrong implementation would produce instead:
+// Broken-impl column — what a wrong implementation would produce instead.
+// This map lists every test in this file, in file order; keep it exact so that
+// grepping a name here finds a test that exists and vice versa.
+//
 //   DefaultFieldWeights_RawSumIs090
-//     → sum ≠ 0.90, e.g. 1.0 if unnormalized table was used
+//     → sum ≠ 0.90, e.g. 1.0 if the already-renormalized table was used
 //   Normalize_SumsToOne
 //     → sum ≠ 1.0
 //   Normalize_AllZeroWeights_DoesNotThrow
-//     → throws DivideByZeroException
+//     → every weight comes back NaN (0.0 / 0.0) and leaks to a caller, which the
+//       house contract forbids; .NET does not throw on double division by zero
 //   Normalize_NegativeWeight_IsRejected
 //     → no exception; negative weight propagates silently
 //   Score_BestPossiblePlayer_Is100
@@ -23,16 +27,37 @@ namespace HandWStat.Tests.Unit;
 //     → values < 0 (unfavourable feature with negative weight, thesis formula)
 //   Score_InvertedFeature_HigherRawValueLowersScore
 //     → player with higher raw value scores HIGHER (inversion not applied)
-//   Score_IsUnchangedWhenCohortIsFilteredAndRestored
-//     → scores differ (thesis bug: min-max was over the filtered subset)
+//   Score_MinMaxUsesWholeSuppliedCohort_NotASubset
+//     → min-max taken over an internal subset rather than the cohort handed in,
+//       so the hand-computed full-cohort and subset values both shift
 //   Score_ConstantColumn_ContributesHalfOfItsWeight
-//     → NaN or 0 (division by zero without guard)
+//     → NaN or 0 (division by a zero range without the 0.5 guard)
 //   Score_NullFeature_IsImputedToMedianNotZero
-//     → score = 0 (zero-imputation brings the player to the min of the range)
+//     → 0 with zero-imputation, or ≈48.15 with mean-imputation
 //   Score_ContributionsSumToScore
-//     → contributions do not sum to score (floating-point rounding aside)
+//     → contributions do not sum to score (e.g. recomputed on a second pass)
 //   Score_NeverProducesNaN
-//     → NaN when entire column is null
+//     → NaN when the entire column is null
+//   DefaultGoalkeeperWeights_RawSumIsOne
+//     → sum ≠ 1.0 (the goalkeeper preset is already normalized)
+//   Score_ZeroTotalWeight_ReturnsZeroForEveryone
+//     → NaN, or an exception, instead of 0 for everyone
+//   Score_IsInvariantToFeatureListOrder
+//     → reordering the features list changes the scores (Raw column resolved from
+//       the list position instead of All(population))
+//   Score_ZeroWeightFeature_HasZeroContributionEntry
+//     → no Contributions entry for the zero-weight feature, so a UI reading
+//       Contributions[code] throws KeyNotFoundException
+//   Score_GoalkeeperCodeWithFieldPopulation_Throws
+//     → no ArgumentException; a KeyNotFoundException deeper in, or a silently
+//       wrong column read
+//   Score_DuplicateFeatureCode_Throws
+//     → no exception; the duplicated weight is applied twice (top player 200)
+//   Score_PositiveWeightNotCoveredByFeatures_Throws
+//     → no exception; the uncovered weight mass vanishes and caps the cohort
+//       (55.56 for Clustered(Field) with the default field weights)
+//   Score_NegativeWeight_IsRejected
+//     → no exception; negative contributions push scores below 0
 // ──────────────────────────────────────────────────────────────────────────────
 
 public sealed class RecruitmentScoringTests
@@ -69,6 +94,32 @@ public sealed class RecruitmentScoringTests
         return map;
     }
 
+    /// <summary>
+    /// Returns the real field FeatureDefinition for a code, for tests that exercise the
+    /// public population-aware Score (which only accepts codes known to the population).
+    /// </summary>
+    private static FeatureDefinition FieldFeature(string code) =>
+        RecruitmentFeatureSet.All(RecruitmentPopulation.Field).First(f => f.Code == code);
+
+    /// <summary>
+    /// Builds a FeatureVector whose Raw array spans the full Field population width (17),
+    /// with each named code set at its All(Field) column index and every other column null.
+    /// </summary>
+    private static FeatureVector FieldVec(int id, params (string Code, double Value)[] values)
+    {
+        var allField = RecruitmentFeatureSet.All(RecruitmentPopulation.Field);
+        var raw = new double?[allField.Count];
+        foreach (var (code, value) in values)
+        {
+            int idx = -1;
+            for (int i = 0; i < allField.Count; i++)
+                if (allField[i].Code == code) { idx = i; break; }
+            Assert.True(idx >= 0, $"Test setup: code '{code}' not found in All(Field).");
+            raw[idx] = value;
+        }
+        return new FeatureVector(id, raw, 0);
+    }
+
     // ── Weight table tests ─────────────────────────────────────────────────────
 
     [Fact]
@@ -92,9 +143,17 @@ public sealed class RecruitmentScoringTests
     [Fact]
     public void Normalize_AllZeroWeights_DoesNotThrow()
     {
+        // A throw fails this test outright, so the name is still pinned — but the throw is
+        // not the real risk. In .NET `double / 0.0` never throws (DivideByZeroException is
+        // integer-only); it yields NaN. With the sum == 0 guard removed from Normalize, this
+        // input returns { A: NaN, B: NaN } and NaN escapes to a caller, which the house
+        // contract forbids. Asserting the returned values is the only form of this test that
+        // fails when that guard goes away.
         var raw = new Dictionary<string, double> { ["A"] = 0.0, ["B"] = 0.0 };
-        var ex = Record.Exception(() => RecruitmentScoring.Normalize(raw));
-        Assert.Null(ex);
+
+        var normalized = RecruitmentScoring.Normalize(raw);
+
+        Assert.All(normalized.Values, v => Assert.Equal(0.0, v));
     }
 
     [Fact]
@@ -202,9 +261,10 @@ public sealed class RecruitmentScoringTests
     public void Score_MinMaxUsesWholeSuppliedCohort_NotASubset()
     {
         // Guard for defect 1 (§7.6): Score must min-max over exactly the cohort it was
-        // handed, never an internal subset. We score the same two players in a full cohort
-        // (anchored by range extremes) and in a two-player subset, then assert the
-        // full-cohort results match hand-computed values based on the full range [1, 15].
+        // handed, never an internal subset. The same two players are scored in a full cohort
+        // (anchored by range extremes) and in a two-player subset; both halves are asserted
+        // against hand-computed values, so a cohort that was internally re-filtered —
+        // in either direction — fails.
         var features = new[] { FavFeature("F") };
         var weights = new Dictionary<string, double> { ["F"] = 1.0 };
         var normed = RecruitmentScoring.Normalize(weights);
@@ -232,22 +292,17 @@ public sealed class RecruitmentScoringTests
         double subP1  = subsetScores.First(s => s.PlayerId == 1).Score;
         double subP2  = subsetScores.First(s => s.PlayerId == 2).Score;
 
-        // Ordering must hold within each cohort.
-        Assert.True(fullP1 < fullP2, "Full cohort: player 2 (F=10) must beat player 1 (F=5).");
-        Assert.True(subP1  < subP2,  "Subset: player 2 (F=10) must beat player 1 (F=5).");
-
-        // All scores in [0, 100].
-        Assert.InRange(fullP1, 0.0, 100.0);
-        Assert.InRange(fullP2, 0.0, 100.0);
-        Assert.InRange(subP1,  0.0, 100.0);
-        Assert.InRange(subP2,  0.0, 100.0);
-
         // Exact values for the full cohort (range [1, 15] = 14).
-        // If the implementation incorrectly sub-filtered the cohort, these would differ.
         const double expectedFullP1 = (5.0  - 1.0) / (15.0 - 1.0) * 100.0;  // ≈ 28.57
         const double expectedFullP2 = (10.0 - 1.0) / (15.0 - 1.0) * 100.0;  // ≈ 64.29
         Assert.Equal(expectedFullP1, fullP1, precision: 8);
         Assert.Equal(expectedFullP2, fullP2, precision: 8);
+
+        // Exact values for the subset (range [5, 10]): the two supplied players ARE the
+        // extremes, so they must land on the ends of the scale. Nothing about the larger
+        // cohort may leak in.
+        Assert.Equal(0.0,   subP1, precision: 8);
+        Assert.Equal(100.0, subP2, precision: 8);
     }
 
     [Fact]
@@ -279,19 +334,12 @@ public sealed class RecruitmentScoringTests
     [Fact]
     public void Score_NullFeature_IsImputedToMedianNotZero()
     {
-        // 3 players; feature values [10, 20, null].
-        // Median of [10, 20] = 15.  Imputed = [10, 20, 15].
-        // Min=10, max=20.  Player 3 normalized = (15-10)/10 = 0.5 → score = 50.
-        // With zero-imputation: imputed = [10, 20, 0] → min=0, max=20 → score = 0.
-        // With mean-imputation: imputed = [10, 20, 15] (same as median here, so choose
-        // an asymmetric dataset where median ≠ mean to really distinguish them).
-        //
-        // Asymmetric check: values [2, 10, 20, null].
-        // Median of [2, 10, 20] = 10.  Mean = 32/3 ≈ 10.67.
-        // Imputed player 4 (null): median → 10, mean → 10.67.
-        // Min=2, max=20, range=18.
-        // Median imputation score = (10-2)/18 * 100 ≈ 44.44.
-        // Zero-imputation would give (0-2)/18 → negative, clearly wrong.
+        // Dataset [2, 10, 20, null] is deliberately asymmetric, so median, mean and zero
+        // imputation give three different answers for player 4 and the assertion below
+        // separates all three:
+        //   median = 10    → (10    − 2) / 18 × 100 ≈ 44.44   ← the house contract
+        //   mean   ≈ 10.67 → (10.67 − 2) / 18 × 100 ≈ 48.15
+        //   zero           → imputed [2, 10, 20, 0], min 0, max 20 → exactly 0
         var features = new[] { FavFeature("F") };
         var weights = new Dictionary<string, double> { ["F"] = 1.0 };
         var normed = RecruitmentScoring.Normalize(weights);
@@ -311,7 +359,8 @@ public sealed class RecruitmentScoringTests
         double expected = (10.0 - 2.0) / (20.0 - 2.0) * 100.0;
         Assert.Equal(expected, p4Score, precision: 8);
 
-        // Also assert it is not zero (zero-imputation would give negative after min-max).
+        // Also assert it is not zero — zero-imputation would give exactly 0 here, which is
+        // the "0 stands in for no data" mistake the house contract forbids.
         Assert.True(p4Score > 0.0, $"Score should be > 0 (median imputation), got {p4Score}");
     }
 
@@ -343,8 +392,10 @@ public sealed class RecruitmentScoringTests
         foreach (var sb in scores)
         {
             double contribSum = sb.Contributions.Values.Sum();
-            // Tolerance: 1e-9 (tighter than a rounding epsilon, proves contributions
-            // are computed from the same calculation path as the score, not separately).
+            // As implemented, Contributions is filled in the same `active` order the score
+            // is accumulated in, so these two sums are bitwise equal and the tolerance is
+            // belt-and-braces. What the test guards is an implementation that recomputes
+            // Contributions on a separate pass, or omits a feature from one of the two.
             Assert.Equal(sb.Score, contribSum, precision: 9);
         }
     }
@@ -382,7 +433,9 @@ public sealed class RecruitmentScoringTests
     [Fact]
     public void Score_ZeroTotalWeight_ReturnsZeroForEveryone()
     {
-        // Contract: zero total weight → score = 0 for everyone, no exception.
+        // Contract: zero total weight → score = 0 for everyone, no exception. Delivered by
+        // the ordinary path (every contribution is weight × normed × 100 = 0), not by a
+        // special-case guard.
         var features = new[] { FavFeature("F"), FavFeature("G") };
         var zeroWeights = new Dictionary<string, double> { ["F"] = 0.0, ["G"] = 0.0 };
 
@@ -460,5 +513,130 @@ public sealed class RecruitmentScoringTests
                 scoresReordered[i].Score,
                 precision: 8);
         }
+    }
+
+    // ── Contributions coverage and the validation guards on Score ──────────────
+
+    [Fact]
+    public void Score_ZeroWeightFeature_HasZeroContributionEntry()
+    {
+        // A feature present in both `features` and `normalizedWeights` must get a
+        // Contributions entry even when its weight is exactly 0, because the weight-editor
+        // UI (tasks 11-13) renders one bar per weighted feature via Contributions[code] and
+        // would otherwise throw KeyNotFoundException the moment a coach drags a slider to 0.
+        // A feature with no weight entry at all is still excluded.
+        var features = new[] { FavFeature("F"), FavFeature("G"), FavFeature("H") };
+        var weights = new Dictionary<string, double> { ["F"] = 1.0, ["G"] = 0.0 };
+        //                                            H deliberately has no weight entry
+
+        var cohort = new[]
+        {
+            Vec(1,  5.0, 3.0, 1.0),
+            Vec(2, 10.0, 7.0, 2.0),
+        };
+
+        var scores = RecruitmentScoring.ScoreCore(cohort, features, weights, PositionMap(features));
+
+        foreach (var sb in scores)
+        {
+            Assert.True(sb.Contributions.ContainsKey("G"),
+                $"Player {sb.PlayerId}: zero-weight feature G must still have an entry.");
+            Assert.Equal(0.0, sb.Contributions["G"], precision: 8);
+            Assert.False(sb.Contributions.ContainsKey("H"),
+                $"Player {sb.PlayerId}: H has no weight entry and must not appear.");
+        }
+    }
+
+    [Fact]
+    public void Score_GoalkeeperCodeWithFieldPopulation_Throws()
+    {
+        // Ruling 8-A: a code from the other population's index namespace must be loud, not
+        // a silently wrong column read. Without the guard this reaches ScoreCore and dies on
+        // a bare KeyNotFoundException instead.
+        var gkFeature = RecruitmentFeatureSet.All(RecruitmentPopulation.Goalkeeper)
+            .First(f => f.Code == "GK_SAVE_RATE");
+        var weights = new Dictionary<string, double> { ["GK_SAVE_RATE"] = 1.0 };
+        var cohort = new[] { FieldVec(1), FieldVec(2) };
+
+        var ex = Assert.Throws<ArgumentException>(() => RecruitmentScoring.Score(
+            cohort, new[] { gkFeature }, weights, RecruitmentPopulation.Field));
+
+        Assert.Contains("GK_SAVE_RATE", ex.Message);
+        Assert.Contains("Field", ex.Message);
+    }
+
+    [Fact]
+    public void Score_DuplicateFeatureCode_Throws()
+    {
+        // A code passed twice puts two entries in `active` for one Raw column, so its weight
+        // is applied twice: without the guard the top player here scores 200 while
+        // Contributions (keyed by code) shows a single 100.
+        var assists = FieldFeature("ASSISTS");
+        var weights = new Dictionary<string, double> { ["ASSISTS"] = 1.0 };
+        var cohort = new[]
+        {
+            FieldVec(1, ("ASSISTS", 1.0)),
+            FieldVec(2, ("ASSISTS", 9.0)),
+        };
+
+        var ex = Assert.Throws<ArgumentException>(() => RecruitmentScoring.Score(
+            cohort, new[] { assists, assists }, weights, RecruitmentPopulation.Field));
+
+        Assert.Contains("ASSISTS", ex.Message);
+    }
+
+    [Fact]
+    public void Score_PositiveWeightNotCoveredByFeatures_Throws()
+    {
+        // The demonstrated failure: Clustered(Field) omits TOTAL_GOALS and SHOT_RATE, which
+        // hold 0.2778 + 0.1667 of the normalized field weight. Without the guard this
+        // returned silently with every score capped at 55.56 instead of 100.
+        var clustered = RecruitmentFeatureSet.Clustered(RecruitmentPopulation.Field);
+        var normed = RecruitmentScoring.Normalize(RecruitmentScoring.DefaultFieldWeights);
+        var cohort = new[]
+        {
+            FieldVec(1, ("ASSISTS", 1.0)),
+            FieldVec(2, ("ASSISTS", 9.0)),
+        };
+
+        var ex = Assert.Throws<ArgumentException>(() => RecruitmentScoring.Score(
+            cohort, clustered, normed, RecruitmentPopulation.Field));
+
+        Assert.True(ex.Message.Contains("TOTAL_GOALS") || ex.Message.Contains("SHOT_RATE"),
+            $"The message must name the uncovered weight key. Got: {ex.Message}");
+
+        // The complement, which fixes the guard's threshold at `> 0` rather than `!= 0`:
+        // a weight key of exactly 0.0 may be absent from the features list.
+        var withZeroKey = new Dictionary<string, double>
+        {
+            ["ASSISTS"]     = 1.0,
+            ["TOTAL_GOALS"] = 0.0,   // not covered by `features` below — and allowed
+        };
+        var scores = RecruitmentScoring.Score(
+            cohort, new[] { FieldFeature("ASSISTS") }, withZeroKey, RecruitmentPopulation.Field);
+
+        Assert.Equal(0.0,   scores.First(s => s.PlayerId == 1).Score, precision: 8);
+        Assert.Equal(100.0, scores.First(s => s.PlayerId == 2).Score, precision: 8);
+        Assert.All(scores, sb => Assert.False(sb.Contributions.ContainsKey("TOTAL_GOALS")));
+    }
+
+    [Fact]
+    public void Score_NegativeWeight_IsRejected()
+    {
+        // Normalize already throws on a negative weight; Score must agree. Without the guard
+        // a caller who skipped Normalize gets negative contributions and scores below 0 —
+        // exactly the thesis-formula defect this type exists to correct.
+        var assists = FieldFeature("ASSISTS");
+        var weights = new Dictionary<string, double> { ["ASSISTS"] = -0.5 };
+        var cohort = new[]
+        {
+            FieldVec(1, ("ASSISTS", 1.0)),
+            FieldVec(2, ("ASSISTS", 9.0)),
+        };
+
+        var ex = Assert.Throws<ArgumentException>(() => RecruitmentScoring.Score(
+            cohort, new[] { assists }, weights, RecruitmentPopulation.Field));
+
+        Assert.Contains("ASSISTS", ex.Message);
     }
 }
