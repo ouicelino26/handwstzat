@@ -216,27 +216,61 @@ else if (Snapshot is not null)
                         }
                         @foreach (var row in catBoard.Rows)
                         {
-                            <div class="legend-player-card @(row.Rank <= 3 ? "legend-player-card--top" : string.Empty)" role="listitem">
-                                <span class="legend-player-card__rank">@row.Rank</span>
-                                <div class="legend-player-card__identity">
-                                    <strong class="legend-player-card__name">@row.Player.FullName</strong>
-                                    <span class="legend-player-card__meta">
-                                        @(row.Player.TeamName ?? "—")
-                                        @if (!string.IsNullOrWhiteSpace(row.Player.PositionName))
+                            var rowPlayer = row.Player;
+                            var rowPhoto = PlayerPhotoAssetResolver.Resolve(rowPlayer.PlayerPhoto, rowPlayer.PlayerId, rowPlayer.FullName, rowPlayer.TeamName);
+
+                            <div class="legend-player-card @(row.Rank <= 3 ? "legend-player-card--top" : string.Empty)"
+                                 role="listitem"
+                                 style="--gauge-ratio: @row.GaugeRatio.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)">
+                                @* Proportional gauge: the scale cue of the ranking. Decorative,
+                                   so aria-hidden — the figure below stays the accessible value. *@
+                                <span class="legend-player-card__gauge" aria-hidden="true"></span>
+                                <div class="legend-player-card__body">
+                                    <span class="legend-player-card__rank">@row.Rank</span>
+                                    <span class="legend-avatar @(string.IsNullOrWhiteSpace(rowPhoto) ? "is-placeholder" : string.Empty)">
+                                        @if (!string.IsNullOrWhiteSpace(rowPhoto))
                                         {
-                                            <span> · @row.Player.PositionName</span>
+                                            @* The name sits beside the photo, so an alt text would
+                                               only duplicate it twenty times over. *@
+                                            <img src="@rowPhoto" alt="" loading="lazy" />
                                         }
-                                        @if (row.Player.SeasonsPlayed > 0)
+                                        else
                                         {
-                                            <span> · @row.Player.SeasonsPlayed sais.</span>
+                                            <span class="legend-avatar__initials" aria-hidden="true">@GetInitials(rowPlayer.FullName)</span>
                                         }
                                     </span>
+                                    <div class="legend-player-card__identity">
+                                        <strong class="legend-player-card__name">@rowPlayer.FullName</strong>
+                                        <span class="legend-player-card__meta">
+                                            @(rowPlayer.TeamName ?? "—")
+                                            @if (!string.IsNullOrWhiteSpace(rowPlayer.PositionName))
+                                            {
+                                                <span> · @rowPlayer.PositionName</span>
+                                            }
+                                            @if (rowPlayer.SeasonsPlayed > 0)
+                                            {
+                                                <span> · @rowPlayer.SeasonsPlayed sais.</span>
+                                            }
+                                        </span>
+                                        @if (row.Context.Count > 0)
+                                        {
+                                            <span class="legend-player-card__chips">
+                                                @foreach (var chip in row.Context)
+                                                {
+                                                    <span class="legend-chip">
+                                                        <span class="legend-chip__value">@chip.Value</span>
+                                                        <span class="legend-chip__label">@chip.Label</span>
+                                                    </span>
+                                                }
+                                            </span>
+                                        }
+                                    </div>
+                                    <div class="legend-player-card__metric">
+                                        <span class="legend-player-card__value">@row.Value</span>
+                                        <span class="legend-player-card__unit">@catBoard.Unit</span>
+                                    </div>
+                                    <span class="legend-player-card__context">@row.ContextLine</span>
                                 </div>
-                                <div class="legend-player-card__metric">
-                                    <span class="legend-player-card__value">@row.Value</span>
-                                    <span class="legend-player-card__unit">@catBoard.Unit</span>
-                                </div>
-                                <span class="legend-player-card__context">@row.ContextLine</span>
                             </div>
                         }
                     </div>
