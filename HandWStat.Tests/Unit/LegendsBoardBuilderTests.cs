@@ -822,6 +822,111 @@ public class LegendsBoardBuilderTests
         Assert.Equal("arrêts : —", rec.Context);
     }
 
+    // ── ContextLine tests (Task 7 correction) ───────────────────────────────────
+
+    [Fact]
+    public void Build_ContextLine_Scorers_ContainsMatchesAndPasses()
+    {
+        // matches=38, assists=56 — values are distinct so swapping them would fail
+        var player = MakePlayer(1, "A", goals: 10, assists: 56, matches: 38);
+        var board = LegendsBoardBuilder.Build(new[] { player });
+
+        var line = board.Categories[LegendsCategory.Scorers].Rows[0].ContextLine;
+        Assert.Equal("38 matchs · 56 passes", line);
+    }
+
+    [Fact]
+    public void Build_ContextLine_Assists_ContainsMatchesAndGoals()
+    {
+        // matches=22, goals=14 — distinct so swapping them would fail
+        var player = MakePlayer(1, "A", goals: 14, assists: 10, matches: 22);
+        var board = LegendsBoardBuilder.Build(new[] { player });
+
+        var line = board.Categories[LegendsCategory.Assists].Rows[0].ContextLine;
+        Assert.Equal("22 matchs · 14 buts", line);
+    }
+
+    [Fact]
+    public void Build_ContextLine_Defense_ContainsMatchesOnly()
+    {
+        // matches=17 — the defense line must carry only matches, no secondary stat
+        var player = MakePlayer(1, "A", interceptions: 5, matches: 17);
+        var board = LegendsBoardBuilder.Build(new[] { player });
+
+        var line = board.Categories[LegendsCategory.Defense].Rows[0].ContextLine;
+        Assert.Equal("17 matchs", line);
+    }
+
+    [Fact]
+    public void Build_ContextLine_Goalkeepers_ContainsMatchesAndRate_AboveThreshold()
+    {
+        // matches=30, rate=65.5 — above MinShotsFacedSample so rate is shown
+        var gk = MakePlayer(1, "GK", isGoalkeeper: true, saves: 20,
+            matches: 30, shotsFaced: LegendsBoardBuilder.MinShotsFacedSample + 10);
+        gk.GoalkeeperSaveRate = 65.5;
+
+        var board = LegendsBoardBuilder.Build(new[] { gk });
+        var line = board.Categories[LegendsCategory.Goalkeepers].Rows[0].ContextLine;
+
+        Assert.Equal("30 matchs · 65.5 %", line);
+    }
+
+    [Fact]
+    public void Build_ContextLine_Goalkeepers_ShowsDash_BelowMinShotsFacedSample()
+    {
+        // Below threshold: rate must be "—" rather than a misleading numeric value
+        var gk = MakePlayer(1, "GK", isGoalkeeper: true, saves: 20,
+            matches: 30, shotsFaced: LegendsBoardBuilder.MinShotsFacedSample - 1);
+        gk.GoalkeeperSaveRate = 65.0;
+
+        var board = LegendsBoardBuilder.Build(new[] { gk });
+        var line = board.Categories[LegendsCategory.Goalkeepers].Rows[0].ContextLine;
+
+        Assert.Equal("30 matchs · —", line);
+    }
+
+    // ── Seasons pluralization tests (Task 7 correction — Delta 2) ───────────────
+
+    [Fact]
+    public void TheLegend_SeasonsChip_Singular_WhenSeasonsEqualsOne()
+    {
+        // seasons=1 → label must be "saison" (singular), never "saisons"
+        var leader = MakePlayer(1, "P1", goals: 100, matches: 20, seasons: 1);
+        var board = LegendsBoardBuilder.Build(new[]
+        {
+            leader,
+            MakePlayer(2, "P2", goals: 10),
+            MakePlayer(3, "P3", goals:  8),
+            MakePlayer(4, "P4", goals:  7),
+            MakePlayer(5, "P5", goals:  6),
+        });
+
+        Assert.NotNull(board.TheLegend);
+        Assert.Equal(1, board.TheLegend.Player.PlayerId);
+        Assert.Contains(board.TheLegend.Context, c => c.Label == "saison" && c.Value == "1");
+        Assert.DoesNotContain(board.TheLegend.Context, c => c.Label == "saisons");
+    }
+
+    [Fact]
+    public void TheLegend_SeasonsChip_Plural_WhenSeasonsAboveOne()
+    {
+        // seasons=2 → label must be "saisons" (plural)
+        var leader = MakePlayer(1, "P1", goals: 100, matches: 20, seasons: 2);
+        var board = LegendsBoardBuilder.Build(new[]
+        {
+            leader,
+            MakePlayer(2, "P2", goals: 10),
+            MakePlayer(3, "P3", goals:  8),
+            MakePlayer(4, "P4", goals:  7),
+            MakePlayer(5, "P5", goals:  6),
+        });
+
+        Assert.NotNull(board.TheLegend);
+        Assert.Equal(1, board.TheLegend.Player.PlayerId);
+        Assert.Contains(board.TheLegend.Context, c => c.Label == "saisons" && c.Value == "2");
+        Assert.DoesNotContain(board.TheLegend.Context, c => c.Label == "saison");
+    }
+
     [Fact]
     public void Records_GoalkeeperSaveRate_ShowsRate_AboveMinShotsFacedSample()
     {

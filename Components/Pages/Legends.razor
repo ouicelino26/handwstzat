@@ -207,7 +207,7 @@ else if (Snapshot is not null)
                                 <span class="legend-player-card__value">@row.Value</span>
                                 <span class="legend-player-card__unit">@catBoard.Unit</span>
                             </div>
-                            <span class="legend-player-card__context">@(string.Join(" · ", row.Context.Select(c => $"{c.Value} {c.Label}")))</span>
+                            <span class="legend-player-card__context">@row.ContextLine</span>
                         </div>
                     }
                 </div>

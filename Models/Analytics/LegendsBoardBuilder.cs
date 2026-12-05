@@ -16,7 +16,8 @@ public sealed record LegendsRankingRow(
     PlayerGlobalStatsDto Player,
     int Value,
     double GaugeRatio,
-    IReadOnlyList<LegendsMetricChip> Context);
+    IReadOnlyList<LegendsMetricChip> Context,
+    string ContextLine);
 
 public sealed record LegendsCategoryBoard(
     LegendsCategory Category,
@@ -216,7 +217,8 @@ public static class LegendsBoardBuilder
                 Player: p,
                 Value: sortKey(p),
                 GaugeRatio: leaderValue > 0 ? sortKey(p) / (double)leaderValue : 0.0,
-                Context: BuildChips(category, p)))
+                Context: BuildChips(category, p),
+                ContextLine: BuildContextLine(category, p)))
             .ToList();
 
         return new LegendsCategoryBoard(
@@ -293,6 +295,25 @@ public static class LegendsBoardBuilder
 
         return chips;
     }
+
+    // ── Context line ─────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Builds the context line displayed to the right of each Wall row.
+    /// Formats mirror the original <c>ActiveColumnDef.Sub</c> property removed
+    /// in Task 7. For goalkeepers the save rate is gated by quality policy:
+    /// below <see cref="MinShotsFacedSample"/> the rate shows "—" rather than
+    /// a misleading "0 %".
+    /// </summary>
+    private static string BuildContextLine(LegendsCategory category, PlayerGlobalStatsDto p) =>
+        category switch
+        {
+            LegendsCategory.Scorers     => $"{p.MatchesPlayed} matchs · {p.AssistCount} passes",
+            LegendsCategory.Assists     => $"{p.MatchesPlayed} matchs · {p.TotalGoals} buts",
+            LegendsCategory.Defense     => $"{p.MatchesPlayed} matchs",
+            LegendsCategory.Goalkeepers => $"{p.MatchesPlayed} matchs · {GkRateChipValue(p)}",
+            _                           => string.Empty
+        };
 
     private static string ShotRateChipValue(PlayerGlobalStatsDto p)
     {
@@ -428,7 +449,7 @@ public static class LegendsBoardBuilder
         if (p.MatchesPlayed > 0)
             chips.Add(new("matchs",  p.MatchesPlayed.ToString()));
         if (p.SeasonsPlayed > 0)
-            chips.Add(new("saisons", p.SeasonsPlayed.ToString()));
+            chips.Add(new(p.SeasonsPlayed > 1 ? "saisons" : "saison", p.SeasonsPlayed.ToString()));
 
         if (p.IsGoalkeeper)
         {
