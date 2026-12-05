@@ -136,7 +136,10 @@ public static partial class MatchFilterCatalog
             return new ScopeResult(query.ToList(), 0);
 
         // Month filter: build a HashSet for O(1) lookup.
-        var monthSet = new HashSet<string>(months, StringComparer.Ordinal);
+        // OrdinalIgnoreCase is used here (even though "yyyy-MM" keys are always lowercase
+        // digits + hyphen) to match the convention used in PruneToAvailable, keeping the
+        // two lookups consistent and removing any need to reason about case.
+        var monthSet = new HashSet<string>(months, StringComparer.OrdinalIgnoreCase);
 
         var list = query.ToList();
         var undatedCount = list.Count(m => !m.Date.HasValue);

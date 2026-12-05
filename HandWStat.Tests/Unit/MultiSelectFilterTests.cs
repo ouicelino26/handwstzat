@@ -1,7 +1,10 @@
+using Bunit;
+using HandWStat.Components.Shared;
 using HandWStat.Models.Analytics;
 using HandWStat.Models.Contracts;
 using HandWStat.Services;
 using HandWStat.Services.Api;
+using Microsoft.AspNetCore.Components;
 
 namespace HandWStat.Tests.Unit;
 
@@ -249,5 +252,230 @@ public class MultiSelectFilterTests
         var result = MatchFilterCatalog.PruneToAvailable(["2026-05"], ["2026-01"]);
 
         Assert.Empty(result);
+    }
+
+    // ── Task 12: ChipFilterModel pure logic ──────────────────────────────────
+
+    [Fact]
+    public void Toggle_AddsThenRemoves()
+    {
+        // Add "A" to empty list
+        var after = ChipFilterModel.Toggle<string>([], "A");
+        Assert.Equal(["A"], after);
+
+        // Remove "A" from ["A"]
+        var removed = ChipFilterModel.Toggle<string>(after, "A");
+        Assert.Empty(removed);
+    }
+
+    [Fact]
+    public void Order_PutsSelectedFirstPreservingOriginalOrder()
+    {
+        // Options in original order: A, B, C, D
+        // Selected: C, A — but original order is preserved within each group
+        // Selected group (original order): A (index 0), C (index 2)
+        // Unselected group (original order): B (index 1), D (index 3)
+        var options = new List<ChipOption<string>>
+        {
+            new("A", "Alpha"),
+            new("B", "Beta"),
+            new("C", "Gamma"),
+            new("D", "Delta"),
+        };
+
+        var ordered = ChipFilterModel.Order(options, ["C", "A"]);
+
+        Assert.Equal(["A", "C", "B", "D"], ordered.Select(o => o.Value).ToList());
+    }
+
+    [Fact]
+    public void VisibleCount_CollapsedShowsTwoRows_ExpandedShowsAll()
+    {
+        // 14 options, 2 rows × 5 per row = 10 when collapsed, all 14 when expanded
+        Assert.Equal(10, ChipFilterModel.VisibleCount(total: 14, collapsedRows: 2, perRow: 5, expanded: false));
+        Assert.Equal(14, ChipFilterModel.VisibleCount(total: 14, collapsedRows: 2, perRow: 5, expanded: true));
+
+        // When total fits in 2 rows, collapsed and expanded return the same count
+        Assert.Equal(5, ChipFilterModel.VisibleCount(total: 5, collapsedRows: 2, perRow: 5, expanded: false));
+    }
+
+    // ── Task 12: ApplyScope missing invariant — undated outside selected season ──
+
+    [Fact]
+    public void ApplyScope_UndatedMatchOutsideSelectedSeason_IsNotCounted()
+    {
+        // The season filter runs before the undated count is taken.
+        // Undated match in season "2024-2025" should NOT contribute to ExcludedUndatedCount
+        // when the selected seasons list only contains "2025-2026".
+        var matches = new List<MatchListItemDto>
+        {
+            // A dated match inside the selected season and selected month: included
+            new() { MatchId = 1, Season = "2025-2026", Date = new DateTime(2026, 1, 15) },
+            // An undated match INSIDE the selected season: counted (no date → no month)
+            new() { MatchId = 2, Season = "2025-2026", Date = null },
+            // An undated match OUTSIDE the selected season: dropped by season filter,
+            // must NOT appear in ExcludedUndatedCount
+            new() { MatchId = 3, Season = "2024-2025", Date = null },
+        };
+
+        var result = MatchFilterCatalog.ApplyScope(matches, ["2025-2026"], [], ["2026-01"]);
+
+        // Only match 1 passes all filters
+        var kept = Assert.Single(result.Matches);
+        Assert.Equal(1, kept.MatchId);
+
+        // Match 2 is undated inside the selected season → counted
+        // Match 3 is undated outside the selected season → NOT counted (pruned by season filter)
+        Assert.Equal(1, result.ExcludedUndatedCount);
+    }
+}
+
+// ── Task 12: MultiChipFilter bUnit rendering and interaction tests ────────────
+
+public sealed class MultiChipFilterRenderTests : BunitContext
+{
+    private static readonly IReadOnlyList<ChipOption<string>> ThreeOptions =
+    [
+        new("A", "Alpha"),
+        new("B", "Beta"),
+        new("C", "Gamma"),
+    ];
+
+    [Fact]
+    public void MultiChipFilter_NoSelection_MarksAllChipActive()
+    {
+        var cut = Render<MultiChipFilter<string>>(p => p
+            .Add(c => c.Label, "Dimension")
+            .Add(c => c.Options, ThreeOptions)
+            .Add(c => c.Selected, (IReadOnlyList<string>)[]));
+
+        // All chip is first (index 0); with nothing selected, it carries is-active and aria-checked=true
+        var allChip = cut.FindAll("[role=checkbox]")[0];
+        Assert.Equal("true", allChip.GetAttribute("aria-checked"));
+        Assert.Contains("is-active", allChip.GetAttribute("class") ?? string.Empty);
+    }
+
+    [Fact]
+    public void MultiChipFilter_EachChipIsAnAriaCheckbox()
+    {
+        // "A" is selected → it comes first after Order; All chip is inactive; A is checked.
+        var cut = Render<MultiChipFilter<string>>(p => p
+            .Add(c => c.Label, "Dimension")
+            .Add(c => c.Options, ThreeOptions)
+            .Add(c => c.Selected, (IReadOnlyList<string>)["A"]));
+
+        var checkboxes = cut.FindAll("[role=checkbox]");
+        // All chip + 3 options = 4 role=checkbox elements
+        Assert.Equal(4, checkboxes.Count);
+
+        // All chip (index 0): inactive because A is selected
+        Assert.Equal("false", checkboxes[0].GetAttribute("aria-checked"));
+        // Alpha / A (index 1, selected first by Order): checked
+        Assert.Equal("true", checkboxes[1].GetAttribute("aria-checked"));
+        // Beta and Gamma: unchecked
+        Assert.Equal("false", checkboxes[2].GetAttribute("aria-checked"));
+        Assert.Equal("false", checkboxes[3].GetAttribute("aria-checked"));
+    }
+
+    [Fact]
+    public void MultiChipFilter_GroupIsLabelledByDimensionName()
+    {
+        var cut = Render<MultiChipFilter<string>>(p => p
+            .Add(c => c.Label, "Mes filtres")
+            .Add(c => c.Options, ThreeOptions)
+            .Add(c => c.Selected, (IReadOnlyList<string>)[]));
+
+        var group = cut.Find("[role=group]");
+        var labelledBy = group.GetAttribute("aria-labelledby");
+        Assert.NotNull(labelledBy);
+
+        // The element with that id contains the label text
+        var label = cut.Find($"#{labelledBy}");
+        Assert.Contains("Mes filtres", label.TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MultiChipFilter_ClickingAnUnselectedChip_RaisesSelectedChangedWithItAdded()
+    {
+        IReadOnlyList<string>? captured = null;
+
+        var cut = Render<MultiChipFilter<string>>(p => p
+            .Add(c => c.Label, "Dimension")
+            .Add(c => c.Options, ThreeOptions)
+            .Add(c => c.Selected, (IReadOnlyList<string>)[])
+            .Add(c => c.SelectedChanged, EventCallback.Factory.Create<IReadOnlyList<string>>(
+                this, v => captured = v)));
+
+        // No selection → options in original order: All(0), Alpha(1), Beta(2), Gamma(3)
+        // Click Beta (index 2)
+        cut.FindAll("[role=checkbox]")[2].Click();
+
+        Assert.NotNull(captured);
+        Assert.Contains("B", captured);
+        Assert.DoesNotContain("A", captured);
+    }
+
+    [Fact]
+    public void MultiChipFilter_ClickingASelectedChip_RaisesSelectedChangedWithItRemoved()
+    {
+        IReadOnlyList<string>? captured = null;
+
+        // A and B are both selected → Order puts A first (original options order), then B, then C
+        var cut = Render<MultiChipFilter<string>>(p => p
+            .Add(c => c.Label, "Dimension")
+            .Add(c => c.Options, ThreeOptions)
+            .Add(c => c.Selected, (IReadOnlyList<string>)["A", "B"])
+            .Add(c => c.SelectedChanged, EventCallback.Factory.Create<IReadOnlyList<string>>(
+                this, v => captured = v)));
+
+        // Chip order: All(0), A/Alpha(1 selected), B/Beta(2 selected), C/Gamma(3 unselected)
+        // Click A (index 1) — it is selected, so clicking removes it
+        cut.FindAll("[role=checkbox]")[1].Click();
+
+        Assert.NotNull(captured);
+        Assert.DoesNotContain("A", captured);
+        Assert.Contains("B", captured);
+    }
+
+    [Fact]
+    public void MultiChipFilter_ClickingAll_RaisesSelectedChangedWithEmptyList()
+    {
+        IReadOnlyList<string>? captured = null;
+
+        var cut = Render<MultiChipFilter<string>>(p => p
+            .Add(c => c.Label, "Dimension")
+            .Add(c => c.Options, ThreeOptions)
+            .Add(c => c.Selected, (IReadOnlyList<string>)["A"])
+            .Add(c => c.SelectedChanged, EventCallback.Factory.Create<IReadOnlyList<string>>(
+                this, v => captured = v)));
+
+        // All chip is at index 0
+        cut.FindAll("[role=checkbox]")[0].Click();
+
+        Assert.NotNull(captured);
+        Assert.Empty(captured);
+    }
+
+    [Fact]
+    public void MultiChipFilter_CollapsedLongDimension_HidesOverflowAndShowsExpandButton()
+    {
+        // 14 options, Collapsible=true → 2 rows × 5 per row = 10 visible, 4 hidden
+        var manyOptions = Enumerable.Range(1, 14)
+            .Select(i => new ChipOption<int>(i, $"Option {i}"))
+            .ToList();
+
+        var cut = Render<MultiChipFilter<int>>(p => p
+            .Add(c => c.Label, "Long dimension")
+            .Add(c => c.Options, manyOptions)
+            .Add(c => c.Selected, (IReadOnlyList<int>)[])
+            .Add(c => c.Collapsible, true));
+
+        // All chip (1) + 10 visible option chips = 11 total [role=checkbox]
+        var checkboxes = cut.FindAll("[role=checkbox]");
+        Assert.Equal(11, checkboxes.Count);
+
+        // Expand button is present
+        var expandBtn = cut.FindAll(".chip-filter__toggle");
+        Assert.NotEmpty(expandBtn);
     }
 }

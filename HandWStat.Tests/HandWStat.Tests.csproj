@@ -100,6 +100,7 @@
     <Compile Include="..\Services\Analytics\PositionBenchmarkBuilder.cs" Link="Services\Analytics\PositionBenchmarkBuilder.cs" />
     <Compile Include="..\Services\Analytics\MatchAnalyticsBuilder.cs" Link="Services\Analytics\MatchAnalyticsBuilder.cs" />
     <Compile Include="..\Services\Analytics\BackendQualityHelper.cs" Link="Services\Analytics\BackendQualityHelper.cs" />
+    <Compile Include="..\Models\Analytics\ChipFilterModel.cs" Link="Models\Analytics\ChipFilterModel.cs" />
     <Compile Include="..\Models\Recruitment\RecruitmentModels.cs" Link="Models\Recruitment\RecruitmentModels.cs" />
     <Compile Include="..\Services\Recruitment\RecruitmentFeatureSet.cs" Link="Services\Recruitment\RecruitmentFeatureSet.cs" />
     <Compile Include="..\Services\Recruitment\StandardScaler.cs" Link="Services\Recruitment\StandardScaler.cs" />
@@ -142,6 +143,7 @@
     <RazorComponent Include="..\Components\Shared\RecruitmentCohortBar.razor" Link="Components\Shared\RecruitmentCohortBar.razor" />
     <RazorComponent Include="..\Components\Shared\RecruitmentClusterMap.razor" Link="Components\Shared\RecruitmentClusterMap.razor" />
     <RazorComponent Include="..\Components\Shared\RecruitmentClusterCard.razor" Link="Components\Shared\RecruitmentClusterCard.razor" />
+    <RazorComponent Include="..\Components\Shared\MultiChipFilter.razor" Link="Components\Shared\MultiChipFilter.razor" />
     <RazorComponent Include="..\Components\Pages\Recruitment.razor" Link="Components\Pages\Recruitment.razor" />
   </ItemGroup>
 
