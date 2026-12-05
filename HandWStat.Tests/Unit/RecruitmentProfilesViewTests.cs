@@ -41,8 +41,8 @@ namespace HandWStat.Tests.Unit;
 //
 // The fixtures are hand-built models, not service output, so they do not have to
 // clear the service-level cohort floor (30 eligible); the view never re-checks it.
-// What these tests cannot cover is the .razor markup, which has no test harness in
-// this project (HandWStat.Tests.csproj links sources and declares no bUnit).
+// These tests cover the view models only.  The markup that renders them is covered
+// by RecruitmentProfilesRenderTests and RecruitmentPageRenderTests (Task 11b).
 // ──────────────────────────────────────────────────────────────────────────────
 
 public partial class RecruitmentProfilesViewTests
