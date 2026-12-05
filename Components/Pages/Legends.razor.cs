@@ -55,9 +55,7 @@ public class LegendsBase : ComponentBase, IDisposable
     protected const string WallPanelId = "legend-wall-panel";
 
     /// <summary>Element references of the four tabs, used to move focus with the arrow keys.</summary>
-    protected ElementReference[] TabElements { get; } = new ElementReference[TabOrderLength];
-
-    private const int TabOrderLength = 4;
+    protected ElementReference[] TabElements { get; } = new ElementReference[TabOrder.Length];
 
     protected static string TabId(LegendsCategory category) => $"legend-tab-{category}";
 
