@@ -42,17 +42,19 @@ public sealed class TeamOfTheDayService
             throw new InvalidOperationException("Connexion requise pour calculer l'equipe type.");
         }
 
-        var scopeMatches = await _matchesApiClient.GetMatchesAsync(
-            competitionId: filters.CompetitionId,
-            teamId: filters.TeamId,
+        // api/Matches takes one teamId, one competitionId, one season and one day, so the
+        // scope is applied client-side over a single fetch of every page. The dashboard's
+        // own filter-scope load uses the same from/to/year, so the two share one URL and
+        // this one is served from the ETag cache.
+        var allMatches = await _matchesApiClient.GetAllMatchesAsync(
             from: filters.From,
             to: filters.To,
             year: filters.Year,
-            season: filters.Season,
-            day: filters.Day,
-            page: 1,
-            pageSize: 500,
             cancellationToken: cancellationToken);
+
+        var scopeMatches = MatchFilterCatalog.FilterByTeams(
+            MatchFilterCatalog.FilterByCompetitions(allMatches, filters.CompetitionIds),
+            filters.TeamIds);
 
         if (scopeMatches.Count == 0)
         {
@@ -60,14 +62,16 @@ public sealed class TeamOfTheDayService
         }
 
         var anchorMatch = ResolveAnchorMatch(scopeMatches, filters);
-        var effectiveSeason = MatchFilterCatalog.NormalizeSelection(filters.Season) ?? MatchFilterCatalog.NormalizeSelection(anchorMatch?.Season);
-        var effectiveDay = MatchFilterCatalog.NormalizeSelection(filters.Day) ?? MatchFilterCatalog.NormalizeSelection(anchorMatch?.Day);
+        var effectiveSeason = MatchFilterCatalog.NormalizeSelection(anchorMatch?.Season);
+        var effectiveDay = MatchFilterCatalog.NormalizeSelection(anchorMatch?.Day);
 
         if (string.IsNullOrWhiteSpace(effectiveDay))
         {
             return TeamOfTheDaySnapshotDto.Empty("Selectionnez une journee pour activer l'equipe type.");
         }
 
+        // The anchor comes from scopeMatches, so the target day always has at least that
+        // match — no second request is needed to reach matches beyond a first page.
         var dayMatches = scopeMatches
             .Where(match => MatchesEffectiveScope(match, effectiveSeason, effectiveDay))
             .OrderBy(match => match.Date ?? DateTime.MinValue)
@@ -76,30 +80,16 @@ public sealed class TeamOfTheDayService
 
         if (dayMatches.Count == 0)
         {
-            var refreshedMatches = await _matchesApiClient.GetMatchesAsync(
-                competitionId: filters.CompetitionId,
-                teamId: filters.TeamId,
-                from: filters.From,
-                to: filters.To,
-                year: filters.Year,
-                season: effectiveSeason,
-                day: effectiveDay,
-                page: 1,
-                pageSize: 500,
-                cancellationToken: cancellationToken);
-            dayMatches = refreshedMatches.ToList();
-        }
-
-        if (dayMatches.Count == 0)
-        {
             return TeamOfTheDaySnapshotDto.Empty("La journee cible ne contient aucun match exploitable.");
         }
 
         var queryOptions = filters.ToStatsQueryOptions();
-        queryOptions.Season = effectiveSeason;
-        queryOptions.Day = effectiveDay;
+        // A match can carry a day without a season, so the season list stays empty then.
+        queryOptions.Seasons = effectiveSeason is null ? [] : [effectiveSeason];
+        queryOptions.Days = [effectiveDay];
+        queryOptions.Months = [];
         queryOptions.MatchId = null;
-        queryOptions.PositionId = null;
+        queryOptions.PositionIds = [];
 
         var players = await _statsApiClient.GetPlayersAsync(queryOptions, cancellationToken);
         if (players.Count == 0)
@@ -116,14 +106,14 @@ public sealed class TeamOfTheDayService
         var compareResponse = await _statsApiClient.ComparePlayersAsync(new ComparePlayersRequestDto
         {
             PlayerIds = playerIds,
-            CompetitionId = queryOptions.CompetitionId,
-            TeamId = queryOptions.TeamId,
+            CompetitionIds = [.. queryOptions.CompetitionIds],
+            TeamIds = [.. queryOptions.TeamIds],
             MatchId = queryOptions.MatchId,
             From = queryOptions.From,
             To = queryOptions.To,
             Year = queryOptions.Year,
-            Season = queryOptions.Season,
-            Day = queryOptions.Day
+            Seasons = [.. queryOptions.Seasons],
+            Days = [.. queryOptions.Days]
         }, cancellationToken) ?? new ComparePlayersResponseDto();
 
         var playerMatchMap = await LoadPlayerMatchMapAsync(dayMatches, cancellationToken);
@@ -452,28 +442,20 @@ public sealed class TeamOfTheDayService
         return new PositionSlot(fallbackKey, fallbackLabel, fallbackKey, 99, [fallbackLabel]);
     }
 
+    /// <summary>
+    /// The team of the day is built for one day, so a multi-day scope has to name one:
+    /// the most recent day the scope contains. With nothing selected the whole list is in
+    /// scope and the answer is the most recent day on record, as before. An empty result
+    /// is reported as "pick a day" rather than silently widened back to every match.
+    /// </summary>
     private static MatchListItemDto? ResolveAnchorMatch(IReadOnlyList<MatchListItemDto> matches, DashboardFilterState filters)
     {
-        var query = matches.AsEnumerable();
-
-        if (!string.IsNullOrWhiteSpace(filters.Day))
-        {
-            query = query.Where(match => SameText(match.Day, filters.Day));
-        }
-
-        if (!string.IsNullOrWhiteSpace(filters.Season))
-        {
-            query = query.Where(match => SameText(match.Season, filters.Season));
-        }
-
-        return query
+        return MatchFilterCatalog
+            .ApplyScope(matches, filters.Seasons, filters.Days, filters.Months)
+            .Matches
             .OrderByDescending(match => match.Date ?? DateTime.MinValue)
             .ThenByDescending(match => match.MatchId)
-            .FirstOrDefault()
-            ?? matches
-                .OrderByDescending(match => match.Date ?? DateTime.MinValue)
-                .ThenByDescending(match => match.MatchId)
-                .FirstOrDefault();
+            .FirstOrDefault();
     }
 
     private static bool MatchesEffectiveScope(MatchListItemDto match, string? season, string? day)

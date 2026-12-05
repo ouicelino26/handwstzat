@@ -892,44 +892,33 @@ else if (Snapshot is not null)
             </header>
             <div class="filter-drawer__body page-filters">
                 <div class="filter-section">
-                    <span class="filter-section__label">Compétition</span>
-                    <select class="form-select" @bind="Filters.CompetitionId" @bind:after="OnScopeSelectionChangedAsync">
-                        <option value="">Toutes</option>
-                        @foreach (var competition in AvailableCompetitions)
-                        {
-                            <option value="@competition.CompetitionId">@competition.CompetitionName</option>
-                        }
-                    </select>
+                    <MultiChipFilter TValue="int"
+                                     Label="Compétition"
+                                     Options="@CompetitionChips"
+                                     Selected="@Filters.CompetitionIds"
+                                     SelectedChanged="OnCompetitionsChangedAsync" />
                 </div>
                 <div class="filter-section">
-                    <span class="filter-section__label">Équipe</span>
-                    <select class="form-select" @bind="Filters.TeamId" @bind:after="OnScopeSelectionChangedAsync">
-                        <option value="">Toutes</option>
-                        @foreach (var team in AvailableTeams)
-                        {
-                            <option value="@team.TeamId">@team.TeamName</option>
-                        }
-                    </select>
+                    <MultiChipFilter TValue="int"
+                                     Label="Équipe"
+                                     Options="@TeamChips"
+                                     Selected="@Filters.TeamIds"
+                                     SelectedChanged="OnTeamsChangedAsync" />
                 </div>
                 <div class="filter-section">
-                    <span class="filter-section__label">Saison</span>
-                    <select class="form-select" @bind="Filters.Season" @bind:after="OnScopeSelectionChangedAsync">
-                        <option value="">Toutes</option>
-                        @foreach (var season in SeasonOptions)
-                        {
-                            <option value="@season">@season</option>
-                        }
-                    </select>
+                    <MultiChipFilter TValue="string"
+                                     Label="Saison"
+                                     Options="@SeasonChips"
+                                     Selected="@Filters.Seasons"
+                                     Collapsible="false"
+                                     SelectedChanged="OnSeasonsChangedAsync" />
                 </div>
                 <div class="filter-section">
-                    <span class="filter-section__label">Journée</span>
-                    <select class="form-select" @bind="Filters.Day" @bind:after="OnScopeSelectionChangedAsync">
-                        <option value="">Toutes</option>
-                        @foreach (var day in DayOptions)
-                        {
-                            <option value="@day">@day</option>
-                        }
-                    </select>
+                    <MultiChipFilter TValue="string"
+                                     Label="Journée"
+                                     Options="@DayChips"
+                                     Selected="@Filters.Days"
+                                     SelectedChanged="OnDaysChangedAsync" />
                 </div>
             </div>
             <footer class="filter-drawer__foot">
@@ -1382,7 +1371,16 @@ else if (Snapshot is not null)
             return;
         }
 
-        var scopeKey = $"{Filters.CompetitionId}|{Filters.TeamId}|{Filters.Season}|{Filters.Day}|{Filters.From}|{Filters.To}";
+        // Every selected value belongs in the key: two keys that differ only past the
+        // first element must not be mistaken for the same scope.
+        var scopeKey = string.Join('|',
+            string.Join(',', Filters.CompetitionIds),
+            string.Join(',', Filters.TeamIds),
+            string.Join(',', Filters.Seasons),
+            string.Join(',', Filters.Days),
+            string.Join(',', Filters.Months),
+            Filters.From,
+            Filters.To);
 
         if (_playerTableScopeKey == scopeKey && IsPlayerTableLoaded)
         {

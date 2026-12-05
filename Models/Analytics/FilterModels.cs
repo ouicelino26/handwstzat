@@ -12,31 +12,6 @@ public sealed class DashboardFilterState
     public List<string> Days { get; set; } = [];
     public List<string> Months { get; set; } = [];
 
-    // ── Task 13: single-select adapters — remove once Dashboard.razor uses multi-select pickers ──
-    public int? CompetitionId
-    {
-        get => CompetitionIds.Count == 1 ? CompetitionIds[0] : null;
-        set { CompetitionIds.Clear(); if (value.HasValue) CompetitionIds.Add(value.Value); }
-    }
-
-    public int? TeamId
-    {
-        get => TeamIds.Count == 1 ? TeamIds[0] : null;
-        set { TeamIds.Clear(); if (value.HasValue) TeamIds.Add(value.Value); }
-    }
-
-    public string? Season
-    {
-        get => Seasons.Count == 1 ? Seasons[0] : null;
-        set { Seasons.Clear(); if (!string.IsNullOrWhiteSpace(value)) Seasons.Add(value); }
-    }
-
-    public string? Day
-    {
-        get => Days.Count == 1 ? Days[0] : null;
-        set { Days.Clear(); if (!string.IsNullOrWhiteSpace(value)) Days.Add(value); }
-    }
-
     // ── Unchanged scalar fields ───────────────────────────────────────────────
     public int? MatchId { get; set; }
     public int? Year { get; set; }

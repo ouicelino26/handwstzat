@@ -58,17 +58,7 @@ public sealed class StatsDashboardService
             var efficiencyTask = _analyticsGateway.GetRankingsAsync("shotsuccess", queryOptions, rankingTop, cancellationToken);
             var requestedTask = _analyticsGateway.GetRankingsAsync(rankingMetric, queryOptions, rankingTop, cancellationToken);
             var interceptionsTask = _analyticsGateway.GetRankingsAsync("interceptions", queryOptions, rankingTop, cancellationToken);
-            var recentMatchesTask = _matchesApiClient.GetMatchesAsync(
-                competitionId: filters.CompetitionId,
-                teamId: filters.TeamId,
-                from: filters.From,
-                to: filters.To,
-                year: filters.Year,
-                season: filters.Season,
-                day: filters.Day,
-                page: 1,
-                pageSize: 6,
-                cancellationToken: cancellationToken);
+            var recentMatchesTask = LoadRecentMatchesAsync(filters, cancellationToken);
 
             await Task.WhenAll(
                 overviewTask,
@@ -219,17 +209,7 @@ public sealed class StatsDashboardService
             var efficiencyTask = _analyticsGateway.GetRankingsAsync("shotsuccess", queryOptions, rankingTop, cancellationToken);
             var requestedTask = _analyticsGateway.GetRankingsAsync(rankingMetric, queryOptions, rankingTop, cancellationToken);
             var interceptionsTask = _analyticsGateway.GetRankingsAsync("interceptions", queryOptions, rankingTop, cancellationToken);
-            var recentMatchesTask = _matchesApiClient.GetMatchesAsync(
-                competitionId: filters.CompetitionId,
-                teamId: filters.TeamId,
-                from: filters.From,
-                to: filters.To,
-                year: filters.Year,
-                season: filters.Season,
-                day: filters.Day,
-                page: 1,
-                pageSize: 6,
-                cancellationToken: cancellationToken);
+            var recentMatchesTask = LoadRecentMatchesAsync(filters, cancellationToken);
 
             await Task.WhenAll(overviewTask, topScorersTask, efficiencyTask, requestedTask, interceptionsTask, recentMatchesTask);
 
@@ -664,6 +644,39 @@ public sealed class StatsDashboardService
 
         return offense is null ? 0 : offense.Buts7m + offense.PenaltyRate;
     }
+
+    /// <summary>
+    /// The six most recent matches of the current scope.
+    ///
+    /// api/Matches takes one teamId, one competitionId, one season and one day, so the
+    /// scope is applied client-side over a single unconstrained fetch. That fetch carries
+    /// the same from/to/year the dashboard's own filter-scope load uses, so the two share
+    /// one URL and the second is served from the ETag cache.
+    /// </summary>
+    private async Task<IReadOnlyList<MatchListItemDto>> LoadRecentMatchesAsync(
+        DashboardFilterState filters,
+        CancellationToken cancellationToken)
+    {
+        var allMatches = await _matchesApiClient.GetAllMatchesAsync(
+            from: filters.From,
+            to: filters.To,
+            year: filters.Year,
+            cancellationToken: cancellationToken);
+
+        var inScope = MatchFilterCatalog.FilterByTeams(
+            MatchFilterCatalog.FilterByCompetitions(allMatches, filters.CompetitionIds),
+            filters.TeamIds);
+
+        return MatchFilterCatalog
+            .ApplyScope(inScope, filters.Seasons, filters.Days, filters.Months)
+            .Matches
+            .OrderByDescending(match => match.Date)
+            .ThenByDescending(match => match.MatchId)
+            .Take(RecentMatchCount)
+            .ToList();
+    }
+
+    private const int RecentMatchCount = 6;
 
     private static IReadOnlyList<MatchRecap> MapMatches(IReadOnlyList<MatchListItemDto> matches)
     {

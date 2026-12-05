@@ -129,20 +129,41 @@ public class MultiSelectFilterTests
         Assert.Equal("/p", url);
     }
 
-    // ── Task 10 fix: adapter Count == 1 invariant ────────────────────────────
+    // ── Task 13a: the filter state narrows nothing on its way to the API ─────
 
     [Fact]
-    public void FilterState_Season_AdapterReturnsNullWhenMultipleSeasons()
+    public void FilterState_ToStatsQueryOptions_CarriesEveryValueOfEveryDimension()
     {
-        // Regression guard for the Count > 0 → Count == 1 fix.
-        // If Count > 0 were used, state.Season would silently return "2024-2025"
-        // the moment a second season entered the list, breaking Task 13 multi-select.
-        var state = new DashboardFilterState { Seasons = ["2024-2025", "2025-2026"] };
-        Assert.Null(state.Season);
+        // Replaces the Task 10 single-select adapter guard: those adapters are gone, so
+        // the invariant that matters now is that nothing is dropped between the chips and
+        // the query. A state that kept only the first value — or only a lone value — would
+        // send one season where two were checked and quietly halve the reported totals.
+        var state = new DashboardFilterState
+        {
+            CompetitionIds = [1, 2],
+            TeamIds        = [5, 6, 7],
+            PositionIds    = [3, 4],
+            Seasons        = ["2024-2025", "2025-2026"],
+            Days           = ["J1", "J2"],
+            Months         = ["2026-01", "2026-02"],
+        };
 
-        // Symmetric: Day adapter must behave identically.
-        state.Days = ["J1", "J2"];
-        Assert.Null(state.Day);
+        var options = state.ToStatsQueryOptions();
+
+        Assert.Equal([1, 2], options.CompetitionIds);
+        Assert.Equal([5, 6, 7], options.TeamIds);
+        Assert.Equal([3, 4], options.PositionIds);
+        Assert.Equal(["2024-2025", "2025-2026"], options.Seasons);
+        Assert.Equal(["J1", "J2"], options.Days);
+        Assert.Equal(["2026-01", "2026-02"], options.Months);
+
+        // And the scalar fields stay unset: a stray scalar would AND itself onto the
+        // plural scope server-side and narrow the cumulated result back down.
+        Assert.Null(options.CompetitionId);
+        Assert.Null(options.TeamId);
+        Assert.Null(options.PositionId);
+        Assert.Null(options.Season);
+        Assert.Null(options.Day);
     }
 
     [Fact]
@@ -252,6 +273,62 @@ public class MultiSelectFilterTests
         var result = MatchFilterCatalog.PruneToAvailable(["2026-05"], ["2026-01"]);
 
         Assert.Empty(result);
+    }
+
+    // ── Task 13a: client-side narrowing and the undated indicator ────────────
+
+    [Fact]
+    public void FilterByTeams_KeepsMatchesOnEitherSideAndNothingElse()
+    {
+        // api/Matches only accepts one teamId, so a multi-team scope is narrowed here.
+        // A team can be home or away, and both must count.
+        var matches = new List<MatchListItemDto>
+        {
+            new() { MatchId = 1, Team1Id = 5, Team2Id = 9 },  // 5 at home
+            new() { MatchId = 2, Team1Id = 9, Team2Id = 7 },  // 7 away
+            new() { MatchId = 3, Team1Id = 9, Team2Id = 8 },  // neither
+            new() { MatchId = 4, Team1Id = null, Team2Id = null },
+        };
+
+        var result = MatchFilterCatalog.FilterByTeams(matches, [5, 7]);
+
+        Assert.Equal([1, 2], result.Select(m => m.MatchId));
+    }
+
+    [Fact]
+    public void FilterByTeams_EmptySelectionMeansNoConstraint()
+    {
+        var matches = new List<MatchListItemDto> { new() { MatchId = 1, Team1Id = 5 } };
+
+        Assert.Single(MatchFilterCatalog.FilterByTeams(matches, []));
+    }
+
+    [Fact]
+    public void FilterByCompetitions_KeepsSelectedAndDropsUnknownCompetition()
+    {
+        var matches = new List<MatchListItemDto>
+        {
+            new() { MatchId = 1, CompetitionId = 2 },
+            new() { MatchId = 2, CompetitionId = 3 },
+            new() { MatchId = 3, CompetitionId = null },
+        };
+
+        var result = MatchFilterCatalog.FilterByCompetitions(matches, [2, 3]);
+
+        Assert.Equal([1, 2], result.Select(m => m.MatchId));
+        Assert.Equal(3, MatchFilterCatalog.FilterByCompetitions(matches, []).Count);
+    }
+
+    [Fact]
+    public void DescribeExcludedUndated_SpeaksOnlyWhenAMonthIsSelectedAndMatchesWereDropped()
+    {
+        // The indicator exists so a reader meeting "season 2025-2026" ≠ "all its months"
+        // can learn why. It must stay silent when there is nothing to explain.
+        Assert.Null(MatchFilterCatalog.DescribeExcludedUndated(3, []));
+        Assert.Null(MatchFilterCatalog.DescribeExcludedUndated(0, ["2026-01"]));
+
+        Assert.Equal("1 match sans date écarté", MatchFilterCatalog.DescribeExcludedUndated(1, ["2026-01"]));
+        Assert.Equal("3 matchs sans date écartés", MatchFilterCatalog.DescribeExcludedUndated(3, ["2026-01"]));
     }
 
     // ── Task 12: ChipFilterModel pure logic ──────────────────────────────────
