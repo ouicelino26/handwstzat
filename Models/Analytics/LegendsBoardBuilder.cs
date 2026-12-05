@@ -59,6 +59,7 @@ public static class LegendsBoardBuilder
     public const int WallSize = 20;
     public const int MinShotSample = 20;
     public const int MinShotsFacedSample = 20;
+    public const int MinCategorySize = 5;
 
     public static LegendsBoard Build(IReadOnlyList<PlayerGlobalStatsDto> players)
     {
@@ -78,7 +79,7 @@ public static class LegendsBoardBuilder
             .ToList();
 
         return new LegendsBoard(
-            TheLegend: null,
+            TheLegend: BuildTheLegend(players),
             Podium: podium,
             Categories: categories,
             Records: [],
@@ -209,5 +210,114 @@ public static class LegendsBoardBuilder
         return AnalyticsQualityPolicy.ShouldShow(result, AnalyticsDisplayContext.Rankings)
             ? $"{p.GoalkeeperSaveRate:0.#} %"
             : "—";
+    }
+
+    // ── The Legend selection ─────────────────────────────────────────────────
+
+    private static LegendsTheLegend? BuildTheLegend(IReadOnlyList<PlayerGlobalStatsDto> players)
+    {
+        if (players.Count == 0)
+            return null;
+
+        var candidates = new List<(double Dominance, int RawValue, int PlayerId,
+            LegendsCategory Category, PlayerGlobalStatsDto Leader, string Unit)>();
+
+        foreach (var category in Enum.GetValues<LegendsCategory>())
+        {
+            var (_, unit, filtered, sortKey) = GetCategorySpec(category, players);
+            var qualified = filtered.Where(p => sortKey(p) > 0).ToList();
+
+            if (qualified.Count < MinCategorySize)
+                continue;
+
+            var median = Median(qualified.Select(sortKey));
+            if (median == 0.0)
+                continue;
+
+            var leader = qualified
+                .OrderByDescending(sortKey)
+                .ThenBy(p => p.PlayerId)
+                .First();
+
+            candidates.Add((
+                Dominance:  sortKey(leader) / median,
+                RawValue:   sortKey(leader),
+                PlayerId:   leader.PlayerId,
+                Category:   category,
+                Leader:     leader,
+                Unit:       unit));
+        }
+
+        if (candidates.Count == 0)
+        {
+            var topScorer = players
+                .Where(p => !p.IsGoalkeeper)
+                .OrderByDescending(p => p.TotalGoals)
+                .ThenBy(p => p.PlayerId)
+                .FirstOrDefault();
+
+            if (topScorer == null)
+                return null;
+
+            return new LegendsTheLegend(
+                Player:         topScorer,
+                Category:       LegendsCategory.Scorers,
+                Value:          topScorer.TotalGoals,
+                Unit:           "buts",
+                DominanceRatio: 0.0,
+                Context:        BuildTheLegendChips(topScorer));
+        }
+
+        var best = candidates
+            .OrderByDescending(c => c.Dominance)
+            .ThenByDescending(c => c.RawValue)
+            .ThenBy(c => c.PlayerId)
+            .First();
+
+        return new LegendsTheLegend(
+            Player:         best.Leader,
+            Category:       best.Category,
+            Value:          best.RawValue,
+            Unit:           best.Unit,
+            DominanceRatio: best.Dominance,
+            Context:        BuildTheLegendChips(best.Leader));
+    }
+
+    private static double Median(IEnumerable<int> values)
+    {
+        var sorted = values.OrderBy(v => v).ToList();
+        int n = sorted.Count;
+        if (n == 0) return 0.0;
+        return n % 2 == 1
+            ? sorted[n / 2]
+            : (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0;
+    }
+
+    private static IReadOnlyList<LegendsMetricChip> BuildTheLegendChips(PlayerGlobalStatsDto p)
+    {
+        var chips = new List<LegendsMetricChip>();
+
+        if (p.MatchesPlayed > 0)
+            chips.Add(new("matchs",  p.MatchesPlayed.ToString()));
+        if (p.SeasonsPlayed > 0)
+            chips.Add(new("saisons", p.SeasonsPlayed.ToString()));
+
+        if (p.IsGoalkeeper)
+        {
+            chips.Add(new("% d'arrêts", GkRateChipValue(p)));
+            if (p.PenaltySaveCount > 0)
+                chips.Add(new("arrêts 7m", p.PenaltySaveCount.ToString()));
+        }
+        else
+        {
+            if (p.AssistCount > 0)
+                chips.Add(new("passes", p.AssistCount.ToString()));
+            if (p.PenaltyGoalCount > 0)
+                chips.Add(new("buts 7m", p.PenaltyGoalCount.ToString()));
+            if (p.PenaltiesWonCount > 0)
+                chips.Add(new("7m obtenus", p.PenaltiesWonCount.ToString()));
+        }
+
+        return chips.Take(5).ToList();
     }
 }

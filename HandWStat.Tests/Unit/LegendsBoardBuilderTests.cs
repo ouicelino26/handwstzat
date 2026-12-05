@@ -355,4 +355,234 @@ public class LegendsBoardBuilderTests
         Assert.Equal("4", rows[0].Context.Single(c => c.Label == "arrêts 7m").Value);
         Assert.DoesNotContain(rows[1].Context, c => c.Label == "arrêts 7m");
     }
+
+    // ── TheLegend tests (Task 5) ─────────────────────────────────────────────────
+
+    [Fact]
+    public void TheLegend_IsNull_WhenNoPlayers()
+    {
+        var board = LegendsBoardBuilder.Build([]);
+        Assert.Null(board.TheLegend);
+    }
+
+    [Fact]
+    public void TheLegend_PicksHighestDominance_AcrossCategories()
+    {
+        // Scorers: 5 qualified, leader=50, median=8, dominance=6.25
+        // Assists: 5 qualified, leader=100, median=8, dominance=12.5
+        // → Assists wins (12.5 > 6.25)
+        var players = new[]
+        {
+            MakePlayer(1,  "S1", goals: 50, assists: 0),
+            MakePlayer(2,  "S2", goals: 10, assists: 0),
+            MakePlayer(3,  "S3", goals:  8, assists: 0),
+            MakePlayer(4,  "S4", goals:  7, assists: 0),
+            MakePlayer(5,  "S5", goals:  6, assists: 0),
+            MakePlayer(6,  "A1", goals:  0, assists: 100),
+            MakePlayer(7,  "A2", goals:  0, assists:  10),
+            MakePlayer(8,  "A3", goals:  0, assists:   8),
+            MakePlayer(9,  "A4", goals:  0, assists:   7),
+            MakePlayer(10, "A5", goals:  0, assists:   6),
+        };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.NotNull(board.TheLegend);
+        Assert.Equal(6, board.TheLegend.Player.PlayerId);
+        Assert.Equal(LegendsCategory.Assists, board.TheLegend.Category);
+        Assert.Equal(100, board.TheLegend.Value);
+        Assert.Equal(12.5, board.TheLegend.DominanceRatio, 3);
+    }
+
+    [Fact]
+    public void TheLegend_CanBeAGoalkeeper()
+    {
+        // Scorers: leader=100 goals, median=15, dominance≈6.67
+        // GK:     leader=50 saves, median=2,  dominance=25.0
+        // GK wins by dominance (25 > 6.67) but NOT by raw value (50 < 100)
+        var players = new[]
+        {
+            MakePlayer(1,  "S1",  goals: 100),
+            MakePlayer(2,  "S2",  goals:  20),
+            MakePlayer(3,  "S3",  goals:  15),
+            MakePlayer(4,  "S4",  goals:  12),
+            MakePlayer(5,  "S5",  goals:  10),
+            MakePlayer(6,  "GK1", isGoalkeeper: true, saves: 50),
+            MakePlayer(7,  "GK2", isGoalkeeper: true, saves:  3),
+            MakePlayer(8,  "GK3", isGoalkeeper: true, saves:  2),
+            MakePlayer(9,  "GK4", isGoalkeeper: true, saves:  2),
+            MakePlayer(10, "GK5", isGoalkeeper: true, saves:  1),
+        };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.NotNull(board.TheLegend);
+        Assert.True(board.TheLegend.Player.IsGoalkeeper);
+        Assert.Equal(LegendsCategory.Goalkeepers, board.TheLegend.Category);
+        Assert.Equal(50, board.TheLegend.Value);
+        Assert.Equal(25.0, board.TheLegend.DominanceRatio, 3);
+        // Key assertion: GK wins despite having fewer raw value than the top scorer
+        Assert.True(board.TheLegend.Value < 100,
+            "GK wins by dominance (25×), not by raw value: 50 saves < 100 goals");
+    }
+
+    [Fact]
+    public void TheLegend_GoalkeeperContext_UsesSavesAndPenaltySaves()
+    {
+        // 5 GKs: leader dominates the category, no field players → TheLegend is the GK
+        var gkLeader = MakePlayer(1, "GK Leader", isGoalkeeper: true, saves: 60,
+            penaltySaves: 7, shotsFaced: LegendsBoardBuilder.MinShotsFacedSample + 10,
+            matches: 42, seasons: 5);
+        gkLeader.GoalkeeperSaveRate = 70.0;
+
+        var players = new[]
+        {
+            gkLeader,
+            MakePlayer(2, "GK2", isGoalkeeper: true, saves: 3),
+            MakePlayer(3, "GK3", isGoalkeeper: true, saves: 2),
+            MakePlayer(4, "GK4", isGoalkeeper: true, saves: 2),
+            MakePlayer(5, "GK5", isGoalkeeper: true, saves: 1),
+        };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.NotNull(board.TheLegend);
+        Assert.True(board.TheLegend.Player.IsGoalkeeper);
+
+        var chips = board.TheLegend.Context;
+        Assert.Equal(4, chips.Count); // matchs + saisons + % d'arrêts + arrêts 7m
+        Assert.Equal("42", chips.Single(c => c.Label == "matchs").Value);
+        Assert.Equal("5",  chips.Single(c => c.Label == "saisons").Value);
+        Assert.Equal("70 %", chips.Single(c => c.Label == "% d'arrêts").Value);
+        Assert.Equal("7",  chips.Single(c => c.Label == "arrêts 7m").Value);
+        // Field-player chips must NOT appear
+        Assert.DoesNotContain(chips, c => c.Label == "passes");
+        Assert.DoesNotContain(chips, c => c.Label == "buts 7m");
+    }
+
+    [Fact]
+    public void TheLegend_SkipsCategory_BelowMinCategorySize()
+    {
+        // Scorers: 4 qualified (< MinCategorySize=5) → excluded
+        // Assists: 5 qualified                       → valid
+        var players = new[]
+        {
+            MakePlayer(1, "S1", goals: 50, assists: 0),
+            MakePlayer(2, "S2", goals: 10, assists: 0),
+            MakePlayer(3, "S3", goals:  8, assists: 0),
+            MakePlayer(4, "S4", goals:  6, assists: 0),
+            // 5th scorer absent → only 4 scorers qualify
+            MakePlayer(5, "A1", goals: 0, assists: 100),
+            MakePlayer(6, "A2", goals: 0, assists:  10),
+            MakePlayer(7, "A3", goals: 0, assists:   8),
+            MakePlayer(8, "A4", goals: 0, assists:   7),
+            MakePlayer(9, "A5", goals: 0, assists:   6),
+        };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.NotNull(board.TheLegend);
+        Assert.Equal(LegendsCategory.Assists, board.TheLegend.Category);
+        Assert.Equal(5, board.TheLegend.Player.PlayerId);
+        Assert.Equal(100, board.TheLegend.Value);
+    }
+
+    [Fact]
+    public void TheLegend_SkipsCategory_WhenMedianIsZero()
+    {
+        // 10 non-GK players with goals=0 → 0 qualified in Scorers → median of empty list = 0 → skipped
+        // Assists: 5 players with positive assists → qualifies
+        var players = new[]
+        {
+            MakePlayer(1,  "F1",  goals: 0),
+            MakePlayer(2,  "F2",  goals: 0),
+            MakePlayer(3,  "F3",  goals: 0),
+            MakePlayer(4,  "F4",  goals: 0),
+            MakePlayer(5,  "F5",  goals: 0),
+            MakePlayer(6,  "F6",  goals: 0),
+            MakePlayer(7,  "F7",  goals: 0),
+            MakePlayer(8,  "F8",  goals: 0),
+            MakePlayer(9,  "F9",  goals: 0),
+            MakePlayer(10, "F10", goals: 0),
+            MakePlayer(11, "A1",  goals: 0, assists: 80),
+            MakePlayer(12, "A2",  goals: 0, assists: 10),
+            MakePlayer(13, "A3",  goals: 0, assists:  8),
+            MakePlayer(14, "A4",  goals: 0, assists:  7),
+            MakePlayer(15, "A5",  goals: 0, assists:  6),
+        };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.NotNull(board.TheLegend);
+        Assert.Equal(LegendsCategory.Assists, board.TheLegend.Category);
+        Assert.Equal(11, board.TheLegend.Player.PlayerId);
+        Assert.Equal(80, board.TheLegend.Value);
+    }
+
+    [Fact]
+    public void TheLegend_FallsBackToTopScorer_WhenNoCategoryQualifies()
+    {
+        // Only 3 field players (< MinCategorySize=5) → no category qualifies → fallback to top scorer
+        var players = new[]
+        {
+            MakePlayer(1, "P1", goals: 100),
+            MakePlayer(2, "P2", goals:  50),
+            MakePlayer(3, "P3", goals:  30),
+        };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.NotNull(board.TheLegend);
+        Assert.Equal(LegendsCategory.Scorers, board.TheLegend.Category);
+        Assert.Equal(1, board.TheLegend.Player.PlayerId);
+        Assert.Equal(100, board.TheLegend.Value);
+        Assert.Equal(0.0, board.TheLegend.DominanceRatio);
+    }
+
+    [Fact]
+    public void TheLegend_TieOnDominance_BrokenByRawValueThenPlayerId()
+    {
+        // Sub-test 1: same dominance (10.0), different raw value → higher raw value wins
+        // Scorers: leader=100 goals, median=10, dominance=10.0
+        // Assists: leader=200 assists, median=20, dominance=10.0
+        var players1 = new[]
+        {
+            MakePlayer(1,  "S1", goals: 100, assists: 0),
+            MakePlayer(2,  "S2", goals:  10, assists: 0),
+            MakePlayer(3,  "S3", goals:  10, assists: 0),
+            MakePlayer(4,  "S4", goals:  10, assists: 0),
+            MakePlayer(5,  "S5", goals:  10, assists: 0),
+            MakePlayer(6,  "A1", goals:   0, assists: 200),
+            MakePlayer(7,  "A2", goals:   0, assists:  20),
+            MakePlayer(8,  "A3", goals:   0, assists:  20),
+            MakePlayer(9,  "A4", goals:   0, assists:  20),
+            MakePlayer(10, "A5", goals:   0, assists:  20),
+        };
+        var board1 = LegendsBoardBuilder.Build(players1);
+        Assert.NotNull(board1.TheLegend);
+        Assert.Equal(LegendsCategory.Assists, board1.TheLegend.Category);
+        Assert.Equal(200, board1.TheLegend.Value);
+
+        // Sub-test 2: same dominance (10.0) AND same raw value (50) → lower PlayerId wins
+        // Scorers: leader PlayerId=20, goals=50, median=5
+        // Assists: leader PlayerId=10, assists=50, median=5
+        var players2 = new[]
+        {
+            MakePlayer(20, "S1", goals: 50, assists: 0),
+            MakePlayer(1,  "S2", goals:  5, assists: 0),
+            MakePlayer(2,  "S3", goals:  5, assists: 0),
+            MakePlayer(3,  "S4", goals:  5, assists: 0),
+            MakePlayer(4,  "S5", goals:  5, assists: 0),
+            MakePlayer(10, "A1", goals:  0, assists: 50),
+            MakePlayer(21, "A2", goals:  0, assists:  5),
+            MakePlayer(22, "A3", goals:  0, assists:  5),
+            MakePlayer(23, "A4", goals:  0, assists:  5),
+            MakePlayer(24, "A5", goals:  0, assists:  5),
+        };
+        var board2 = LegendsBoardBuilder.Build(players2);
+        Assert.NotNull(board2.TheLegend);
+        Assert.Equal(10, board2.TheLegend.Player.PlayerId);
+        Assert.Equal(LegendsCategory.Assists, board2.TheLegend.Category);
+        Assert.Equal(50, board2.TheLegend.Value);
+    }
 }
