@@ -159,4 +159,95 @@ public class MultiSelectFilterTests
         Assert.Equal(2, export.CompetitionIds.Count);
         Assert.Equal(2, export.TeamIds.Count);
     }
+
+    // ── Task 11: MatchFilterCatalog multi-select overloads ───────────────────
+
+    [Fact]
+    public void ApplyScope_TwoSeasons_ReturnsUnion()
+    {
+        var matches = new List<MatchListItemDto>
+        {
+            new() { MatchId = 1, Season = "2024-2025", Day = "J1", Date = new DateTime(2025, 1, 10) },
+            new() { MatchId = 2, Season = "2024-2025", Day = "J2", Date = new DateTime(2025, 2, 10) },
+            new() { MatchId = 3, Season = "2025-2026", Day = "J1", Date = new DateTime(2026, 1, 15) },
+        };
+
+        var result = MatchFilterCatalog.ApplyScope(matches, ["2024-2025", "2025-2026"], [], []);
+
+        Assert.Equal(3, result.Matches.Count);
+        Assert.Equal(0, result.ExcludedUndatedCount);
+    }
+
+    [Fact]
+    public void ApplyScope_Months_FiltersAndCountsUndated()
+    {
+        // Match 1: Jan 2026 → kept when "2026-01" selected
+        // Match 2: Feb 2026 → excluded by month filter
+        // Match 3: no date → excluded when any month selected, counted in ExcludedUndatedCount
+        var matches = new List<MatchListItemDto>
+        {
+            new() { MatchId = 1, Season = "2025-2026", Day = "J1", Date = new DateTime(2026, 1, 15) },
+            new() { MatchId = 2, Season = "2025-2026", Day = "J2", Date = new DateTime(2026, 2, 10) },
+            new() { MatchId = 3, Season = "2025-2026", Day = "J3", Date = null },
+        };
+
+        var result = MatchFilterCatalog.ApplyScope(matches, ["2025-2026"], [], ["2026-01"]);
+
+        var kept = Assert.Single(result.Matches);
+        Assert.Equal(1, kept.MatchId);
+        Assert.Equal(1, result.ExcludedUndatedCount);
+    }
+
+    [Fact]
+    public void ApplyScope_NoSelection_ReturnsEverythingAndCountsNothing()
+    {
+        var matches = new List<MatchListItemDto>
+        {
+            new() { MatchId = 1, Season = "2025-2026", Date = new DateTime(2026, 1, 15) },
+            new() { MatchId = 2, Season = "2025-2026", Date = null },
+            new() { MatchId = 3, Season = "2024-2025", Date = new DateTime(2025, 3, 20) },
+        };
+
+        var result = MatchFilterCatalog.ApplyScope(matches, [], [], []);
+
+        Assert.Equal(3, result.Matches.Count);
+        Assert.Equal(0, result.ExcludedUndatedCount);
+    }
+
+    [Fact]
+    public void GetMonths_ConstrainedByMultipleSeasons()
+    {
+        var matches = new List<MatchListItemDto>
+        {
+            new() { MatchId = 1, Season = "2024-2025", Date = new DateTime(2025, 1, 10) },
+            new() { MatchId = 2, Season = "2025-2026", Date = new DateTime(2026, 1, 15) },
+            // This match belongs to a third season and must NOT appear
+            new() { MatchId = 3, Season = "2023-2024", Date = new DateTime(2024, 5, 10) },
+        };
+
+        var months = MatchFilterCatalog.GetMonths(matches, (IReadOnlyList<string>)["2024-2025", "2025-2026"]);
+
+        var keys = months.Select(m => m.Key).ToList();
+        Assert.Contains("2025-01", keys);
+        Assert.Contains("2026-01", keys);
+        Assert.DoesNotContain("2024-05", keys);
+    }
+
+    [Fact]
+    public void PruneToAvailable_DropsSelectionsOutsideScope()
+    {
+        // "2026-05" is not in the available set, so it must be dropped
+        var result = MatchFilterCatalog.PruneToAvailable(["2026-01", "2026-05"], ["2026-01"]);
+
+        Assert.Equal(["2026-01"], result);
+    }
+
+    [Fact]
+    public void PruneToAvailable_EmptyResultMeansNoConstraint()
+    {
+        // Nothing selected survives → empty list (empty = unconstrained, not empty screen)
+        var result = MatchFilterCatalog.PruneToAvailable(["2026-05"], ["2026-01"]);
+
+        Assert.Empty(result);
+    }
 }

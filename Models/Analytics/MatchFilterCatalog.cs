@@ -3,6 +3,13 @@ using HandWStat.Models.Contracts;
 
 namespace HandWStat.Models.Analytics;
 
+/// <summary>
+/// Result of ApplyScope: the filtered match list and the count of matches that were
+/// excluded solely because they had no date (and at least one month was selected).
+/// ExcludedUndatedCount is 0 when no month filter is active.
+/// </summary>
+public readonly record struct ScopeResult(IReadOnlyList<MatchListItemDto> Matches, int ExcludedUndatedCount);
+
 public static partial class MatchFilterCatalog
 {
     public static IReadOnlyList<string> GetSeasons(IEnumerable<MatchListItemDto> matches)
@@ -16,32 +23,50 @@ public static partial class MatchFilterCatalog
             .ToList();
     }
 
-    public static IReadOnlyList<string> GetDays(IEnumerable<MatchListItemDto> matches, string? season = null)
+    // ── Days ─────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Returns the distinct days present in <paramref name="matches"/> for any of the
+    /// given seasons (unconstrained when the list is empty).
+    /// </summary>
+    public static IReadOnlyList<string> GetDays(IEnumerable<MatchListItemDto> matches, IReadOnlyList<string> seasons)
     {
         var query = matches;
 
-        if (!string.IsNullOrWhiteSpace(season))
-        {
-            query = query.Where(match => string.Equals(Clean(match.Season), Clean(season), StringComparison.OrdinalIgnoreCase));
-        }
+        if (seasons.Count > 0)
+            query = query.Where(m => seasons.Any(s =>
+                string.Equals(Clean(m.Season), Clean(s), StringComparison.OrdinalIgnoreCase)));
 
         return query
-            .Select(match => Clean(match.Day))
-            .Where(day => !string.IsNullOrWhiteSpace(day))
+            .Select(m => Clean(m.Day))
+            .Where(d => !string.IsNullOrWhiteSpace(d))
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(day => GetDayOrder(day))
-            .ThenBy(day => day, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(d => GetDayOrder(d))
+            .ThenBy(d => d, StringComparer.OrdinalIgnoreCase)
             .Cast<string>()
             .ToList();
     }
 
+    /// <summary>Mono-value overload — delegates to the list overload. Existing callers unchanged.</summary>
+    public static IReadOnlyList<string> GetDays(IEnumerable<MatchListItemDto> matches, string? season = null)
+        => GetDays(matches, (IReadOnlyList<string>)(string.IsNullOrWhiteSpace(season) ? [] : [season!]));
+
+    // ── Months ───────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Returns distinct months (key = "yyyy-MM", label = localised French name) present
+    /// in <paramref name="matches"/> for any of the given seasons (unconstrained when empty).
+    /// Undated matches are silently excluded from the month catalogue — they have no month.
+    /// </summary>
     public static IReadOnlyList<(string Key, string Label)> GetMonths(
         IEnumerable<MatchListItemDto> matches,
-        string? season = null)
+        IReadOnlyList<string> seasons)
     {
         var query = matches;
-        if (!string.IsNullOrWhiteSpace(season))
-            query = query.Where(m => string.Equals(Clean(m.Season), Clean(season), StringComparison.OrdinalIgnoreCase));
+
+        if (seasons.Count > 0)
+            query = query.Where(m => seasons.Any(s =>
+                string.Equals(Clean(m.Season), Clean(s), StringComparison.OrdinalIgnoreCase)));
 
         return query
             .Where(m => m.Date.HasValue)
@@ -50,9 +75,23 @@ public static partial class MatchFilterCatalog
             .OrderBy(g => g.Key.Year).ThenBy(g => g.Key.Month)
             .Select(g => (
                 Key: $"{g.Key.Year:D4}-{g.Key.Month:D2}",
-                Label: new DateTime(g.Key.Year, g.Key.Month, 1).ToString("MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"))))
+                Label: new DateTime(g.Key.Year, g.Key.Month, 1)
+                    .ToString("MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"))))
             .ToList();
     }
+
+    /// <summary>Mono-value overload — delegates to the list overload. Existing callers unchanged.</summary>
+    public static IReadOnlyList<(string Key, string Label)> GetMonths(
+        IEnumerable<MatchListItemDto> matches,
+        string? season = null)
+        => GetMonths(matches, (IReadOnlyList<string>)(string.IsNullOrWhiteSpace(season) ? [] : [season!]));
+
+    // ── ParseMonthKey ─────────────────────────────────────────────────────────
+    // NOTE: This helper derives a last-day-of-month upper bound, which is incorrect
+    // for datetime values that carry a time component (a 20:30 match on the 31st
+    // falls outside "31 Jan at 00:00"). The API solved this with an exclusive next-month
+    // bound. Do NOT fix here — Players.razor:2440 and Teams.razor:840 still call it,
+    // and the next task (multi-select on API month parameter) will make it dead.
 
     public static (DateTime? From, DateTime? To) ParseMonthKey(string? key)
     {
@@ -64,25 +103,82 @@ public static partial class MatchFilterCatalog
         return (from, from.AddMonths(1).AddDays(-1));
     }
 
+    // ── ApplyScope ────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Applies season, day, and month filters to <paramref name="matches"/>.
+    /// An empty list for any dimension means "no constraint on that dimension".
+    ///
+    /// Month semantics:
+    ///   - The key "yyyy-MM" is derived from <see cref="MatchListItemDto.Date"/>.
+    ///   - When one or more months are selected, matches with no Date cannot be filed
+    ///     under any month and are excluded; their count is returned as
+    ///     <see cref="ScopeResult.ExcludedUndatedCount"/> so the page can display it.
+    ///   - When no month is selected, undated matches are included and the count is 0.
+    /// </summary>
+    public static ScopeResult ApplyScope(
+        IEnumerable<MatchListItemDto> matches,
+        IReadOnlyList<string> seasons,
+        IReadOnlyList<string> days,
+        IReadOnlyList<string> months)
+    {
+        var query = matches;
+
+        if (seasons.Count > 0)
+            query = query.Where(m => seasons.Any(s =>
+                string.Equals(Clean(m.Season), Clean(s), StringComparison.OrdinalIgnoreCase)));
+
+        if (days.Count > 0)
+            query = query.Where(m => days.Any(d =>
+                string.Equals(Clean(m.Day), Clean(d), StringComparison.OrdinalIgnoreCase)));
+
+        if (months.Count == 0)
+            return new ScopeResult(query.ToList(), 0);
+
+        // Month filter: build a HashSet for O(1) lookup.
+        var monthSet = new HashSet<string>(months, StringComparer.Ordinal);
+
+        var list = query.ToList();
+        var undatedCount = list.Count(m => !m.Date.HasValue);
+        var filtered = list
+            .Where(m => m.Date.HasValue)
+            .Where(m => monthSet.Contains($"{m.Date!.Value.Year:D4}-{m.Date.Value.Month:D2}"))
+            .ToList();
+
+        return new ScopeResult(filtered, undatedCount);
+    }
+
+    /// <summary>
+    /// Mono-value overload retained for existing callers — delegates to ApplyScope.
+    /// Existing callers must keep compiling and behaving identically.
+    /// </summary>
     public static IReadOnlyList<MatchListItemDto> ApplySeasonAndDay(
         IEnumerable<MatchListItemDto> matches,
         string? season,
         string? day)
+        => ApplyScope(
+            matches,
+            string.IsNullOrWhiteSpace(season) ? [] : [season!],
+            string.IsNullOrWhiteSpace(day)    ? [] : [day!],
+            []).Matches;
+
+    // ── PruneToAvailable ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Removes from <paramref name="selected"/> any value that is not in
+    /// <paramref name="available"/> (case-insensitive).
+    /// Returns an empty list when nothing survives — empty means "unconstrained",
+    /// not "empty result set", matching the server's convention for degenerate input.
+    /// </summary>
+    public static IReadOnlyList<string> PruneToAvailable(
+        IReadOnlyList<string> selected,
+        IEnumerable<string> available)
     {
-        var query = matches;
-
-        if (!string.IsNullOrWhiteSpace(season))
-        {
-            query = query.Where(match => string.Equals(Clean(match.Season), Clean(season), StringComparison.OrdinalIgnoreCase));
-        }
-
-        if (!string.IsNullOrWhiteSpace(day))
-        {
-            query = query.Where(match => string.Equals(Clean(match.Day), Clean(day), StringComparison.OrdinalIgnoreCase));
-        }
-
-        return query.ToList();
+        var availableSet = new HashSet<string>(available, StringComparer.OrdinalIgnoreCase);
+        return selected.Where(s => availableSet.Contains(s)).ToList();
     }
+
+    // ── Shared helpers ────────────────────────────────────────────────────────
 
     public static string FormatSeasonDay(MatchListItemDto? match)
     {
