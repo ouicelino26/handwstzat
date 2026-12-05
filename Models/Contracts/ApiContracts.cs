@@ -110,6 +110,10 @@ public class PlayerGlobalStatsDto : PlayerListItemDto
     public double ShotSuccessRate { get; set; }
     public double PenaltySuccessRate { get; set; }
     public double GoalkeeperSaveRate { get; set; }
+    public int CounterCount { get; set; }
+    public int ForcedPassageCount { get; set; }
+    public int PenaltiesWonCount { get; set; }
+    public int PenaltySaveCount { get; set; }
 
     /// <summary>Number of distinct seasons in which the player appeared. Populated only by the legends endpoint.</summary>
     public int SeasonsPlayed { get; set; }
