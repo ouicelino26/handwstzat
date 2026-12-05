@@ -275,8 +275,10 @@ public static class RecruitmentScoring
         // weighted feature always finds an entry; it simply contributes 0.
         // There is deliberately NO separate zero-total-weight branch: with every weight at 0
         // this path already produces a score of 0 and all-zero contributions for everyone,
-        // which is the documented contract. Do not "restore" a guard here — it would be
-        // unreachable-by-observation code that no test could distinguish.
+        // which is the documented contract. Do not "restore" a guard here — an early return
+        // would hand back an EMPTY Contributions dictionary, so a UI reading
+        // Contributions[code] would throw KeyNotFoundException for the all-sliders-at-zero
+        // case. That is observable, and it is the regression this comment exists to prevent.
         var active = new List<(int RawIdx, FeatureDefinition Def, double Weight)>();
         foreach (var fd in features)
         {

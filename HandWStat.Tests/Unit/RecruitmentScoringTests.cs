@@ -447,7 +447,16 @@ public sealed class RecruitmentScoringTests
 
         var scores = RecruitmentScoring.ScoreCore(cohort, features, zeroWeights, PositionMap(features));
         foreach (var sb in scores)
+        {
             Assert.Equal(0.0, sb.Score, precision: 8);
+
+            // The contribution half of the contract: a zero-weight feature must still have an
+            // entry, so a UI reading Contributions[code] does not throw when every slider is
+            // at zero. This also fails if a zero-total-weight early return is ever restored,
+            // since that path hands back an empty dictionary.
+            Assert.Equal(0.0, sb.Contributions["F"], precision: 8);
+            Assert.Equal(0.0, sb.Contributions["G"], precision: 8);
+        }
     }
 
     [Fact]
