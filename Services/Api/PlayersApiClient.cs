@@ -36,6 +36,65 @@ public sealed class PlayersApiClient : ApiClientBase
         return GetListAsync<PlayerListItemDto>("api/Players", query, cancellationToken);
     }
 
+    /// <summary>
+    /// The player directory for a cumulated multi-value scope.
+    ///
+    /// api/Players takes one competition, one season and one day, and filters those three
+    /// through a match-context EXISTS, so they are expanded into the cross-product of the
+    /// selected values and the results unioned: a player in the scope is one who has a
+    /// match in (a selected competition AND a selected season AND a selected day), which
+    /// is exactly the union of the per-combination calls. Empty means no constraint on
+    /// that dimension, so a scope with nothing selected is a single unconstrained call.
+    ///
+    /// <paramref name="teamIds"/> and <paramref name="positionIds"/> are applied here
+    /// rather than on the server: api/Players filters them on the very player columns the
+    /// DTO carries back, so the outcome is identical without multiplying the call count.
+    /// </summary>
+    public async Task<IReadOnlyList<PlayerListItemDto>> GetPlayersInScopeAsync(
+        IReadOnlyList<int> competitionIds,
+        IReadOnlyList<int> teamIds,
+        IReadOnlyList<int> positionIds,
+        IReadOnlyList<string> seasons,
+        IReadOnlyList<string> days,
+        int? year = null,
+        string? search = null,
+        int pageSize = 250,
+        CancellationToken cancellationToken = default)
+    {
+        // A null entry stands for "this dimension puts no constraint on the request".
+        var competitionSlots = competitionIds.Count > 0 ? competitionIds.Cast<int?>().ToList() : [null];
+        var seasonSlots      = seasons.Count > 0        ? seasons.Cast<string?>().ToList()     : [null];
+        var daySlots         = days.Count > 0           ? days.Cast<string?>().ToList()        : [null];
+
+        var requests = from competitionId in competitionSlots
+                       from season in seasonSlots
+                       from day in daySlots
+                       select GetPlayersAsync(
+                           competitionId: competitionId,
+                           year: year,
+                           season: season,
+                           day: day,
+                           search: search,
+                           pageSize: pageSize,
+                           cancellationToken: cancellationToken);
+
+        var batches = await Task.WhenAll(requests);
+
+        var teamFilter = new HashSet<int>(teamIds);
+        var positionFilter = new HashSet<int>(positionIds);
+
+        return batches
+            .SelectMany(batch => batch)
+            .Where(player => teamFilter.Count == 0
+                || (player.TeamId.HasValue && teamFilter.Contains(player.TeamId.Value)))
+            .Where(player => positionFilter.Count == 0
+                || (player.PositionId.HasValue && positionFilter.Contains(player.PositionId.Value)))
+            .GroupBy(player => player.PlayerId)
+            .Select(group => group.First())
+            .OrderBy(player => player.FullName, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+    }
+
     public Task<PlayerListItemDto?> GetPlayerAsync(int playerId, CancellationToken cancellationToken = default)
     {
         return GetAsync<PlayerListItemDto>($"api/Players/{playerId}", cancellationToken: cancellationToken);
