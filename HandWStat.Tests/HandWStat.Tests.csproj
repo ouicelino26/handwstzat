@@ -102,6 +102,7 @@
     <Compile Include="..\Services\Recruitment\KnnIndex.cs" Link="Services\Recruitment\KnnIndex.cs" />
     <Compile Include="..\Services\Recruitment\ClusterLabeler.cs" Link="Services\Recruitment\ClusterLabeler.cs" />
     <Compile Include="..\Services\Recruitment\RecruitmentScoring.cs" Link="Services\Recruitment\RecruitmentScoring.cs" />
+    <Compile Include="..\Services\Recruitment\RecruitmentModelService.cs" Link="Services\Recruitment\RecruitmentModelService.cs" />
     <Compile Include="..\Services\Navigation\AnalyticsNavigationService.cs" Link="Services\Navigation\AnalyticsNavigationService.cs" />
     <Compile Include="..\Models\Analytics\MetricDictionaryModels.cs" Link="Models\Analytics\MetricDictionaryModels.cs" />
     <Compile Include="..\Services\Analytics\AnalyticsMetricLineage.cs" Link="Services\Analytics\AnalyticsMetricLineage.cs" />

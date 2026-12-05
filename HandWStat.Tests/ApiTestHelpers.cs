@@ -170,6 +170,15 @@ internal sealed class MockMessageHandler : HttpMessageHandler
     private readonly Queue<HttpResponseMessage> _responses;
     public List<HttpRequestMessage> Requests { get; } = [];
 
+    /// <summary>
+    /// Request bodies read at send time, index-aligned with <see cref="Requests"/>;
+    /// <c>null</c> for a request without content.
+    /// Captured here because <c>ApiClientBase</c> wraps its <see cref="HttpRequestMessage"/>
+    /// in <c>using</c>, so the content is disposed by the time the call returns and
+    /// <c>Requests[i].Content.ReadAsStringAsync()</c> throws <see cref="ObjectDisposedException"/>.
+    /// </summary>
+    public List<string?> RequestBodies { get; } = [];
+
     public MockMessageHandler(Queue<HttpResponseMessage> responses)
     {
         _responses = responses;
@@ -181,18 +190,22 @@ internal sealed class MockMessageHandler : HttpMessageHandler
         _responses.Enqueue(single);
     }
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Requests.Add(request);
+        RequestBodies.Add(request.Content is null
+            ? null
+            : await request.Content.ReadAsStringAsync(cancellationToken));
+
         if (_responses.Count > 0)
         {
-            return Task.FromResult(_responses.Dequeue());
+            return _responses.Dequeue();
         }
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        return new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("null", Encoding.UTF8, "application/json")
-        });
+        };
     }
 }
 

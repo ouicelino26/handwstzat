@@ -3,6 +3,7 @@ using HandWStat.Configuration;
 using HandWStat.Services;
 using HandWStat.Services.Analytics;
 using HandWStat.Services.Api;
+using HandWStat.Services.Recruitment;
 using HandWStat.Services.Updates;
 using Microsoft.Extensions.Logging;
 
@@ -62,6 +63,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<TeamOfTheDayService>();
         builder.Services.AddSingleton<DashboardSnapshotBuilder>();
         builder.Services.AddSingleton<StatsDashboardService>();
+        builder.Services.AddSingleton<RecruitmentModelService>();
         builder.Services.AddSingleton<LegendsService>();
         builder.Services.AddSingleton<AnalysisScopeService>();
         builder.Services.AddSingleton<GlobalSearchService>();
