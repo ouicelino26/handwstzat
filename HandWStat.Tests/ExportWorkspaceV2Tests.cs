@@ -19,7 +19,7 @@ public sealed class ExportWorkspaceV2Tests
     [Fact]
     public void Export_PrefillsCompetitionFromGlobalScope()
     {
-        var snapshot = new AnalysisScopeSnapshot(42, "LBE", null, null, null, null);
+        var snapshot = new AnalysisScopeSnapshot([42], ["LBE"], [], [], [], [], [], []);
         var state = ExportScopeState.FromSnapshot(snapshot);
         Assert.Equal(42, state.CompetitionId);
         Assert.Equal("LBE", state.CompetitionName);
@@ -28,7 +28,7 @@ public sealed class ExportWorkspaceV2Tests
     [Fact]
     public void Export_PrefillsTeamFromGlobalScope()
     {
-        var snapshot = new AnalysisScopeSnapshot(null, null, 7, "Brest", null, null);
+        var snapshot = new AnalysisScopeSnapshot([], [], [7], ["Brest"], [], [], [], []);
         var state = ExportScopeState.FromSnapshot(snapshot);
         Assert.Equal(7, state.TeamId);
         Assert.Equal("Brest", state.TeamName);
@@ -37,7 +37,7 @@ public sealed class ExportWorkspaceV2Tests
     [Fact]
     public void Export_PrefillsSeasonFromGlobalScope()
     {
-        var snapshot = new AnalysisScopeSnapshot(null, null, null, null, "2025-2026", null);
+        var snapshot = new AnalysisScopeSnapshot([], [], [], [], [], ["2025-2026"], [], []);
         var state = ExportScopeState.FromSnapshot(snapshot);
         Assert.Equal("2025-2026", state.Season);
     }
@@ -45,7 +45,7 @@ public sealed class ExportWorkspaceV2Tests
     [Fact]
     public void Export_HandlesDayFromGlobalScope()
     {
-        var snapshot = new AnalysisScopeSnapshot(42, "LBE", 7, "Brest", "2025-2026", "J18");
+        var snapshot = new AnalysisScopeSnapshot([42], ["LBE"], [7], ["Brest"], [], ["2025-2026"], ["J18"], []);
         var state = ExportScopeState.FromSnapshot(snapshot);
         Assert.Equal("J18", state.Day);
     }
@@ -99,7 +99,7 @@ public sealed class ExportWorkspaceV2Tests
     public void Export_ResetReturnsToCurrentGlobalScope()
     {
         var service = new AnalysisScopeService();
-        service.Update(new AnalysisScopeSnapshot(10, "LBE", 5, "Brest", "2025-2026", "J10"));
+        service.Update(new AnalysisScopeSnapshot([10], ["LBE"], [5], ["Brest"], [], ["2025-2026"], ["J10"], []));
 
         var state = ExportScopeState.FromSnapshot(service.Current);
         // Simulate local modification

@@ -58,7 +58,7 @@ public sealed class ApiQueryBuilder
         return this;
     }
 
-    public ApiQueryBuilder AddCsv(string name, IEnumerable<string?>? values)
+    public ApiQueryBuilder AddCsv(string name, IEnumerable<string>? values)
     {
         if (values is null)
         {
@@ -70,7 +70,7 @@ public sealed class ApiQueryBuilder
 
         foreach (var raw in values)
         {
-            var trimmed = raw?.Trim();
+            var trimmed = raw.Trim();
             if (string.IsNullOrEmpty(trimmed))
             {
                 continue;

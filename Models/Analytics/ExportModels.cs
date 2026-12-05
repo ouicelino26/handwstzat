@@ -120,7 +120,18 @@ public static class ExportSectionCatalog
 /// </summary>
 public sealed class ExportScopeState
 {
-    // ── From global scope ───────────────────────────────────────────────────
+    // ── From global scope (list fields — Task 10) ──────────────────────────
+    public List<int> CompetitionIds { get; set; } = [];
+    public List<string> CompetitionNames { get; set; } = [];
+    public List<int> TeamIds { get; set; } = [];
+    public List<string> TeamNames { get; set; } = [];
+    public List<int> PositionIds { get; set; } = [];
+    public List<string> Seasons { get; set; } = [];
+    public List<string> Days { get; set; } = [];
+    public List<string> Months { get; set; } = [];
+
+    // ── Scalar fields kept for Export.razor scalar <select> and ExportRequestBuilder ──
+    // Task 13: replace with list-based pickers; remove once Export.razor uses multi-select.
 
     public int? CompetitionId { get; set; }
     public string? CompetitionName { get; set; }
@@ -163,27 +174,63 @@ public sealed class ExportScopeState
 
     public static ExportScopeState FromSnapshot(AnalysisScopeSnapshot snapshot) => new()
     {
-        CompetitionId = snapshot.CompetitionId,
-        CompetitionName = snapshot.CompetitionName,
-        TeamId = snapshot.TeamId,
-        TeamName = snapshot.TeamName,
-        Season = snapshot.Season,
-        Day = snapshot.Day,
+        // List fields
+        CompetitionIds   = [.. snapshot.CompetitionIds],
+        CompetitionNames = [.. snapshot.CompetitionNames],
+        TeamIds          = [.. snapshot.TeamIds],
+        TeamNames        = [.. snapshot.TeamNames],
+        PositionIds      = [.. snapshot.PositionIds],
+        Seasons          = [.. snapshot.Seasons],
+        Days             = [.. snapshot.Days],
+        Months           = [.. snapshot.Months],
+
+        // Scalar fields derived from first element of lists.
+        // Task 13: remove these and update Export.razor to use multi-select pickers.
+        CompetitionId   = snapshot.CompetitionIds.Count == 1 ? snapshot.CompetitionIds[0] : null,
+        CompetitionName = snapshot.CompetitionNames.Count == 1 ? snapshot.CompetitionNames[0] : null,
+        TeamId          = snapshot.TeamIds.Count == 1 ? snapshot.TeamIds[0] : null,
+        TeamName        = snapshot.TeamNames.Count == 1 ? snapshot.TeamNames[0] : null,
+        Season          = snapshot.Seasons.Count == 1 ? snapshot.Seasons[0] : null,
+        Day             = snapshot.Days.Count == 1 ? snapshot.Days[0] : null,
     };
 
     // ── Helpers ─────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Produces a human-readable summary line. Example: "LBE · Brest · 2025-2026 · J18"
+    /// Produces a human-readable summary line.
+    /// Up to 3 values are joined with ", "; more than 3 are abbreviated ("4 équipes").
+    /// Falls back to the scalar fields when the list fields are empty (backward compat).
     /// </summary>
     public string ToDisplayLine()
     {
+        // Prefer list fields; fall back to scalar fields so code that sets the scalars
+        // directly (e.g. Export.razor local edits) still renders correctly.
+        // Task 13: remove the scalar fallback once Export.razor uses list pickers.
+        var competitionDisplay = CompetitionNames.Count > 0
+            ? FormatValueList(CompetitionNames, "compétitions")
+            : CompetitionName;
+        var teamDisplay = TeamNames.Count > 0
+            ? FormatValueList(TeamNames, "équipes")
+            : TeamName;
+        var seasonDisplay = Seasons.Count > 0
+            ? FormatValueList(Seasons, "saisons")
+            : Season;
+        var dayDisplay = Days.Count > 0
+            ? FormatValueList(Days, "journées")
+            : Day;
+
         var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(CompetitionName)) parts.Add(CompetitionName);
-        if (!string.IsNullOrWhiteSpace(TeamName)) parts.Add(TeamName);
-        if (!string.IsNullOrWhiteSpace(Season)) parts.Add(Season);
-        if (!string.IsNullOrWhiteSpace(Day)) parts.Add(Day);
+        if (!string.IsNullOrWhiteSpace(competitionDisplay)) parts.Add(competitionDisplay!);
+        if (!string.IsNullOrWhiteSpace(teamDisplay)) parts.Add(teamDisplay!);
+        if (!string.IsNullOrWhiteSpace(seasonDisplay)) parts.Add(seasonDisplay!);
+        if (!string.IsNullOrWhiteSpace(dayDisplay)) parts.Add(dayDisplay!);
         return parts.Count > 0 ? string.Join(" · ", parts) : "Périmètre global";
+    }
+
+    private static string FormatValueList(IReadOnlyList<string> items, string pluralLabel)
+    {
+        if (items.Count <= 3) return string.Join(", ", items);
+        return $"{items.Count} {pluralLabel}";
     }
 
     /// <summary>

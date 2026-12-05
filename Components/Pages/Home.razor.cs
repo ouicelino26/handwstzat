@@ -312,10 +312,10 @@ public class HomeBase : ComponentBase, IDisposable
 
     private void ApplyGlobalScope()
     {
-        Filters.CompetitionId = ScopeService.Current.CompetitionId;
-        Filters.TeamId = ScopeService.Current.TeamId;
-        Filters.Season = ScopeService.Current.Season;
-        Filters.Day = ScopeService.Current.Day;
+        Filters.CompetitionIds = [..ScopeService.Current.CompetitionIds];
+        Filters.TeamIds        = [..ScopeService.Current.TeamIds];
+        Filters.Seasons        = [..ScopeService.Current.Seasons];
+        Filters.Days           = [..ScopeService.Current.Days];
     }
 
     private void PublishGlobalScope()
@@ -324,12 +324,18 @@ public class HomeBase : ComponentBase, IDisposable
         try
         {
             ScopeService.Update(new AnalysisScopeSnapshot(
-                Filters.CompetitionId,
-                AvailableCompetitions.FirstOrDefault(item => item.CompetitionId == Filters.CompetitionId)?.CompetitionName,
-                Filters.TeamId,
-                AvailableTeams.FirstOrDefault(item => item.TeamId == Filters.TeamId)?.TeamName,
-                Filters.Season,
-                Filters.Day));
+                [..Filters.CompetitionIds],
+                Filters.CompetitionIds.Count > 0
+                    ? [AvailableCompetitions.FirstOrDefault(c => c.CompetitionId == Filters.CompetitionIds[0])?.CompetitionName ?? ""]
+                    : [],
+                [..Filters.TeamIds],
+                Filters.TeamIds.Count > 0
+                    ? [AvailableTeams.FirstOrDefault(t => t.TeamId == Filters.TeamIds[0])?.TeamName ?? ""]
+                    : [],
+                [],                     // PositionIds — not propagated through global scope
+                [..Filters.Seasons],
+                [..Filters.Days],
+                [..Filters.Months]));   // Months pass-through
         }
         finally
         {

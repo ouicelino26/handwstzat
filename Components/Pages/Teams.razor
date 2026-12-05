@@ -601,8 +601,9 @@
         ReferenceData = await ReferenceDataService.GetReferenceDataAsync();
         ApplyGlobalScope();
         ScopeService.Changed += HandleGlobalScopeChanged;
+        // Task 13: read single selection; replace with multi-select picker.
         TeamId = TeamIdFromQuery
-            ?? ScopeService.Current.TeamId
+            ?? (ScopeService.Current.TeamIds.Count == 1 ? (int?)ScopeService.Current.TeamIds[0] : null)
             ?? ReferenceData.Teams.FirstOrDefault()?.TeamId;
 
         if (TeamId.HasValue)
@@ -776,10 +777,11 @@
 
     private void ApplyGlobalScope()
     {
-        CompetitionId = ScopeService.Current.CompetitionId;
-        TeamId = ScopeService.Current.TeamId ?? TeamId;
-        Season = ScopeService.Current.Season;
-        Day = ScopeService.Current.Day;
+        // Task 13: replace with multi-select pickers; for now read the single selected value.
+        CompetitionId = ScopeService.Current.CompetitionIds.Count == 1 ? ScopeService.Current.CompetitionIds[0] : null;
+        TeamId        = ScopeService.Current.TeamIds.Count == 1        ? ScopeService.Current.TeamIds[0]        : TeamId;
+        Season        = ScopeService.Current.Seasons.Count == 1        ? ScopeService.Current.Seasons[0]        : null;
+        Day           = ScopeService.Current.Days.Count == 1           ? ScopeService.Current.Days[0]           : null;
     }
 
     private void PublishGlobalScope()
@@ -788,12 +790,14 @@
         try
         {
             ScopeService.Update(new AnalysisScopeSnapshot(
-                CompetitionId,
-                AvailableCompetitions.FirstOrDefault(item => item.CompetitionId == CompetitionId)?.CompetitionName,
-                TeamId,
-                AvailableTeams.FirstOrDefault(item => item.TeamId == TeamId)?.TeamName,
-                Season,
-                Day));
+                CompetitionId.HasValue ? [CompetitionId.Value] : [],
+                CompetitionId.HasValue ? [AvailableCompetitions.FirstOrDefault(c => c.CompetitionId == CompetitionId.Value)?.CompetitionName ?? ""] : [],
+                TeamId.HasValue ? [TeamId.Value] : [],
+                TeamId.HasValue ? [AvailableTeams.FirstOrDefault(t => t.TeamId == TeamId.Value)?.TeamName ?? ""] : [],
+                [],             // PositionIds — not propagated through global scope
+                Season is not null ? [Season] : [],
+                Day is not null ? [Day] : [],
+                []));           // Months — not propagated through global scope
         }
         finally
         {

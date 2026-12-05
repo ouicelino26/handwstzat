@@ -32,7 +32,7 @@ public sealed class RecruitmentModelServiceTests
     // ── Fixture ───────────────────────────────────────────────────────────────
 
     private static readonly AnalysisScopeSnapshot ScopeA =
-        new(CompetitionId: 4, CompetitionName: "D2F", TeamId: null, TeamName: null, Season: "2025-2026", Day: "J1");
+        new([4], ["D2F"], [], [], [], ["2025-2026"], ["J1"], []);
 
     private static (RecruitmentModelService service, MockMessageHandler handler, AnalysisScopeService scope) Create(
         Queue<HttpResponseMessage> responses,
@@ -234,7 +234,7 @@ public sealed class RecruitmentModelServiceTests
         var players = FieldCohort(40);
         var (service, handler, _) = Create(
             OneLoad(players),
-            ScopeA with { TeamId = 7, TeamName = "Nantes" });
+            ScopeA with { TeamIds = [7], TeamNames = ["Nantes"] });
 
         await service.GetModelAsync(RecruitmentPopulation.Field, NormalizationMode.Per60, EligibilityPreset.Large, CancellationToken.None);
 
@@ -253,7 +253,7 @@ public sealed class RecruitmentModelServiceTests
         var players = FieldCohort(40);
         var (service, handler, _) = Create(
             OneLoad(players),
-            ScopeA with { TeamId = 7, TeamName = "Nantes" });
+            ScopeA with { TeamIds = [7], TeamNames = ["Nantes"] });
 
         await service.GetModelAsync(RecruitmentPopulation.Field, NormalizationMode.Per60, EligibilityPreset.Large, CancellationToken.None);
 
@@ -331,7 +331,7 @@ public sealed class RecruitmentModelServiceTests
         var before = await service.GetModelAsync(RecruitmentPopulation.Field, NormalizationMode.Per60, EligibilityPreset.Large, CancellationToken.None);
         long generation = service.ScopeGeneration;
 
-        scope.Update(ScopeA with { TeamId = 7, TeamName = "Nantes" });
+        scope.Update(ScopeA with { TeamIds = [7], TeamNames = ["Nantes"] });
         var after = await service.GetModelAsync(RecruitmentPopulation.Field, NormalizationMode.Per60, EligibilityPreset.Large, CancellationToken.None);
 
         Assert.Equal(2, handler.Requests.Count);
@@ -348,7 +348,7 @@ public sealed class RecruitmentModelServiceTests
 
         var before = await service.GetModelAsync(RecruitmentPopulation.Field, NormalizationMode.Per60, EligibilityPreset.Large, CancellationToken.None);
 
-        scope.Update(ScopeA with { CompetitionName = "Division 2 Feminine" });
+        scope.Update(ScopeA with { CompetitionNames = ["Division 2 Feminine"] });
         var after = await service.GetModelAsync(RecruitmentPopulation.Field, NormalizationMode.Per60, EligibilityPreset.Large, CancellationToken.None);
 
         Assert.Equal(2, handler.Requests.Count);
@@ -369,7 +369,7 @@ public sealed class RecruitmentModelServiceTests
         var (service, handler, scope) = Create(responses);
 
         var before = await service.GetModelAsync(RecruitmentPopulation.Field, NormalizationMode.Per60, EligibilityPreset.Large, CancellationToken.None);
-        scope.Update(ScopeA with { Day = "J2" });
+        scope.Update(ScopeA with { Days = ["J2"] });
         var after = await service.GetModelAsync(RecruitmentPopulation.Field, NormalizationMode.Per60, EligibilityPreset.Large, CancellationToken.None);
 
         // Level 1 — raw rows reloaded.
@@ -398,7 +398,7 @@ public sealed class RecruitmentModelServiceTests
         var responses = Responses(
             HookedJsonOk(stale, () =>
             {
-                scopeRef!.Update(ScopeA with { Day = "J2" });
+                scopeRef!.Update(ScopeA with { Days = ["J2"] });
                 return Task.CompletedTask;
             }),
             ApiTestHelpers.JsonOk(ApiTestHelpers.MakeCompareResponse(stale.Select(p => p.PlayerId).ToArray())),
@@ -503,7 +503,7 @@ public sealed class RecruitmentModelServiceTests
         {
             responses.Enqueue(HookedJsonOk(players, () =>
             {
-                scopeRef!.Update(ScopeA with { Day = $"J{++day}" });
+                scopeRef!.Update(ScopeA with { Days = [$"J{++day}"] });
                 return Task.CompletedTask;
             }));
             responses.Enqueue(ApiTestHelpers.JsonOk(
@@ -841,12 +841,12 @@ public sealed class RecruitmentModelServiceTests
         // rather than by a key-field change.
         await service.GetRawAsync(CancellationToken.None);
 
-        scope.Update(ScopeA with { Day = "J2" });
+        scope.Update(ScopeA with { Days = ["J2"] });
         long afterChange = service.ScopeGeneration;
         Assert.True(afterChange > 0, "A key-field scope change must bump the generation.");
 
         service.Dispose();
-        scope.Update(ScopeA with { Day = "J3" });
+        scope.Update(ScopeA with { Days = ["J3"] });
 
         Assert.Equal(afterChange, service.ScopeGeneration);
     }

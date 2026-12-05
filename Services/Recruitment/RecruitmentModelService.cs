@@ -316,8 +316,12 @@ public sealed class RecruitmentModelService : IDisposable
 
     // CompetitionName and TeamName are deliberately absent: a display name changing
     // while the id does not must invalidate nothing.
+    // Task 13: RawKey carries the first element only; update to carry full lists once
+    //          the UI supports multi-select so the cache key covers all selected competitions.
     private static RawKey BuildRawKey(AnalysisScopeSnapshot scope) =>
-        new(scope.CompetitionId, NormalizeSelection(scope.Season), NormalizeSelection(scope.Day));
+        new(scope.CompetitionIds.Count == 1 ? scope.CompetitionIds[0] : null,
+            NormalizeSelection(scope.Seasons.Count == 1 ? scope.Seasons[0] : null),
+            NormalizeSelection(scope.Days.Count == 1 ? scope.Days[0] : null));
 
     // null, "" and "   " all mean "no filter", so they must produce one key and not
     // three: a UI reset that writes an empty string would otherwise drop the cache.

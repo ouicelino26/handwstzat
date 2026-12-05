@@ -1,20 +1,24 @@
 namespace HandWStat.Services;
 
 public sealed record AnalysisScopeSnapshot(
-    int? CompetitionId,
-    string? CompetitionName,
-    int? TeamId,
-    string? TeamName,
-    string? Season,
-    string? Day)
+    IReadOnlyList<int> CompetitionIds,
+    IReadOnlyList<string> CompetitionNames,
+    IReadOnlyList<int> TeamIds,
+    IReadOnlyList<string> TeamNames,
+    IReadOnlyList<int> PositionIds,
+    IReadOnlyList<string> Seasons,
+    IReadOnlyList<string> Days,
+    IReadOnlyList<string> Months)
 {
-    public static AnalysisScopeSnapshot Empty { get; } = new(null, null, null, null, null, null);
+    public static AnalysisScopeSnapshot Empty { get; } = new([], [], [], [], [], [], [], []);
 
     public bool HasValue =>
-        CompetitionId.HasValue
-        || TeamId.HasValue
-        || !string.IsNullOrWhiteSpace(Season)
-        || !string.IsNullOrWhiteSpace(Day);
+        CompetitionIds.Count > 0
+        || TeamIds.Count > 0
+        || PositionIds.Count > 0
+        || Seasons.Count > 0
+        || Days.Count > 0
+        || Months.Count > 0;
 }
 
 public sealed class AnalysisScopeService

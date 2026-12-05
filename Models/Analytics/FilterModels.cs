@@ -4,55 +4,70 @@ namespace HandWStat.Models.Analytics;
 
 public sealed class DashboardFilterState
 {
-    public int? CompetitionId { get; set; }
+    // ── Plural dimensions (multi-select) ──────────────────────────────────────
+    public List<int> CompetitionIds { get; set; } = [];
+    public List<int> TeamIds { get; set; } = [];
+    public List<int> PositionIds { get; set; } = [];
+    public List<string> Seasons { get; set; } = [];
+    public List<string> Days { get; set; } = [];
+    public List<string> Months { get; set; } = [];
 
-    public int? TeamId { get; set; }
+    // ── Task 13: single-select adapters — remove once Dashboard.razor uses multi-select pickers ──
+    public int? CompetitionId
+    {
+        get => CompetitionIds.Count == 1 ? CompetitionIds[0] : null;
+        set { CompetitionIds.Clear(); if (value.HasValue) CompetitionIds.Add(value.Value); }
+    }
 
-    public int? PositionId { get; set; }
+    public int? TeamId
+    {
+        get => TeamIds.Count == 1 ? TeamIds[0] : null;
+        set { TeamIds.Clear(); if (value.HasValue) TeamIds.Add(value.Value); }
+    }
 
+    public string? Season
+    {
+        get => Seasons.Count > 0 ? Seasons[0] : null;
+        set { Seasons.Clear(); if (!string.IsNullOrWhiteSpace(value)) Seasons.Add(value); }
+    }
+
+    public string? Day
+    {
+        get => Days.Count > 0 ? Days[0] : null;
+        set { Days.Clear(); if (!string.IsNullOrWhiteSpace(value)) Days.Add(value); }
+    }
+
+    // ── Unchanged scalar fields ───────────────────────────────────────────────
     public int? MatchId { get; set; }
-
     public int? Year { get; set; }
-
-    public string? Season { get; set; }
-
-    public string? Day { get; set; }
-
     public DateTime? From { get; set; }
-
     public DateTime? To { get; set; }
-
     public int? AttackId { get; set; }
-
     public int? DefenseId { get; set; }
-
     public string? Trigger { get; set; }
-
     public string? ShootShade { get; set; }
-
     public string RankingMetric { get; set; } = "goals";
-
     public int Top { get; set; } = 8;
-
     public int? SpotlightPlayerId { get; set; }
 
     public StatsQueryOptionsDto ToStatsQueryOptions()
     {
         return new StatsQueryOptionsDto
         {
-            CompetitionId = CompetitionId,
-            TeamId = TeamId,
-            PositionId = PositionId,
-            MatchId = MatchId,
-            Year = Year,
-            Season = Season,
-            Day = Day,
-            From = From,
-            To = To,
-            AttackId = AttackId,
-            DefenseId = DefenseId,
-            Trigger = Trigger,
-            ShootShade = ShootShade
+            CompetitionIds = CompetitionIds,
+            TeamIds        = TeamIds,
+            PositionIds    = PositionIds,
+            Seasons        = Seasons,
+            Days           = Days,
+            Months         = Months,
+            MatchId        = MatchId,
+            Year           = Year,
+            From           = From,
+            To             = To,
+            AttackId       = AttackId,
+            DefenseId      = DefenseId,
+            Trigger        = Trigger,
+            ShootShade     = ShootShade,
         };
     }
 }

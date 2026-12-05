@@ -72,10 +72,10 @@ public sealed class RecruitmentPageRenderTests : BunitContext
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(10);
 
     private static readonly AnalysisScopeSnapshot ScopeA =
-        new(CompetitionId: 4, CompetitionName: "D2F", TeamId: null, TeamName: null, Season: "2025-2026", Day: "J1");
+        new([4], ["D2F"], [], [], [], ["2025-2026"], ["J1"], []);
 
     private static readonly AnalysisScopeSnapshot ScopeB =
-        ScopeA with { CompetitionId = 9, CompetitionName = "LBE" };
+        ScopeA with { CompetitionIds = [9], CompetitionNames = ["LBE"] };
 
     /// <summary>The nine readings the shell can render, with a marker unique to each.</summary>
     private enum Reading

@@ -170,7 +170,7 @@ public sealed class PhaseG1ValidationTests
         var fired = false;
         svc.Changed += () => fired = true;
 
-        svc.Update(new AnalysisScopeSnapshot(1, "LFH", null, null, "2025-2026", null));
+        svc.Update(new AnalysisScopeSnapshot([1], ["LFH"], [], [], [], ["2025-2026"], [], []));
 
         Assert.True(fired);
     }
@@ -179,12 +179,12 @@ public sealed class PhaseG1ValidationTests
     public void ScopeService_UpdateSameValue_DoesNotFireEvent()
     {
         var svc = new AnalysisScopeService();
-        var snapshot = new AnalysisScopeSnapshot(1, "LFH", null, null, "2025-2026", null);
+        var snapshot = new AnalysisScopeSnapshot([1], ["LFH"], [], [], [], ["2025-2026"], [], []);
         svc.Update(snapshot);
 
         var firedCount = 0;
         svc.Changed += () => firedCount++;
-        svc.Update(snapshot); // same value
+        svc.Update(snapshot); // same object reference — equality holds
 
         Assert.Equal(0, firedCount);
     }
@@ -193,7 +193,7 @@ public sealed class PhaseG1ValidationTests
     public void ScopeService_Reset_ClearsCurrentSnapshot()
     {
         var svc = new AnalysisScopeService();
-        svc.Update(new AnalysisScopeSnapshot(1, "LFH", 5, "Paris", "2025-2026", "J12"));
+        svc.Update(new AnalysisScopeSnapshot([1], ["LFH"], [5], ["Paris"], [], ["2025-2026"], ["J12"], []));
 
         svc.Reset();
 
@@ -210,14 +210,14 @@ public sealed class PhaseG1ValidationTests
     [Fact]
     public void ScopeService_HasValue_TrueWhenSeasonSet()
     {
-        var snap = new AnalysisScopeSnapshot(null, null, null, null, "2025-2026", null);
+        var snap = new AnalysisScopeSnapshot([], [], [], [], [], ["2025-2026"], [], []);
         Assert.True(snap.HasValue);
     }
 
     [Fact]
     public void ScopeService_HasValue_TrueWhenCompetitionSet()
     {
-        var snap = new AnalysisScopeSnapshot(1, "LFH", null, null, null, null);
+        var snap = new AnalysisScopeSnapshot([1], ["LFH"], [], [], [], [], [], []);
         Assert.True(snap.HasValue);
     }
 

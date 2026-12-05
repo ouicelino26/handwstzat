@@ -2250,10 +2250,11 @@ else
 
     private void ApplyGlobalScope()
     {
-        CompetitionId = ScopeService.Current.CompetitionId;
-        TeamId = ScopeService.Current.TeamId;
-        Season = ScopeService.Current.Season;
-        Day = ScopeService.Current.Day;
+        // Task 13: replace with multi-select pickers; for now read the single selected value.
+        CompetitionId = ScopeService.Current.CompetitionIds.Count == 1 ? ScopeService.Current.CompetitionIds[0] : null;
+        TeamId        = ScopeService.Current.TeamIds.Count == 1        ? ScopeService.Current.TeamIds[0]        : null;
+        Season        = ScopeService.Current.Seasons.Count == 1        ? ScopeService.Current.Seasons[0]        : null;
+        Day           = ScopeService.Current.Days.Count == 1           ? ScopeService.Current.Days[0]           : null;
     }
 
     // C4 — Apply deep-link query params from URL, overriding global scope.
@@ -2271,12 +2272,14 @@ else
         try
         {
             ScopeService.Update(new AnalysisScopeSnapshot(
-                CompetitionId,
-                AvailableCompetitions.FirstOrDefault(item => item.CompetitionId == CompetitionId)?.CompetitionName,
-                TeamId,
-                AvailableTeams.FirstOrDefault(item => item.TeamId == TeamId)?.TeamName,
-                Season,
-                Day));
+                CompetitionId.HasValue ? [CompetitionId.Value] : [],
+                CompetitionId.HasValue ? [AvailableCompetitions.FirstOrDefault(c => c.CompetitionId == CompetitionId.Value)?.CompetitionName ?? ""] : [],
+                TeamId.HasValue ? [TeamId.Value] : [],
+                TeamId.HasValue ? [AvailableTeams.FirstOrDefault(t => t.TeamId == TeamId.Value)?.TeamName ?? ""] : [],
+                [],             // PositionIds — not propagated through global scope
+                Season is not null ? [Season] : [],
+                Day is not null ? [Day] : [],
+                []));           // Months — not propagated through global scope
         }
         finally
         {

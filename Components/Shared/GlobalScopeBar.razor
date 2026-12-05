@@ -86,10 +86,10 @@
     private string ScopeTitle => ScopeService.Current.HasValue
         ? string.Join(" / ", new[]
         {
-            ScopeService.Current.CompetitionName,
-            ScopeService.Current.TeamName,
-            ScopeService.Current.Season,
-            ScopeService.Current.Day
+            ScopeService.Current.CompetitionNames.Count > 0 ? string.Join(", ", ScopeService.Current.CompetitionNames) : null,
+            ScopeService.Current.TeamNames.Count > 0        ? string.Join(", ", ScopeService.Current.TeamNames)        : null,
+            ScopeService.Current.Seasons.Count > 0          ? string.Join(", ", ScopeService.Current.Seasons)          : null,
+            ScopeService.Current.Days.Count > 0             ? string.Join(", ", ScopeService.Current.Days)             : null,
         }.Where(value => !string.IsNullOrWhiteSpace(value)))
         : "Toutes les donnees";
 
@@ -160,12 +160,14 @@
     private void Publish()
     {
         ScopeService.Update(new AnalysisScopeSnapshot(
-            CompetitionId,
-            ReferenceData.Competitions.FirstOrDefault(item => item.CompetitionId == CompetitionId)?.CompetitionName,
-            TeamId,
-            ReferenceData.Teams.FirstOrDefault(item => item.TeamId == TeamId)?.TeamName,
-            Season,
-            Day));
+            CompetitionId.HasValue ? [CompetitionId.Value] : [],
+            CompetitionId.HasValue ? [ReferenceData.Competitions.FirstOrDefault(c => c.CompetitionId == CompetitionId.Value)?.CompetitionName ?? ""] : [],
+            TeamId.HasValue ? [TeamId.Value] : [],
+            TeamId.HasValue ? [ReferenceData.Teams.FirstOrDefault(t => t.TeamId == TeamId.Value)?.TeamName ?? ""] : [],
+            [],             // PositionIds — not propagated through global scope
+            Season is not null ? [Season] : [],
+            Day is not null ? [Day] : [],
+            []));           // Months — not propagated through global scope
     }
 
     private void HandleScopeChanged()
@@ -176,10 +178,11 @@
 
     private void SyncFromService()
     {
-        CompetitionId = ScopeService.Current.CompetitionId;
-        TeamId = ScopeService.Current.TeamId;
-        Season = ScopeService.Current.Season;
-        Day = ScopeService.Current.Day;
+        // Task 13: replace with multi-select pickers; for now read the single selected value.
+        CompetitionId = ScopeService.Current.CompetitionIds.Count == 1 ? ScopeService.Current.CompetitionIds[0] : null;
+        TeamId        = ScopeService.Current.TeamIds.Count == 1        ? ScopeService.Current.TeamIds[0]        : null;
+        Season        = ScopeService.Current.Seasons.Count == 1        ? ScopeService.Current.Seasons[0]        : null;
+        Day           = ScopeService.Current.Days.Count == 1           ? ScopeService.Current.Days[0]           : null;
     }
 
     public void Dispose()
