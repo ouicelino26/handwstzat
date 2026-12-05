@@ -82,10 +82,130 @@ public static class LegendsBoardBuilder
             TheLegend: BuildTheLegend(players),
             Podium: podium,
             Categories: categories,
-            Records: [],
+            Records: BuildRecords(players),
             AthleteCount: players.Count,
             TotalGoals: players.Sum(p => p.TotalGoals),
             TotalMatches: players.Sum(p => p.MatchesPlayed));
+    }
+
+    // ── Record Book ──────────────────────────────────────────────────────────
+
+    private static IReadOnlyList<LegendsRecord> BuildRecords(IReadOnlyList<PlayerGlobalStatsDto> players)
+    {
+        var records = new List<LegendsRecord>(9);
+
+        // ── Original six records ────────────────────────────────────────────
+        // Scope conventions mirror the existing inline LINQ in Legends.razor (§227-307):
+        //   Buteuse / Défenseuse → hors gardiennes
+        //   Passeuse / Plus de matchs / Longévité → toutes
+        //   Gardienne → gardiennes
+        // A card is omitted when its record value is zero (or no eligible holder exists).
+
+        TryAddRecord(records,
+            label:          "Buteuse record",
+            unit:           "buts",
+            pool:           players.Where(p => !p.IsGoalkeeper),
+            valueKey:       p => p.TotalGoals,
+            contextFactory: p => $"{p.MatchesPlayed} matchs");
+
+        TryAddRecord(records,
+            label:          "Passeuse record",
+            unit:           "passes",
+            pool:           players,
+            valueKey:       p => p.AssistCount,
+            contextFactory: p => $"{p.MatchesPlayed} matchs · {p.TotalGoals} buts");
+
+        TryAddRecord(records,
+            label:          "Défenseuse record",
+            unit:           "interceptions",
+            pool:           players.Where(p => !p.IsGoalkeeper),
+            valueKey:       p => p.InterceptionCount,
+            contextFactory: p => $"{p.MatchesPlayed} matchs");
+
+        TryAddRecord(records,
+            label:          "Gardienne record",
+            unit:           "arrêts",
+            pool:           players.Where(p => p.IsGoalkeeper),
+            valueKey:       p => p.SaveCount,
+            contextFactory: p => GkRateChipValue(p) + " d'arrêts");
+
+        TryAddRecord(records,
+            label:          "Plus de matchs",
+            unit:           "matchs",
+            pool:           players,
+            valueKey:       p => p.MatchesPlayed,
+            contextFactory: p => $"{p.TotalGoals} buts · {p.AssistCount} passes");
+
+        // Longévité uses singular/plural unit, so it is handled separately.
+        AddLongevityRecord(records, players);
+
+        // ── Three new records (requires new API counters) ───────────────────
+        // Cards are omitted silently when counters are zero, ensuring backward
+        // compatibility with legacy payloads that pre-date these stats.
+
+        TryAddRecord(records,
+            label:          "Record de contres",
+            unit:           "contres",
+            pool:           players.Where(p => !p.IsGoalkeeper),
+            valueKey:       p => p.CounterCount,
+            contextFactory: p => $"{p.MatchesPlayed} matchs");
+
+        TryAddRecord(records,
+            label:          "Record de 7m obtenus",
+            unit:           "7m obtenus",
+            pool:           players,
+            valueKey:       p => p.PenaltiesWonCount,
+            contextFactory: p => $"{p.MatchesPlayed} matchs · {p.TotalGoals} buts");
+
+        TryAddRecord(records,
+            label:          "Record d'arrêts 7m",
+            unit:           "arrêts 7m",
+            pool:           players.Where(p => p.IsGoalkeeper),
+            valueKey:       p => p.PenaltySaveCount,
+            contextFactory: p => GkRateChipValue(p) + " d'arrêts");
+
+        return records;
+    }
+
+    /// <summary>
+    /// Finds the holder with the highest <paramref name="valueKey"/> in <paramref name="pool"/>,
+    /// breaking ties deterministically by ascending PlayerId.
+    /// Adds a record to <paramref name="records"/> only when the holder exists and the value > 0.
+    /// </summary>
+    private static void TryAddRecord(
+        List<LegendsRecord> records,
+        string label,
+        string unit,
+        IEnumerable<PlayerGlobalStatsDto> pool,
+        Func<PlayerGlobalStatsDto, int> valueKey,
+        Func<PlayerGlobalStatsDto, string> contextFactory)
+    {
+        var holder = pool.OrderByDescending(valueKey).ThenBy(p => p.PlayerId).FirstOrDefault();
+        if (holder is null || valueKey(holder) == 0)
+            return;
+
+        records.Add(new LegendsRecord(
+            Label:   label,
+            Value:   valueKey(holder).ToString(),
+            Unit:    unit,
+            Holder:  holder.FullName,
+            Context: contextFactory(holder)));
+    }
+
+    private static void AddLongevityRecord(
+        List<LegendsRecord> records,
+        IReadOnlyList<PlayerGlobalStatsDto> players)
+    {
+        var holder = players.OrderByDescending(p => p.SeasonsPlayed).ThenBy(p => p.PlayerId).FirstOrDefault();
+        if (holder is null || holder.SeasonsPlayed == 0)
+            return;
+
+        records.Add(new LegendsRecord(
+            Label:   "Longévité record",
+            Value:   holder.SeasonsPlayed.ToString(),
+            Unit:    holder.SeasonsPlayed > 1 ? "saisons" : "saison",
+            Holder:  holder.FullName,
+            Context: $"{holder.MatchesPlayed} matchs"));
     }
 
     // ── Category builder ─────────────────────────────────────────────────────

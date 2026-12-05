@@ -663,4 +663,149 @@ public class LegendsBoardBuilderTests
         Assert.Equal(LegendsCategory.Assists, board2.TheLegend.Category);
         Assert.Equal(50, board2.TheLegend.Value);
     }
+
+    // ── Record Book tests (Task 6) ───────────────────────────────────────────────
+
+    [Fact]
+    public void Records_IncludeTheThreeNewCategories()
+    {
+        // Field player holds counters (7) and penaltiesWon (4).
+        // GK holds penaltySaves (6). Values are intentionally distinct so any
+        // Label↔Value swap or wrong pool produces a failing assertion.
+        var field = MakePlayer(1, "Chantal", goals: 10, assists: 5, interceptions: 3,
+            counters: 7, penaltiesWon: 4, matches: 20, seasons: 2);
+        var gk = MakePlayer(2, "Lucie", isGoalkeeper: true, saves: 15, penaltySaves: 6,
+            matches: 25, seasons: 3,
+            shotsFaced: LegendsBoardBuilder.MinShotsFacedSample + 10);
+        gk.GoalkeeperSaveRate = 65.0;
+        var players = new[] { field, gk };
+
+        var board = LegendsBoardBuilder.Build(players);
+        var records = board.Records;
+
+        // Guard cardinality before Singles/indexing
+        Assert.Equal(9, records.Count);
+
+        var counterRec = records.Single(r => r.Label == "Record de contres");
+        Assert.Equal("7", counterRec.Value);
+        Assert.Equal("contres", counterRec.Unit);
+        Assert.Equal("Chantal", counterRec.Holder);
+
+        var penWonRec = records.Single(r => r.Label == "Record de 7m obtenus");
+        Assert.Equal("4", penWonRec.Value);
+        Assert.Equal("7m obtenus", penWonRec.Unit);
+        Assert.Equal("Chantal", penWonRec.Holder);
+
+        var penSaveRec = records.Single(r => r.Label == "Record d'arrêts 7m");
+        Assert.Equal("6", penSaveRec.Value);
+        Assert.Equal("arrêts 7m", penSaveRec.Unit);
+        Assert.Equal("Lucie", penSaveRec.Holder);
+    }
+
+    [Fact]
+    public void Records_CounterRecord_ExcludesGoalkeepers()
+    {
+        // GK has counters=20 (higher), field has counters=12 (lower).
+        // Expected: field player wins because GK pool is excluded.
+        // If implementation accidentally includes GKs, value would be "20" and holder "GK" — both fail.
+        var gk = MakePlayer(1, "GK", isGoalkeeper: true, counters: 20, matches: 30);
+        var field = MakePlayer(2, "Field", counters: 12, goals: 1, matches: 25);
+        var players = new[] { gk, field };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.Equal(1, board.Records.Count(r => r.Label == "Record de contres"));
+        var rec = board.Records.Single(r => r.Label == "Record de contres");
+        Assert.Equal("12", rec.Value);
+        Assert.Equal("Field", rec.Holder);
+    }
+
+    [Fact]
+    public void Records_PenaltiesWonRecord_IncludesGoalkeepers()
+    {
+        // GK has penaltiesWon=15 (higher), field has penaltiesWon=8 (lower).
+        // Expected: GK wins because scope is "toutes".
+        // If implementation accidentally excludes GKs, value would be "8" and holder "Field" — both fail.
+        var gk = MakePlayer(1, "GK", isGoalkeeper: true, penaltiesWon: 15, matches: 20);
+        var field = MakePlayer(2, "Field", penaltiesWon: 8, goals: 5, matches: 25);
+        var players = new[] { gk, field };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.Equal(1, board.Records.Count(r => r.Label == "Record de 7m obtenus"));
+        var rec = board.Records.Single(r => r.Label == "Record de 7m obtenus");
+        Assert.Equal("15", rec.Value);
+        Assert.Equal("GK", rec.Holder);
+    }
+
+    [Fact]
+    public void Records_PenaltySaveRecord_OnlyGoalkeepers()
+    {
+        // Field player has penaltySaves=25 (higher), GK has penaltySaves=9 (lower).
+        // Expected: GK wins because scope is "gardiennes uniquement".
+        // If implementation accidentally includes field players, value would be "25" and holder "Field" — both fail.
+        var field = MakePlayer(1, "Field", penaltySaves: 25, goals: 5, matches: 20);
+        var gk = MakePlayer(2, "GK", isGoalkeeper: true, penaltySaves: 9, saves: 30, matches: 15);
+        var players = new[] { field, gk };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.Equal(1, board.Records.Count(r => r.Label == "Record d'arrêts 7m"));
+        var rec = board.Records.Single(r => r.Label == "Record d'arrêts 7m");
+        Assert.Equal("9", rec.Value);
+        Assert.Equal("GK", rec.Holder);
+    }
+
+    [Fact]
+    public void Records_OmitCard_WhenRecordValueIsZero()
+    {
+        // All players have CounterCount = 0 → "Record de contres" must not appear.
+        var players = new[]
+        {
+            MakePlayer(1, "A", goals: 5, counters: 0, matches: 10),
+            MakePlayer(2, "B", goals: 3, counters: 0, matches: 8),
+        };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.DoesNotContain(board.Records, r => r.Label == "Record de contres");
+    }
+
+    [Fact]
+    public void Records_LegacyPayload_AllNewCountersZero_YieldsOnlyTheSixOriginalCards()
+    {
+        // All 3 new counters are zero → new cards omitted → exactly 6 original cards.
+        // This models a legacy API payload that pre-dates the new stats.
+        var field = MakePlayer(1, "Alice", goals: 10, assists: 7, interceptions: 5,
+            counters: 0, penaltiesWon: 0, matches: 30, seasons: 4);
+        var gk = MakePlayer(2, "GK", isGoalkeeper: true, saves: 25, penaltySaves: 0,
+            matches: 28, seasons: 3,
+            shotsFaced: LegendsBoardBuilder.MinShotsFacedSample + 1);
+        gk.GoalkeeperSaveRate = 55.0;
+        var players = new[] { field, gk };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.Equal(6, board.Records.Count);
+        Assert.DoesNotContain(board.Records, r => r.Label == "Record de contres");
+        Assert.DoesNotContain(board.Records, r => r.Label == "Record de 7m obtenus");
+        Assert.DoesNotContain(board.Records, r => r.Label == "Record d'arrêts 7m");
+    }
+
+    [Fact]
+    public void Records_GoalkeeperSaveRate_ShowsDash_BelowMinShotsFacedSample()
+    {
+        // GK below MinShotsFacedSample → quality policy returns Low →
+        // "Gardienne record" context must display "—" (not the raw rate).
+        var gk = MakePlayer(1, "GK", isGoalkeeper: true, saves: 20,
+            shotsFaced: LegendsBoardBuilder.MinShotsFacedSample - 1);
+        gk.GoalkeeperSaveRate = 60.0; // rate exists but below threshold: must be suppressed
+        var players = new[] { gk };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.Equal(1, board.Records.Count(r => r.Label == "Gardienne record"));
+        var rec = board.Records.Single(r => r.Label == "Gardienne record");
+        Assert.Equal("— d'arrêts", rec.Context);
+    }
 }
