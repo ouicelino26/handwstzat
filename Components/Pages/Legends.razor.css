@@ -484,7 +484,7 @@
 }
 
 .legend-podium__card--rank-1 .legend-podium__value {
-    color: var(--paper-100);
+    color: var(--text);
     font-size: clamp(2.5rem, 5.5vw, 4rem);
 }
 
@@ -508,7 +508,7 @@
 }
 
 .legend-podium__card--rank-1 .legend-podium__name {
-    color: var(--paper-50);
+    color: var(--text);
     font-size: clamp(1.1rem, 2.2vw, 1.5rem);
 }
 
@@ -938,7 +938,7 @@
 }
 
 .legend-player-card--top .legend-player-card__name {
-    color: var(--paper-50);
+    color: var(--text);
 }
 
 .legend-player-card__meta {
