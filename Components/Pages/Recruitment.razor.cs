@@ -1,4 +1,6 @@
+using System.Collections.ObjectModel;
 using HandWStat.Components.Shared;
+using HandWStat.Models.Contracts;
 using HandWStat.Models.Recruitment;
 using HandWStat.Services;
 using HandWStat.Services.Api;
@@ -13,8 +15,10 @@ namespace HandWStat.Components.Pages;
 //
 // This is the shell only: it owns the cohort switches, the loading/empty/error
 // states and the sub-tab selection.  The bodies of Profils, Similarite and
-// Recherche are Tasks 11, 12 and 13, which inherit this class, so the members
-// exposed here are a contract.
+// Recherche are Tasks 11, 12 and 13: components under Components/Shared that
+// inherit nothing from here and inject no service, and that the page feeds from
+// the protected members below.  Those members are therefore a contract — one
+// load, owned by this page, read by every sub-tab through its parameters.
 //
 // Cost model, inherited from RecruitmentModelService's three cache levels:
 //   - population / mode / preset → one GetModelAsync call which, once the scope
@@ -133,6 +137,22 @@ public class RecruitmentBase : ComponentBase, IDisposable
     /// sub-tabs use it only to mark their own players.
     /// </summary>
     protected int? HighlightTeamId { get; private set; }
+
+    /// <summary>
+    /// Identity — name, team, position — of every row the cohort was built from, keyed by
+    /// <c>PlayerId</c>.  The cohort itself carries ids only, so this is what lets a
+    /// sub-tab name a player instead of numbering her.  Empty while nothing is loaded.
+    /// </summary>
+    protected IReadOnlyDictionary<int, PlayerGlobalStatsDto> PlayerDirectory { get; private set; } =
+        ReadOnlyDictionary<int, PlayerGlobalStatsDto>.Empty;
+
+    /// <summary>
+    /// Player the Profils tab asked a similarity search for, set by
+    /// <see cref="RequestSimilarity"/> together with the jump to the Similarite tab.  It
+    /// is the hand-off point for Task 12's reference player; nothing reads it yet, so
+    /// today the jump arrives on that tab's placeholder.
+    /// </summary>
+    protected int? SimilaritySeedPlayerId { get; private set; }
 
     // ── Shell state ───────────────────────────────────────────────────────────
 
@@ -340,6 +360,17 @@ public class RecruitmentBase : ComponentBase, IDisposable
     protected void SetActiveTab(RecruitmentTab tab) => ActiveTab = tab;
 
     /// <summary>
+    /// The cross-tab jump offered by the Profils tab: remember the player and select the
+    /// Similarite tab.  The sub-tabs raise an EventCallback for this instead of
+    /// navigating, because the active tab belongs to this page.
+    /// </summary>
+    protected void RequestSimilarity(int playerId)
+    {
+        SimilaritySeedPlayerId = playerId;
+        SetActiveTab(RecruitmentTab.Similarity);
+    }
+
+    /// <summary>
     /// Retry after an API failure.  It replays the stored <see cref="LoadReason"/>, so a
     /// failure that happened during a scope-change reload retries as a scope-change reload
     /// and shows that loader's copy, not the first-load one.
@@ -381,6 +412,13 @@ public class RecruitmentBase : ComponentBase, IDisposable
                 await RecruitmentService.GetModelAsync(Population, Mode, Preset, token);
             int? alternate = await ResolveAlternateEligibleCountAsync(model, token);
 
+            // The rows the model was just built from, for the names and teams the cohort
+            // does not carry.  GetModelAsync has already published them in the service's
+            // raw-rows cache for this scope, so this reads that cache and issues no
+            // request; only a scope change landing between the two calls could make it
+            // fetch, and the result of such a load is discarded by the check below.
+            IReadOnlyList<RecruitmentSourceRow> rows = await RecruitmentService.GetRawAsync(token);
+
             if (!IsCurrent())
             {
                 return;
@@ -389,6 +427,7 @@ public class RecruitmentBase : ComponentBase, IDisposable
             Model = model;
             AlternateModeEligibleCount = alternate;
             ExclusionBreakdown = SummariseExclusions(model.Cohort.Excluded);
+            PlayerDirectory = BuildPlayerDirectory(rows);
         }
         catch (OperationCanceledException)
         {
@@ -469,6 +508,24 @@ public class RecruitmentBase : ComponentBase, IDisposable
         Model = null;
         AlternateModeEligibleCount = null;
         ExclusionBreakdown = [];
+        PlayerDirectory = ReadOnlyDictionary<int, PlayerGlobalStatsDto>.Empty;
+    }
+
+    /// <summary>
+    /// Indexes the raw rows by <c>PlayerId</c>.  The service already dropped non-positive
+    /// ids and deduplicated, so one entry per row; the last write wins rather than
+    /// throwing if that ever stops holding.
+    /// </summary>
+    private static IReadOnlyDictionary<int, PlayerGlobalStatsDto> BuildPlayerDirectory(
+        IReadOnlyList<RecruitmentSourceRow> rows)
+    {
+        var directory = new Dictionary<int, PlayerGlobalStatsDto>(rows.Count);
+        foreach (RecruitmentSourceRow row in rows)
+        {
+            directory[row.Global.PlayerId] = row.Global;
+        }
+
+        return new ReadOnlyDictionary<int, PlayerGlobalStatsDto>(directory);
     }
 
     // ── Scope ─────────────────────────────────────────────────────────────────

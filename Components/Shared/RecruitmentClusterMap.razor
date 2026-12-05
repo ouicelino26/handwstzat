@@ -1,0 +1,254 @@
+@using System.Globalization
+@using HandWStat.Models.Contracts
+@using HandWStat.Models.Recruitment
+
+@* ─────────────────────────────────────────────────────────────────────────────
+   Cluster map of the Profils sub-tab: one marker per eligible player, placed on
+   the two axes of RecruitmentPlotAxes, plus the centroid of each profile.
+
+   Parameter-driven, per Ruling 11-B: this component inherits nothing, injects
+   nothing and loads nothing.  The page owns the one model load; everything here
+   comes from RecruitmentProfilesView, which is where the logic is tested.
+
+   Accessibility:
+    - Cluster identity is carried three times over: marker SHAPE, colour, and the
+      text legend below the plot.  The palette is Okabe-Ito, so the colours stay
+      apart under colour blindness, and nothing depends on colour alone.
+    - The SVG is a role="img" with a title and a long description, and it holds no
+      control: a point is 5 px wide, so making it the only way to reach a player
+      would make the data unreachable.  Every action — filter a profile, open a
+      player, launch a similarity search — lives on the cluster cards below, as
+      ordinary buttons and links.
+    - The cards carry everything the plot shows (profile, effectif, position on
+      both axes, every axis score, representatives, players of the followed team)
+      and more, so they are a complete non-visual path to the same data.
+   ───────────────────────────────────────────────────────────────────────────── *@
+
+@if (Plot is null)
+{
+    <StateCard Kicker="Nuage indisponible"
+               Title="Aucun profil type a tracer pour cette cohorte"
+               Message="Le modele charge ne porte pas de segmentation exploitable. Changez de population, de normalisation ou de prereglage, ou elargissez le perimetre."
+               Tone="empty"
+               CssClass="recruitment-workspace__state" />
+}
+else
+{
+    <section class="recruitment-map" aria-labelledby="recruitment-map-heading">
+        <header class="recruitment-map__head">
+            <div class="recruitment-map__head-copy">
+                <p class="section-kicker">Nuage des profils</p>
+                <h3 id="recruitment-map-heading">
+                    @Plot.Series.Count profils types, @Plot.PlottedCount joueuses placees
+                </h3>
+                <p class="recruitment-map__note">
+                    Chaque marqueur est une joueuse, chaque forme un profil. Le zero des deux
+                    axes est la moyenne de la cohorte. Le detail de chaque profil, ses joueuses
+                    representatives et les actions se trouvent dans les cartes ci-dessous.
+                </p>
+            </div>
+
+            @if (SelectedSeries is { } selected)
+            {
+                <div class="recruitment-map__filter" role="status">
+                    <span>Profil mis en avant : <strong>@selected.Name</strong></span>
+                    <button type="button" class="ghost-button recruitment-map__action" @onclick="EmitClearAsync">
+                        Afficher tous les profils
+                    </button>
+                </div>
+            }
+        </header>
+
+        <svg class="recruitment-map__plot"
+             viewBox="@ViewBox"
+             role="img"
+             aria-labelledby="recruitment-map-title recruitment-map-desc"
+             preserveAspectRatio="xMidYMid meet">
+            <title id="recruitment-map-title">Nuage des profils types de la cohorte</title>
+            <desc id="recruitment-map-desc">@Plot.Description</desc>
+
+            <defs>
+                @for (int shape = 0; shape < RecruitmentProfilesView.MarkerCount; shape++)
+                {
+                    <path id="@MarkerId(shape)" d="@RecruitmentProfilesView.MarkerPathOfShape(shape)" />
+                }
+            </defs>
+
+            <g class="recruitment-map__grid" aria-hidden="true">
+                <rect class="recruitment-map__frame"
+                      x="@Svg(RecruitmentProfilesView.FrameLeft)"
+                      y="@Svg(RecruitmentProfilesView.FrameTop)"
+                      width="@Svg(RecruitmentProfilesView.FrameRight - RecruitmentProfilesView.FrameLeft)"
+                      height="@Svg(RecruitmentProfilesView.FrameBottom - RecruitmentProfilesView.FrameTop)" />
+                <line class="recruitment-map__mean"
+                      x1="@Svg(Plot.ZeroX)" y1="@Svg(RecruitmentProfilesView.FrameTop)"
+                      x2="@Svg(Plot.ZeroX)" y2="@Svg(RecruitmentProfilesView.FrameBottom)" />
+                <line class="recruitment-map__mean"
+                      x1="@Svg(RecruitmentProfilesView.FrameLeft)" y1="@Svg(Plot.ZeroY)"
+                      x2="@Svg(RecruitmentProfilesView.FrameRight)" y2="@Svg(Plot.ZeroY)" />
+            </g>
+
+            <g class="recruitment-map__axes" aria-hidden="true">
+                <text class="recruitment-map__axis-title"
+                      x="@Svg((RecruitmentProfilesView.FrameLeft + RecruitmentProfilesView.FrameRight) / 2)"
+                      y="@Svg(RecruitmentProfilesView.ViewHeight - 22)"
+                      text-anchor="middle">@Plot.XLabel</text>
+                <text class="recruitment-map__axis-title"
+                      x="22"
+                      y="@Svg((RecruitmentProfilesView.FrameTop + RecruitmentProfilesView.FrameBottom) / 2)"
+                      text-anchor="middle"
+                      transform="rotate(-90 22 @Svg((RecruitmentProfilesView.FrameTop + RecruitmentProfilesView.FrameBottom) / 2))">@Plot.YLabel</text>
+                <text class="recruitment-map__axis-note"
+                      x="@Svg(Plot.ZeroX + 6)"
+                      y="@Svg(RecruitmentProfilesView.FrameBottom + 16)">moyenne de la cohorte</text>
+            </g>
+
+            @foreach (RecruitmentPlotSeries series in Plot.Series)
+            {
+                <g class="recruitment-map__series @MutedClass(series.ClusterId)"
+                   style="@SeriesStyle(series.ClusterId)"
+                   aria-hidden="true">
+                    @foreach (RecruitmentPlotPoint point in series.Points)
+                    {
+                        <use class="recruitment-map__point @(point.IsHighlightTeam ? "is-followed" : string.Empty)"
+                             href="@("#" + MarkerId(RecruitmentProfilesView.ClusterShape(series.ClusterId)))"
+                             transform="@Place(point.X, point.Y, point.IsHighlightTeam ? 0.9 : 0.62)" />
+                    }
+                    <use class="recruitment-map__centroid"
+                         href="@("#" + MarkerId(RecruitmentProfilesView.ClusterShape(series.ClusterId)))"
+                         transform="@Place(series.CentroidX, series.CentroidY, 1.7)" />
+                </g>
+            }
+        </svg>
+
+        <ul class="recruitment-map__legend">
+            @foreach (RecruitmentPlotSeries series in Plot.Series)
+            {
+                <li class="recruitment-map__legend-item @MutedClass(series.ClusterId)">
+                    <svg class="recruitment-map__legend-marker"
+                         viewBox="-8 -8 16 16"
+                         style="@SeriesStyle(series.ClusterId)"
+                         aria-hidden="true"
+                         focusable="false">
+                        <path d="@RecruitmentProfilesView.MarkerPath(series.ClusterId)" />
+                    </svg>
+                    <span class="recruitment-map__legend-name">@series.Name</span>
+                    <span class="recruitment-map__legend-meta">
+                        @series.Size joueuses
+                        <span class="sr-only">, marqueur @RecruitmentProfilesView.ClusterShapeName(series.ClusterId)</span>
+                    </span>
+                </li>
+            }
+        </ul>
+
+        @if (Plot.UnplottedCount > 0)
+        {
+            <p class="recruitment-map__note">
+                @Plot.UnplottedCount joueuses eligibles ne sont rattachees a aucun profil et ne
+                sont pas tracees.
+            </p>
+        }
+
+        @* Only shown when such a marker is actually on the plot, so the legend never
+           describes something the reader cannot find. *@
+        @if (!string.IsNullOrWhiteSpace(HighlightTeamName) && HasFollowedPoints)
+        {
+            <p class="recruitment-map__note">
+                Les joueuses de <strong>@HighlightTeamName</strong> portent un marqueur plus grand,
+                avec un contour contraste. L'equipe suivie ne reduit pas la cohorte.
+            </p>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Trained model, owned and loaded by the page. Null, or a model with no usable
+    /// clustering, renders the state card above.
+    /// </summary>
+    [Parameter] public RecruitmentModel? Model { get; set; }
+
+    /// <summary>Identity of the cohort rows, keyed by PlayerId; the team is read here.</summary>
+    [Parameter] public IReadOnlyDictionary<int, PlayerGlobalStatsDto> PlayerDirectory { get; set; } =
+        RecruitmentProfilesView.EmptyDirectory;
+
+    /// <summary>Team selected in the global scope. It marks players; it never filters them.</summary>
+    [Parameter] public int? HighlightTeamId { get; set; }
+
+    [Parameter] public string? HighlightTeamName { get; set; }
+
+    /// <summary>
+    /// Profile the page is filtering on, or null for none. 0 is a real cluster id, so the
+    /// absence of a filter is null and never 0.
+    /// </summary>
+    [Parameter] public int? SelectedClusterId { get; set; }
+
+    /// <summary>Raised by the "show every profile" button; the page owns the selection.</summary>
+    [Parameter] public EventCallback SelectionCleared { get; set; }
+
+    private RecruitmentPlotModel? Plot { get; set; }
+
+    // What Plot was built from. Projecting a row calls ClusterLabeler.ComputeAxes, so the
+    // whole cohort is re-projected on a rebuild; keeping the result until one of these
+    // three inputs actually changes means a click on a card — which only moves
+    // SelectedClusterId — costs nothing.
+    private RecruitmentModel? _builtFromModel;
+    private IReadOnlyDictionary<int, PlayerGlobalStatsDto>? _builtFromDirectory;
+    private int? _builtFromHighlightTeamId;
+    private bool _built;
+
+    protected override void OnParametersSet()
+    {
+        if (_built
+            && ReferenceEquals(Model, _builtFromModel)
+            && ReferenceEquals(PlayerDirectory, _builtFromDirectory)
+            && _builtFromHighlightTeamId == HighlightTeamId)
+        {
+            return;
+        }
+
+        _builtFromModel = Model;
+        _builtFromDirectory = PlayerDirectory;
+        _builtFromHighlightTeamId = HighlightTeamId;
+        _built = true;
+
+        Plot = RecruitmentProfilesView.BuildPlot(Model, HighlightTeamId, PlayerDirectory);
+    }
+
+    private bool HasFollowedPoints =>
+        Plot is not null
+        && Plot.Series.Any(series => series.Points.Any(point => point.IsHighlightTeam));
+
+    private RecruitmentPlotSeries? SelectedSeries =>
+        SelectedClusterId is { } id
+            ? Plot?.Series.FirstOrDefault(series => series.ClusterId == id)
+            : null;
+
+    private string ViewBox =>
+        $"0 0 {Svg(RecruitmentProfilesView.ViewWidth)} {Svg(RecruitmentProfilesView.ViewHeight)}";
+
+    private static string MarkerId(int shape) => $"recruitment-marker-{shape}";
+
+    /// <summary>
+    /// The cluster's colour, passed as a custom property so that the fill, the halo and
+    /// the legend swatch all read the same value from the scoped stylesheet.
+    /// </summary>
+    private static string SeriesStyle(int clusterId) =>
+        $"--cluster-color: {RecruitmentProfilesView.ClusterColor(clusterId)};";
+
+    private string MutedClass(int clusterId) =>
+        SelectedClusterId is { } id && id != clusterId ? "is-muted" : string.Empty;
+
+    private static string Place(double x, double y, double scale) =>
+        $"translate({Svg(x)} {Svg(y)}) scale({Svg(scale)})";
+
+    /// <summary>
+    /// SVG coordinates are always invariant: a decimal comma — what a French culture
+    /// produces — is not a valid SVG number and silently drops the attribute.
+    /// Same convention as PositionRadarChart.razor:383.
+    /// </summary>
+    private static string Svg(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private Task EmitClearAsync() =>
+        SelectionCleared.HasDelegate ? SelectionCleared.InvokeAsync() : Task.CompletedTask;
+}

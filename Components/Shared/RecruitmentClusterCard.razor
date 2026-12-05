@@ -1,0 +1,210 @@
+@* ─────────────────────────────────────────────────────────────────────────────
+   One profile card of the Profils sub-tab.
+
+   Parameter-driven, per Ruling 11-B: no base class, no injected service, no load
+   of its own.  Everything displayed comes from RecruitmentClusterCardModel,
+   built and tested in RecruitmentProfilesView.
+
+   This card is the non-visual path to the map: it carries the profile name, the
+   effectif, the position on both plotted axes, every axis of the centroid, the
+   representatives in Task 7's order, and the players of the followed team.  It
+   also carries the actions, because the map's markers are 5 px wide and are
+   deliberately not controls — filtering a profile, opening a player and
+   launching a similarity search are the buttons and links below.
+
+   Names and team names come from the API and are never trusted: every one of
+   them is written as element content or as an attribute value, so Razor's
+   encoder handles it, and none is ever injected as markup.
+   ───────────────────────────────────────────────────────────────────────────── *@
+
+<article class="recruitment-card @(IsSelected ? "is-selected" : string.Empty)"
+         style="@CardStyle"
+         aria-labelledby="@HeadingId">
+
+    <header class="recruitment-card__head">
+        <svg class="recruitment-card__marker"
+             viewBox="-8 -8 16 16"
+             aria-hidden="true"
+             focusable="false">
+            <path d="@RecruitmentProfilesView.MarkerPath(Card.ClusterId)" />
+        </svg>
+        <div class="recruitment-card__identity">
+            <h3 id="@HeadingId">@Card.Name</h3>
+            <p class="recruitment-card__meta">
+                @Card.Size joueuses &middot; marqueur @RecruitmentProfilesView.ClusterShapeName(Card.ClusterId)
+            </p>
+        </div>
+    </header>
+
+    <dl class="recruitment-card__position">
+        <div>
+            <dt>@Card.XLabel</dt>
+            <dd>@Z(Card.PlotX)</dd>
+        </div>
+        <div>
+            <dt>@Card.YLabel</dt>
+            <dd>@Z(Card.PlotY)</dd>
+        </div>
+    </dl>
+
+    <section class="recruitment-card__block">
+        <h4>Centre du profil, axe par axe</h4>
+        <ul class="recruitment-card__axes">
+            @foreach (RecruitmentClusterAxisReading axis in Card.Axes)
+            {
+                <li>
+                    <span class="recruitment-card__axis-label">
+                        @axis.Label
+                        @if (axis.PlotAxis is not null)
+                        {
+                            <span class="recruitment-card__axis-flag">axe @axis.PlotAxis du nuage</span>
+                        }
+                    </span>
+                    <span class="recruitment-card__axis-bar" aria-hidden="true">
+                        <span class="recruitment-card__axis-fill @(axis.Score < 0 ? "is-negative" : "is-positive")"
+                              style="width:@Share(axis.Score)%"></span>
+                    </span>
+                    <strong class="recruitment-card__axis-score">@Z(axis.Score)</strong>
+                </li>
+            }
+        </ul>
+        <p class="recruitment-card__hint">
+            Ecarts-types a la moyenne de la cohorte : 0,00 est la moyenne, +1,00 un
+            ecart-type au-dessus.
+        </p>
+    </section>
+
+    <section class="recruitment-card__block">
+        <h4>Joueuses representatives</h4>
+        @if (Card.Representatives.Count == 0)
+        {
+            <p class="data-na">Aucune joueuse representative pour ce profil.</p>
+        }
+        else
+        {
+            <p class="recruitment-card__hint">Les plus proches du centre du profil, de la plus proche a la moins proche.</p>
+            <ol class="recruitment-card__players">
+                @foreach (RecruitmentClusterMember member in Card.Representatives)
+                {
+                    <li class="recruitment-card__player @(member.IsHighlightTeam ? "is-followed" : string.Empty)">
+                        <span class="recruitment-card__player-name">@member.Name</span>
+                        <span class="recruitment-card__player-team">@TeamOf(member)</span>
+                        <span class="recruitment-card__player-actions">
+                            <a class="ghost-button recruitment-card__action"
+                               href="@DetailHref(member)">Detail</a>
+                            <button type="button"
+                                    class="ghost-button recruitment-card__action"
+                                    aria-label="@SimilarityLabel(member)"
+                                    @onclick="() => EmitSimilarityAsync(member.PlayerId)">
+                                Similarite
+                            </button>
+                        </span>
+                    </li>
+                }
+            </ol>
+        }
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(HighlightTeamName))
+    {
+        <section class="recruitment-card__block">
+            <h4>Joueuses de @HighlightTeamName dans ce profil</h4>
+            @if (Card.HighlightTeamMembers.Count == 0)
+            {
+                <p class="data-na">Aucune joueuse de cette equipe dans ce profil.</p>
+            }
+            else
+            {
+                <ul class="recruitment-card__players">
+                    @foreach (RecruitmentClusterMember member in Card.HighlightTeamMembers)
+                    {
+                        <li class="recruitment-card__player is-followed">
+                            <span class="recruitment-card__player-name">@member.Name</span>
+                            <span class="recruitment-card__player-team">@TeamOf(member)</span>
+                            <span class="recruitment-card__player-actions">
+                                <a class="ghost-button recruitment-card__action"
+                                   href="@DetailHref(member)">Detail</a>
+                                <button type="button"
+                                        class="ghost-button recruitment-card__action"
+                                        aria-label="@SimilarityLabel(member)"
+                                        @onclick="() => EmitSimilarityAsync(member.PlayerId)">
+                                    Similarite
+                                </button>
+                            </span>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    }
+
+    <div class="recruitment-card__actions">
+        <button type="button"
+                class="primary-button recruitment-card__action"
+                aria-pressed="@(IsSelected ? "true" : "false")"
+                @onclick="EmitSelectAsync">
+            @(IsSelected ? "Retirer la mise en avant" : "Mettre ce profil en avant")
+        </button>
+    </div>
+</article>
+
+@code {
+    /// <summary>The card's content, built by <c>RecruitmentProfilesView.BuildCards</c>.</summary>
+    [Parameter, EditorRequired] public RecruitmentClusterCardModel Card { get; set; } = default!;
+
+    /// <summary>True when the page is currently filtering the map on this profile.</summary>
+    [Parameter] public bool IsSelected { get; set; }
+
+    /// <summary>Team followed in the global scope, when there is one.</summary>
+    [Parameter] public string? HighlightTeamName { get; set; }
+
+    /// <summary>
+    /// Raised with this profile's cluster id when the user presses the highlight button.
+    /// The page owns the selection and decides that pressing the selected profile again
+    /// clears it.
+    /// </summary>
+    [Parameter] public EventCallback<int> SelectToggled { get; set; }
+
+    /// <summary>
+    /// Raised with a player id when the user asks for a similarity search.  The page owns
+    /// the active sub-tab; this component never navigates and never touches tab state.
+    /// </summary>
+    [Parameter] public EventCallback<int> SimilarityRequested { get; set; }
+
+    private string HeadingId => $"recruitment-card-{Card.ClusterId}";
+
+    private string CardStyle => $"--cluster-color: {RecruitmentProfilesView.ClusterColor(Card.ClusterId)};";
+
+    private static string TeamOf(RecruitmentClusterMember member) =>
+        string.IsNullOrWhiteSpace(member.TeamName) ? "Equipe non renseignee" : member.TeamName!;
+
+    private static string DetailHref(RecruitmentClusterMember member) =>
+        $"/players?playerId={member.PlayerId}";
+
+    private static string SimilarityLabel(RecruitmentClusterMember member) =>
+        $"Lancer la recherche de similarite pour {member.Name}";
+
+    /// <summary>
+    /// Z-score as shown: signed, two decimals, in the page's culture like the rest of the
+    /// numbers on screen.  A real 0 is printed as 0,00 and is a reading — the cohort mean —
+    /// not a missing value.
+    /// </summary>
+    private static string Z(double score) => score.ToString("+0.00;-0.00;0.00");
+
+    /// <summary>
+    /// Half-width of the diverging bar, as an integer percentage, clamped at
+    /// <c>BarFullScale</c> standard deviations.  Decorative only: the bar is aria-hidden
+    /// and the number beside it is the accessible reading.  Integer so that no decimal
+    /// separator reaches the CSS.
+    /// </summary>
+    private const double BarFullScale = 2.5;
+
+    private static int Share(double score) =>
+        (int)Math.Round(Math.Min(Math.Abs(score), BarFullScale) / BarFullScale * 50.0);
+
+    private Task EmitSelectAsync() =>
+        SelectToggled.HasDelegate ? SelectToggled.InvokeAsync(Card.ClusterId) : Task.CompletedTask;
+
+    private Task EmitSimilarityAsync(int playerId) =>
+        SimilarityRequested.HasDelegate ? SimilarityRequested.InvokeAsync(playerId) : Task.CompletedTask;
+}

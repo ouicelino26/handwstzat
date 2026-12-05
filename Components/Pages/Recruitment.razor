@@ -7,8 +7,9 @@
 
 @* ─────────────────────────────────────────────────────────────────────────────
    Shell of the recruitment module: gating, cohort bar, three-tab bar and the
-   eight states of the brief.  The bodies of the three tabs are Tasks 11, 12
-   and 13; each panel below carries a placeholder until then.
+   eight states of the brief.  The Profils body is the cluster map and the
+   profile cards below; Similarite and Recherche are Tasks 12 and 13 and still
+   carry a placeholder.
 
    The tab bar appears only once a cohort exists, and only the selected tab
    claims an aria-controls, so the panel it names is always in the DOM.  The
@@ -253,15 +254,31 @@
                         break;
 
                     default:
-                        @* Ready. Tasks 11, 12 and 13 replace these three placeholders. *@
+                        @* Ready. Tasks 12 and 13 replace the two remaining placeholders. *@
                         @switch (ActiveTab)
                         {
                             case RecruitmentTab.Profiles:
-                                <StateCard Kicker="Sous-onglet Profils"
-                                           Title="@($"{Model!.Profiles.Count} profils types, k = {Model.KSelection.K}")"
-                                           Message="Le nuage de clusters et les cartes de profil arrivent avec la tache 11."
-                                           Tone="neutral"
-                                           CssClass="recruitment-workspace__state" />
+                                <RecruitmentClusterMap Model="@Model"
+                                                       PlayerDirectory="@PlayerDirectory"
+                                                       HighlightTeamId="@HighlightTeamId"
+                                                       HighlightTeamName="@HighlightTeamName"
+                                                       SelectedClusterId="@SelectedClusterId"
+                                                       SelectionCleared="ClearSelectedCluster" />
+
+                                @* Rendered unconditionally, so BuildCards runs once per
+                                   render: the list is empty exactly when the map above
+                                   shows its state card, and an empty grid shows nothing. *@
+                                <div class="recruitment-profiles__cards">
+                                    @foreach (var card in ProfileCards)
+                                    {
+                                        <RecruitmentClusterCard @key="card.ClusterId"
+                                                                Card="@card"
+                                                                IsSelected="@(SelectedClusterId == card.ClusterId)"
+                                                                HighlightTeamName="@HighlightTeamName"
+                                                                SelectToggled="ToggleSelectedCluster"
+                                                                SimilarityRequested="RequestSimilarity" />
+                                    }
+                                </div>
                                 break;
 
                             case RecruitmentTab.Similarity:
@@ -290,6 +307,38 @@
 @code {
     private static readonly RecruitmentTab[] AllTabs =
         [RecruitmentTab.Profiles, RecruitmentTab.Similarity, RecruitmentTab.Search];
+
+    // ── Profils: the highlighted profile ──────────────────────────────────────
+    // Selection lives here rather than in the base: it belongs to one sub-tab, and the
+    // base is the contract the three of them share.  null is "no profile highlighted";
+    // 0 is a real cluster id and never means absence.
+
+    private int? _selectedClusterId;
+
+    /// <summary>
+    /// The highlighted profile, dropped when the loaded model has no such cluster: a
+    /// population or preset switch retrains with its own k, and cluster 5 of the previous
+    /// model may simply not exist in the new one.
+    /// </summary>
+    private int? SelectedClusterId =>
+        _selectedClusterId is { } id
+        && Model is not null
+        && Model.Profiles.Any(profile => profile.ClusterId == id)
+            ? id
+            : null;
+
+    /// <summary>
+    /// One card per profile, in the canonical order the model carries.  Empty when the
+    /// model has no clustering this view can show, which is also when the map renders its
+    /// own state card.
+    /// </summary>
+    private IReadOnlyList<RecruitmentClusterCardModel> ProfileCards =>
+        RecruitmentProfilesView.BuildCards(Model, HighlightTeamId, PlayerDirectory);
+
+    private void ToggleSelectedCluster(int clusterId) =>
+        _selectedClusterId = SelectedClusterId == clusterId ? null : clusterId;
+
+    private void ClearSelectedCluster() => _selectedClusterId = null;
 
     private bool IsScopeUnstableError =>
         string.Equals(ErrorTechnicalCode, "RECRUITMENT_SCOPE_UNSTABLE", StringComparison.Ordinal);
