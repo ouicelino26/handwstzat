@@ -101,6 +101,7 @@
     <Compile Include="..\Services\Analytics\MatchAnalyticsBuilder.cs" Link="Services\Analytics\MatchAnalyticsBuilder.cs" />
     <Compile Include="..\Services\Analytics\BackendQualityHelper.cs" Link="Services\Analytics\BackendQualityHelper.cs" />
     <Compile Include="..\Models\Analytics\LegendsBoardBuilder.cs" Link="Models\Analytics\LegendsBoardBuilder.cs" />
+    <Compile Include="..\Models\Analytics\LegendsTabNavigation.cs" Link="Models\Analytics\LegendsTabNavigation.cs" />
     <Compile Include="..\Models\Recruitment\RecruitmentModels.cs" Link="Models\Recruitment\RecruitmentModels.cs" />
     <Compile Include="..\Services\Recruitment\RecruitmentFeatureSet.cs" Link="Services\Recruitment\RecruitmentFeatureSet.cs" />
     <Compile Include="..\Services\Recruitment\StandardScaler.cs" Link="Services\Recruitment\StandardScaler.cs" />

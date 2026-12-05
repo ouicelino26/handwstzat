@@ -79,14 +79,7 @@ public class LegendsBase : ComponentBase, IDisposable
             return;
         }
 
-        var next = args.Key switch
-        {
-            "ArrowRight" => (current + 1) % TabOrder.Length,
-            "ArrowLeft" => (current - 1 + TabOrder.Length) % TabOrder.Length,
-            "Home" => 0,
-            "End" => TabOrder.Length - 1,
-            _ => current
-        };
+        var next = LegendsTabNavigation.NextTabIndex(current, args.Key, TabOrder.Length);
 
         if (next == current)
         {
