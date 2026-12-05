@@ -42,7 +42,7 @@
                 </div>
                 <div class="filter-section">
                     <span class="filter-section__label">Saison</span>
-                    <select class="form-select" @bind="Season" @bind:after="OnScopeSelectionChangedAsync">
+                    <select class="form-select" @bind="Season" @bind:after="OnSeasonChangedAsync">
                         <option value="">Toutes</option>
                         @foreach (var season in SeasonOptions)
                         {
@@ -51,8 +51,18 @@
                     </select>
                 </div>
                 <div class="filter-section">
+                    <span class="filter-section__label">Mois</span>
+                    <select class="form-select" @bind="FilterMonthKey" @bind:after="OnMonthChangedAsync">
+                        <option value="">Tous</option>
+                        @foreach (var (key, label) in MonthOptions)
+                        {
+                            <option value="@key">@label</option>
+                        }
+                    </select>
+                </div>
+                <div class="filter-section">
                     <span class="filter-section__label">Journée</span>
-                    <select class="form-select" @bind="Day" @bind:after="OnScopeSelectionChangedAsync">
+                    <select class="form-select" @bind="Day" @bind:after="OnDayChangedAsync">
                         <option value="">Toutes</option>
                         @foreach (var day in DayOptions)
                         {
@@ -478,6 +488,7 @@
     private int? Year { get; set; }
     private string? Season { get; set; }
     private string? Day { get; set; }
+    private string? FilterMonthKey { get; set; }
     private int? SelectedMatchId { get; set; }
     private long SelectedMatchLoadToken { get; set; }
     private string ActiveSection { get; set; } = "roster";
@@ -497,6 +508,7 @@
     private MatchListItemDto? SelectedMatch => TeamMatches.FirstOrDefault(match => match.MatchId == SelectedMatchId);
     private IReadOnlyList<string> SeasonOptions => MatchFilterCatalog.GetSeasons(ScopedMatches);
     private IReadOnlyList<string> DayOptions => MatchFilterCatalog.GetDays(ScopedMatches, Season);
+    private IReadOnlyList<(string Key, string Label)> MonthOptions => MatchFilterCatalog.GetMonths(ScopedMatches, Season);
     private IReadOnlyList<CompetitionDto> AvailableCompetitions => SmartFilterCatalog.GetCompetitions(
         ReferenceData,
         MatchFilterCatalog.ApplySeasonAndDay(CompetitionOptionMatches, Season, Day),
@@ -706,6 +718,24 @@
         await LoadTeamAsync();
     }
 
+    private Task OnSeasonChangedAsync()
+    {
+        FilterMonthKey = null;
+        return OnScopeSelectionChangedAsync();
+    }
+
+    private Task OnMonthChangedAsync()
+    {
+        Day = null;
+        return OnScopeSelectionChangedAsync();
+    }
+
+    private Task OnDayChangedAsync()
+    {
+        FilterMonthKey = null;
+        return OnScopeSelectionChangedAsync();
+    }
+
     private Task OnScopeSelectionChangedAsync()
     {
         _explicitAllSeasons = string.IsNullOrWhiteSpace(Season);
@@ -807,12 +837,16 @@
             }
             ErrorMessage = null;
 
+            var (monthFrom, monthTo) = MatchFilterCatalog.ParseMonthKey(FilterMonthKey);
+
             var summaryOptions = new StatsQueryOptionsDto
             {
                 CompetitionId = CompetitionId,
                 Year = Year,
                 Season = Season,
-                Day = Day
+                Day = Day,
+                From = monthFrom,
+                To = monthTo
             };
 
             var rosterOptions = new StatsQueryOptionsDto
@@ -821,7 +855,9 @@
                 PositionId = PositionId,
                 Year = Year,
                 Season = Season,
-                Day = Day
+                Day = Day,
+                From = monthFrom,
+                To = monthTo
             };
 
             var teamTask = StatsApiClient.GetTeamStatsAsync(TeamId.Value, summaryOptions);

@@ -35,6 +35,35 @@ public static partial class MatchFilterCatalog
             .ToList();
     }
 
+    public static IReadOnlyList<(string Key, string Label)> GetMonths(
+        IEnumerable<MatchListItemDto> matches,
+        string? season = null)
+    {
+        var query = matches;
+        if (!string.IsNullOrWhiteSpace(season))
+            query = query.Where(m => string.Equals(Clean(m.Season), Clean(season), StringComparison.OrdinalIgnoreCase));
+
+        return query
+            .Where(m => m.Date.HasValue)
+            .Select(m => m.Date!.Value)
+            .GroupBy(d => (d.Year, d.Month))
+            .OrderBy(g => g.Key.Year).ThenBy(g => g.Key.Month)
+            .Select(g => (
+                Key: $"{g.Key.Year:D4}-{g.Key.Month:D2}",
+                Label: new DateTime(g.Key.Year, g.Key.Month, 1).ToString("MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"))))
+            .ToList();
+    }
+
+    public static (DateTime? From, DateTime? To) ParseMonthKey(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return (null, null);
+        var parts = key.Split('-');
+        if (parts.Length != 2 || !int.TryParse(parts[0], out var year) || !int.TryParse(parts[1], out var month))
+            return (null, null);
+        var from = new DateTime(year, month, 1);
+        return (from, from.AddMonths(1).AddDays(-1));
+    }
+
     public static IReadOnlyList<MatchListItemDto> ApplySeasonAndDay(
         IEnumerable<MatchListItemDto> matches,
         string? season,

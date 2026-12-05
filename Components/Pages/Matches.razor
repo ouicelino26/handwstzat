@@ -2225,9 +2225,12 @@ else
             SelectedMatchId = null;
             IsMatchDetailLoading = false;
             IsSpatialLoading = false;
+            _listCollapsed = false;
             ClearSelectedMatchDetail();
             return;
         }
+
+        _listCollapsed = true;
 
         if (SelectedMatchId != MatchIdFromQuery.Value || SelectedMatch is null || MatchSummary is null)
         {
@@ -2283,8 +2286,11 @@ else
 
     private static string FormatRate(double value) => value.ToString("0.#");
 
-    private void NavigateToMatch(int matchId) =>
+    private void NavigateToMatch(int matchId)
+    {
+        _listCollapsed = true;
         Navigation.NavigateTo($"/matches?matchId={matchId}");
+    }
 
     private void ToggleListCollapsed() => _listCollapsed = !_listCollapsed;
 

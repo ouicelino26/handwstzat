@@ -66,9 +66,19 @@ else
                     </div>
                     <div class="filter-section">
                         <span class="filter-section__label">Saison</span>
-                        <select class="form-select" @bind="Season" @bind:after="OnDirectoryScopeChangedAsync">
+                        <select class="form-select" @bind="Season" @bind:after="OnSeasonChangedAsync">
                             <option value="">Toutes</option>
                             @foreach (var season in SeasonOptions) { <option value="@season">@season</option> }
+                        </select>
+                    </div>
+                    <div class="filter-section">
+                        <span class="filter-section__label">Mois</span>
+                        <select class="form-select" @bind="FilterMonthKey" @bind:after="OnDirectoryScopeChangedAsync">
+                            <option value="">Tous</option>
+                            @foreach (var (key, label) in MonthOptions)
+                            {
+                                <option value="@key">@label</option>
+                            }
                         </select>
                     </div>
                 </div>
@@ -1251,6 +1261,8 @@ else
     private int? Year { get; set; }
     private string? Season { get; set; }
     private string? Day { get; set; }
+    private string? FilterMonthKey { get; set; }
+    private IReadOnlyList<(string Key, string Label)> MonthOptions => MatchFilterCatalog.GetMonths(ScopedMatches, Season);
     private int? SelectedPlayerId { get; set; }
     private string? ActiveZoneKey { get; set; }
     private string ActiveSection { get; set; } = "overview";
@@ -1442,6 +1454,12 @@ else
         ScopeService.Changed += HandleGlobalScopeChanged;
         await LoadAsync(refreshReferenceData: true);
         CommandBarService.Register(() => { OpenFilterDrawer(); return Task.CompletedTask; }, PlayerDirectory.Count > 0 ? (int?)PlayerDirectory.Count : null, "joueuses");
+    }
+
+    private Task OnSeasonChangedAsync()
+    {
+        FilterMonthKey = null;
+        return OnDirectoryScopeChangedAsync();
     }
 
     private Task OnDirectoryScopeChangedAsync()
@@ -2419,6 +2437,7 @@ else
 
     private StatsQueryOptionsDto BuildOptions()
     {
+        var (from, to) = MatchFilterCatalog.ParseMonthKey(FilterMonthKey);
         return new StatsQueryOptionsDto
         {
             CompetitionId = CompetitionId,
@@ -2426,12 +2445,15 @@ else
             PositionId = PositionId,
             Year = Year,
             Season = Season,
-            Day = Day
+            Day = Day,
+            From = from,
+            To = to
         };
     }
 
     private StatsQueryOptionsDto BuildPlayerSheetPositionProfileOptions()
     {
+        var (from, to) = MatchFilterCatalog.ParseMonthKey(FilterMonthKey);
         return new StatsQueryOptionsDto
         {
             CompetitionId = CompetitionId,
@@ -2439,7 +2461,9 @@ else
             PositionId = PositionId,
             Year = Year,
             Season = Season,
-            Day = Day
+            Day = Day,
+            From = from,
+            To = to
         };
     }
 
@@ -3397,14 +3421,14 @@ else
         var footerNote = "Données HandWStat · Statistiques sur la cohorte du poste · " + footerScope;
 
         return $"""
-<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
-  <rect width="{width}" height="{height}" rx="30" fill="#eef4fb" />
-  <rect x="14" y="14" width="{width - 28}" height="{height - 28}" rx="26" fill="#ffffff" stroke="#d8e2ef" />
+<svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="210mm" viewBox="0 0 {width} {height}">
+  <rect width="{width}" height="{height}" rx="30" fill="#0c1917" />
+  <rect x="14" y="14" width="{width - 28}" height="{height - 28}" rx="26" fill="#12231f" stroke="#243530" />
   {headerMarkup}
-  <line x1="36" y1="{separatorY}" x2="{width - 36}" y2="{separatorY}" stroke="#d8e2ef" stroke-width="1" />
+  <line x1="36" y1="{separatorY}" x2="{width - 36}" y2="{separatorY}" stroke="#243530" stroke-width="1" />
   {tableMarkup}
   {radarMarkup}
-  <text x="54" y="{footerY + 14}" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94a3b8">{SvgExportHelpers.EscapeXml(footerNote)}</text>
+  <text x="54" y="{footerY + 14}" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#7f9189">{SvgExportHelpers.EscapeXml(footerNote)}</text>
 </svg>
 """;
     }
@@ -3468,11 +3492,11 @@ else
         var scopeLabel = scopeParts.Count > 0 ? string.Join(" · ", scopeParts) : string.Empty;
 
         var nationalityLine = nationalityLabel is not null
-            ? $"""<text x="{FormatSvgNumber(textX)}" y="{FormatSvgNumber(nationalityY)}" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#64748b">{EscapeXml(nationalityLabel)}</text>"""
+            ? $"""<text x="{FormatSvgNumber(textX)}" y="{FormatSvgNumber(nationalityY)}" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#7f9189">{EscapeXml(nationalityLabel)}</text>"""
             : string.Empty;
 
         var scopeLine2 = !string.IsNullOrWhiteSpace(scopeLabel)
-            ? $"""<text x="{FormatSvgNumber(textX)}" y="{FormatSvgNumber(scopeY)}" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94a3b8">{EscapeXml(scopeLabel)}</text>"""
+            ? $"""<text x="{FormatSvgNumber(textX)}" y="{FormatSvgNumber(scopeY)}" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#7f9189">{EscapeXml(scopeLabel)}</text>"""
             : string.Empty;
 
         // ── 4 compact KPI badges sous l'identité ──────────────────────────────
@@ -3509,17 +3533,17 @@ else
             var lY     = kpiRowY + 15d;
             var vY     = kpiRowY + 33d;
             return $"""
-  <rect x="{FormatSvgNumber(cardX)}" y="{FormatSvgNumber(kpiRowY)}" width="{FormatSvgNumber(kpiW)}" height="{FormatSvgNumber(kpiH)}" rx="{FormatSvgNumber(kpiRx)}" fill="#eef4fb" stroke="#d8e2ef" />
-  <text x="{FormatSvgNumber(cardX + 12d)}" y="{FormatSvgNumber(lY)}" font-family="Segoe UI, Arial, sans-serif" font-size="9" font-weight="700" letter-spacing="0.8" fill="#94a3b8">{EscapeXml(card.Item1.ToUpperInvariant())}</text>
-  <text x="{FormatSvgNumber(cardX + 12d)}" y="{FormatSvgNumber(vY)}" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="800" fill="#0f172a">{EscapeXml(card.Item2)}</text>
+  <rect x="{FormatSvgNumber(cardX)}" y="{FormatSvgNumber(kpiRowY)}" width="{FormatSvgNumber(kpiW)}" height="{FormatSvgNumber(kpiH)}" rx="{FormatSvgNumber(kpiRx)}" fill="#172a25" stroke="#243530" />
+  <text x="{FormatSvgNumber(cardX + 12d)}" y="{FormatSvgNumber(lY)}" font-family="Segoe UI, Arial, sans-serif" font-size="9" font-weight="700" letter-spacing="0.8" fill="#7f9189">{EscapeXml(card.Item1.ToUpperInvariant())}</text>
+  <text x="{FormatSvgNumber(cardX + 12d)}" y="{FormatSvgNumber(vY)}" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="800" fill="#f4f2e9">{EscapeXml(card.Item2)}</text>
 """;
         }));
 
         return $"""
   <text x="48" y="{FormatSvgNumber(kickerY)}" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1.5" fill="{ChartPalette.Player}">FICHE JOUEUSE</text>
-  <text x="{FormatSvgNumber(textX)}" y="{FormatSvgNumber(nameY)}" font-family="Segoe UI, Arial, sans-serif" font-size="34" font-weight="800" fill="#0f172a">{EscapeXml(profile.FullName)}</text>
-  <text x="{FormatSvgNumber(textX)}" y="{FormatSvgNumber(positionY)}" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="600" fill="#334155">{EscapeXml(positionLabel)}</text>
-  <text x="{FormatSvgNumber(textX)}" y="{FormatSvgNumber(teamY)}" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#475569">{EscapeXml(teamLabel)}</text>
+  <text x="{FormatSvgNumber(textX)}" y="{FormatSvgNumber(nameY)}" font-family="Segoe UI, Arial, sans-serif" font-size="34" font-weight="800" fill="#f4f2e9">{EscapeXml(profile.FullName)}</text>
+  <text x="{FormatSvgNumber(textX)}" y="{FormatSvgNumber(positionY)}" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="600" fill="#b9c5be">{EscapeXml(positionLabel)}</text>
+  <text x="{FormatSvgNumber(textX)}" y="{FormatSvgNumber(teamY)}" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#b9c5be">{EscapeXml(teamLabel)}</text>
   {nationalityLine}
   {scopeLine2}
   {photoBlock}
@@ -3549,7 +3573,7 @@ else
       <rect x="{FormatSvgNumber(x)}" y="{FormatSvgNumber(y)}" width="{FormatSvgNumber(w)}" height="{FormatSvgNumber(h)}" rx="{FormatSvgNumber(rx)}" />
     </clipPath>
   </defs>
-  <rect x="{FormatSvgNumber(x)}" y="{FormatSvgNumber(y)}" width="{FormatSvgNumber(w)}" height="{FormatSvgNumber(h)}" rx="{FormatSvgNumber(rx)}" fill="#eef4fb" stroke="#d8e2ef" />
+  <rect x="{FormatSvgNumber(x)}" y="{FormatSvgNumber(y)}" width="{FormatSvgNumber(w)}" height="{FormatSvgNumber(h)}" rx="{FormatSvgNumber(rx)}" fill="#172a25" stroke="#243530" />
   <image href="{SvgExportHelpers.EscapeXml(photoUrl)}" x="{FormatSvgNumber(x)}" y="{FormatSvgNumber(y)}" width="{FormatSvgNumber(w)}" height="{FormatSvgNumber(h)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#{clipId})" />
 """;
         }
@@ -3557,7 +3581,7 @@ else
         // Fallback: initials in a rounded rectangle
         var initials = GetInitials(fullName);
         return $"""
-  <rect x="{FormatSvgNumber(x)}" y="{FormatSvgNumber(y)}" width="{FormatSvgNumber(w)}" height="{FormatSvgNumber(h)}" rx="{FormatSvgNumber(rx)}" fill="#eef4fb" stroke="#d8e2ef" />
+  <rect x="{FormatSvgNumber(x)}" y="{FormatSvgNumber(y)}" width="{FormatSvgNumber(w)}" height="{FormatSvgNumber(h)}" rx="{FormatSvgNumber(rx)}" fill="#172a25" stroke="#243530" />
   <text x="{FormatSvgNumber(cx)}" y="{FormatSvgNumber(cy + 16d)}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="44" font-weight="800" fill="{ChartPalette.Player}">{EscapeXml(initials)}</text>
 """;
     }
@@ -3585,17 +3609,17 @@ else
 
         // Panel background
         var panelBg = $"""
-  <rect x="{FormatSvgNumber(x)}" y="{FormatSvgNumber(y)}" width="{FormatSvgNumber(width)}" height="{FormatSvgNumber(height)}" rx="22" fill="#ffffff" stroke="#d8e2ef" />
+  <rect x="{FormatSvgNumber(x)}" y="{FormatSvgNumber(y)}" width="{FormatSvgNumber(width)}" height="{FormatSvgNumber(height)}" rx="22" fill="#12231f" stroke="#243530" />
 """;
 
         // Column header (once, at the top)
         var colHeaderY = cursorY + sectionKickerH;
         var colHeader = $"""
-  <rect x="{FormatSvgNumber(panelInnerX)}" y="{FormatSvgNumber(colHeaderY)}" width="{FormatSvgNumber(panelW)}" height="28" rx="10" fill="#f8fafc" stroke="#d8e2ef" />
-  <text x="{FormatSvgNumber(panelInnerX + 14d)}" y="{FormatSvgNumber(colHeaderY + 19d)}" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" fill="#94a3b8">INDICATEUR</text>
-  <text x="{FormatSvgNumber(panelInnerX + labelW + 10d)}" y="{FormatSvgNumber(colHeaderY + 19d)}" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" fill="#94a3b8">VALEUR</text>
-  <text x="{FormatSvgNumber(evidenceX)}" y="{FormatSvgNumber(colHeaderY + 19d)}" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" fill="#94a3b8">PREUVE</text>
-  <text x="{FormatSvgNumber(pctX)}" y="{FormatSvgNumber(colHeaderY + 19d)}" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" fill="#94a3b8">VS POSTE</text>
+  <rect x="{FormatSvgNumber(panelInnerX)}" y="{FormatSvgNumber(colHeaderY)}" width="{FormatSvgNumber(panelW)}" height="28" rx="10" fill="#172a25" stroke="#243530" />
+  <text x="{FormatSvgNumber(panelInnerX + 14d)}" y="{FormatSvgNumber(colHeaderY + 19d)}" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" fill="#7f9189">INDICATEUR</text>
+  <text x="{FormatSvgNumber(panelInnerX + labelW + 10d)}" y="{FormatSvgNumber(colHeaderY + 19d)}" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" fill="#7f9189">VALEUR</text>
+  <text x="{FormatSvgNumber(evidenceX)}" y="{FormatSvgNumber(colHeaderY + 19d)}" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" fill="#7f9189">PREUVE</text>
+  <text x="{FormatSvgNumber(pctX)}" y="{FormatSvgNumber(colHeaderY + 19d)}" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" fill="#7f9189">VS POSTE</text>
 """;
         cursorY = colHeaderY + 28d + 4d;
 
@@ -3637,7 +3661,7 @@ else
         return string.Join("\n", rows.Select((row, index) =>
         {
             var rowY       = startY + (index * rowH);
-            var background = index % 2 == 0 ? "#f8fafc" : "#ffffff";
+            var background = index % 2 == 0 ? "#172a25" : "#12231f";
             var accent     = GetSheetToneColor(row.Tone);
 
             // "VS POSTE" badge — only when a percentile label is available
@@ -3645,11 +3669,11 @@ else
             if (!string.IsNullOrWhiteSpace(row.PercentileLabel))
             {
                 var badgeColor = row.PercentileTone switch {
-                    "positive" => ("#d1fae5", "#065f46"),
-                    "good"     => ("#dbeafe", "#1e40af"),
-                    "warning"  => ("#fef3c7", "#92400e"),
-                    "danger"   => ("#fee2e2", "#991b1b"),
-                    _          => ("#f1f5f9", "#475569"),
+                    "positive" => ("#122d1f", "#8fe1b2"),
+                    "good"     => ("#111e30", "#73a7ff"),
+                    "warning"  => ("#2a1f08", "#efc468"),
+                    "danger"   => ("#2a1010", "#ff7770"),
+                    _          => ("#172a25", "#7f9189"),
                 };
                 pctBadge = $"""
   <rect x="{FormatSvgNumber(pctX)}" y="{FormatSvgNumber(rowY + 14d)}" width="{FormatSvgNumber(pctW - 4d)}" height="22" rx="7" fill="{badgeColor.Item1}" />
@@ -3658,11 +3682,11 @@ else
             }
 
             return $"""
-  <rect x="{FormatSvgNumber(tableX)}" y="{FormatSvgNumber(rowY)}" width="{FormatSvgNumber(tableWidth)}" height="{FormatSvgNumber(rowH - 3d)}" rx="12" fill="{background}" stroke="#d8e2ef" />
+  <rect x="{FormatSvgNumber(tableX)}" y="{FormatSvgNumber(rowY)}" width="{FormatSvgNumber(tableWidth)}" height="{FormatSvgNumber(rowH - 3d)}" rx="12" fill="{background}" stroke="#243530" />
   <rect x="{FormatSvgNumber(tableX)}" y="{FormatSvgNumber(rowY)}" width="5" height="{FormatSvgNumber(rowH - 3d)}" rx="12" fill="{accent}" />
-  {SvgExportHelpers.BuildWrappedText(tableX + 16d, rowY + 18d, labelW - 24d, row.Label, "#64748b", 12, 700, "start", 1.1, 1)}
-  <text x="{FormatSvgNumber(tableX + labelW + 10d)}" y="{FormatSvgNumber(rowY + 31d)}" font-family="Segoe UI, Arial, sans-serif" font-size="17" font-weight="800" fill="#0f172a">{SvgExportHelpers.EscapeXml(row.Value)}</text>
-  {SvgExportHelpers.BuildWrappedText(evidenceX, rowY + 18d, evidenceW, row.Evidence, "#64748b", 12, 400, "start", 1.15, 2)}
+  {SvgExportHelpers.BuildWrappedText(tableX + 16d, rowY + 18d, labelW - 24d, row.Label, "#b9c5be", 12, 700, "start", 1.1, 1)}
+  <text x="{FormatSvgNumber(tableX + labelW + 10d)}" y="{FormatSvgNumber(rowY + 31d)}" font-family="Segoe UI, Arial, sans-serif" font-size="17" font-weight="800" fill="#f4f2e9">{SvgExportHelpers.EscapeXml(row.Value)}</text>
+  {SvgExportHelpers.BuildWrappedText(evidenceX, rowY + 18d, evidenceW, row.Evidence, "#b9c5be", 12, 400, "start", 1.15, 2)}
   {pctBadge}
 """;
         }));
@@ -3698,7 +3722,7 @@ else
 
         // Panel bg
         var panelBg = $"""
-  <rect x="{FormatSvgNumber(panelX)}" y="{FormatSvgNumber(panelY)}" width="{FormatSvgNumber(panelW)}" height="{FormatSvgNumber(panelH)}" rx="22" fill="#ffffff" stroke="#d8e2ef" />
+  <rect x="{FormatSvgNumber(panelX)}" y="{FormatSvgNumber(panelY)}" width="{FormatSvgNumber(panelW)}" height="{FormatSvgNumber(panelH)}" rx="22" fill="#12231f" stroke="#243530" />
 """;
 
         if (primaryAxes.Count == 0)
@@ -3710,8 +3734,8 @@ else
                 ? "Temps de jeu non importe : comparaison par 60 minutes masquee."
                 : "La cohorte du poste n'a pas pu etre chargee.";
             return panelBg + $"""
-  <text x="{FormatSvgNumber(panelX + panelW / 2d)}" y="{FormatSvgNumber(panelY + panelH / 2d)}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a">{emptyTitle}</text>
-  <text x="{FormatSvgNumber(panelX + panelW / 2d)}" y="{FormatSvgNumber(panelY + panelH / 2d + 28d)}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#64748b">{emptyDetail}</text>
+  <text x="{FormatSvgNumber(panelX + panelW / 2d)}" y="{FormatSvgNumber(panelY + panelH / 2d)}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#f4f2e9">{emptyTitle}</text>
+  <text x="{FormatSvgNumber(panelX + panelW / 2d)}" y="{FormatSvgNumber(panelY + panelH / 2d + 28d)}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#7f9189">{emptyDetail}</text>
 """;
         }
 
@@ -3727,7 +3751,7 @@ else
                 profile, secondaryAxes, secondaryTitle, cohortLabel,
                 panelX, panelY + halfH + 16d, panelW, halfH)
             : $"""
-  <text x="{FormatSvgNumber(panelX + panelW / 2d)}" y="{FormatSvgNumber(panelY + halfH + 16d + halfH / 2d)}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#94a3b8">Profil secondaire non disponible pour ce poste.</text>
+  <text x="{FormatSvgNumber(panelX + panelW / 2d)}" y="{FormatSvgNumber(panelY + halfH + 16d + halfH / 2d)}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#7f9189">Profil secondaire non disponible pour ce poste.</text>
 """;
 
         return panelBg + primaryBlock + defBlock;
@@ -3754,12 +3778,12 @@ else
 
         var polygonLevels = new[] { 0.25d, 0.5d, 0.75d, 1d };
         var grid = string.Join("\n", polygonLevels.Select(level =>
-            BuildRadarPolygon(axes, centerX, centerY, radarRadius * level, _ => 100d, "none", "#d7e0ea", 1)));
+            BuildRadarPolygon(axes, centerX, centerY, radarRadius * level, _ => 100d, "none", "#243530", 1)));
 
         var spokes = string.Join("\n", axes.Select((axis, index) =>
         {
             var point = GetRadarPoint(index, axes.Count, centerX, centerY, radarRadius, 100d);
-            return $"""<line x1="{FormatSvgNumber(centerX)}" y1="{FormatSvgNumber(centerY)}" x2="{FormatSvgNumber(point.X)}" y2="{FormatSvgNumber(point.Y)}" stroke="#d7e0ea" stroke-width="1" />""";
+            return $"""<line x1="{FormatSvgNumber(centerX)}" y1="{FormatSvgNumber(centerY)}" x2="{FormatSvgNumber(point.X)}" y2="{FormatSvgNumber(point.Y)}" stroke="#243530" stroke-width="1" />""";
         }));
 
         // Labels with 80px clearance from edge
@@ -3775,12 +3799,12 @@ else
                 var line1 = parts[0].Trim();
                 var line2 = "/" + parts[1].Trim();
                 return $"""
-<text x="{FormatSvgNumber(point.X)}" y="{FormatSvgNumber(point.Y - 6d)}" text-anchor="{anchor}" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#334155">{EscapeXml(line1)}</text>
-<text x="{FormatSvgNumber(point.X)}" y="{FormatSvgNumber(point.Y + 8d)}" text-anchor="{anchor}" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#64748b">{EscapeXml(line2)}</text>
+<text x="{FormatSvgNumber(point.X)}" y="{FormatSvgNumber(point.Y - 6d)}" text-anchor="{anchor}" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#b9c5be">{EscapeXml(line1)}</text>
+<text x="{FormatSvgNumber(point.X)}" y="{FormatSvgNumber(point.Y + 8d)}" text-anchor="{anchor}" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#7f9189">{EscapeXml(line2)}</text>
 """;
             }
 
-            return $"""<text x="{FormatSvgNumber(point.X)}" y="{FormatSvgNumber(point.Y)}" text-anchor="{anchor}" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#334155">{EscapeXml(axis.Label)}</text>""";
+            return $"""<text x="{FormatSvgNumber(point.X)}" y="{FormatSvgNumber(point.Y)}" text-anchor="{anchor}" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#b9c5be">{EscapeXml(axis.Label)}</text>""";
         }));
 
         var medianPolygon = BuildRadarPolygon(axes, centerX, centerY, radarRadius, axis => axis.MedianValue, ChartColorUtilities.WithAlpha(ChartPalette.Reference, 0.10), ChartPalette.Reference, 2d, "6 5");
@@ -3792,20 +3816,20 @@ else
         var playerShortName = profile.FullName ?? "Joueuse";
         var legendMarkup = $"""
   <line x1="{FormatSvgNumber(legendCenterX - 120d)}" y1="{FormatSvgNumber(legendY + 10d)}" x2="{FormatSvgNumber(legendCenterX - 80d)}" y2="{FormatSvgNumber(legendY + 10d)}" stroke="{ChartPalette.Player}" stroke-width="3" />
-  <text x="{FormatSvgNumber(legendCenterX - 74d)}" y="{FormatSvgNumber(legendY + 15d)}" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#334155">{EscapeXml(playerShortName)}</text>
+  <text x="{FormatSvgNumber(legendCenterX - 74d)}" y="{FormatSvgNumber(legendY + 15d)}" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#b9c5be">{EscapeXml(playerShortName)}</text>
   <line x1="{FormatSvgNumber(legendCenterX + 20d)}" y1="{FormatSvgNumber(legendY + 10d)}" x2="{FormatSvgNumber(legendCenterX + 60d)}" y2="{FormatSvgNumber(legendY + 10d)}" stroke="{ChartPalette.Reference}" stroke-width="2" stroke-dasharray="6 5" />
-  <text x="{FormatSvgNumber(legendCenterX + 66d)}" y="{FormatSvgNumber(legendY + 15d)}" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#64748b">Mediane</text>
-  <text x="{FormatSvgNumber(legendCenterX)}" y="{FormatSvgNumber(legendY + 32d)}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94a3b8">{SvgExportHelpers.EscapeXml(cohortLabel)} · Echelle 0-100</text>
+  <text x="{FormatSvgNumber(legendCenterX + 66d)}" y="{FormatSvgNumber(legendY + 15d)}" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#7f9189">Mediane</text>
+  <text x="{FormatSvgNumber(legendCenterX)}" y="{FormatSvgNumber(legendY + 32d)}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#7f9189">{SvgExportHelpers.EscapeXml(cohortLabel)} · Echelle 0-100</text>
 """;
 
         return $"""
-  <text x="{FormatSvgNumber(panelX + 20d)}" y="{FormatSvgNumber(panelY + 22d)}" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1" fill="#475569">{SvgExportHelpers.EscapeXml(title)}</text>
+  <text x="{FormatSvgNumber(panelX + 20d)}" y="{FormatSvgNumber(panelY + 22d)}" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1" fill="#7f9189">{SvgExportHelpers.EscapeXml(title)}</text>
   {grid}
   {spokes}
   {medianPolygon}
   {playerPolygon}
   {labels}
-  <circle cx="{FormatSvgNumber(centerX)}" cy="{FormatSvgNumber(centerY)}" r="3" fill="#0f172a" />
+  <circle cx="{FormatSvgNumber(centerX)}" cy="{FormatSvgNumber(centerY)}" r="3" fill="#8fe1b2" />
   {legendMarkup}
 """;
     }
