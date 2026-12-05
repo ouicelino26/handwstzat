@@ -15,6 +15,11 @@ namespace HandWStat.Models.Recruitment;
 //    StandardScaler.Fit receives only the clustered feature codes.
 //  - RecruitmentModel.Profiles is empty when KSelection.K is null — this is the
 //    legitimate "no valid clustering" state; KNN similarity still works.
+//  - RecruitmentCohort.TimeCoverage is double? under the same rule: null when the
+//    population has no played match to divide by (an empty population always), so a
+//    UI renders "n/a" and not "0 % de couverture temporelle". The per-row
+//    RecruitmentFeatureSet.TimeCoverage is a separate measure and keeps its own
+//    contract.
 // ──────────────────────────────────────────────────────────────────────────────
 
 public enum NormalizationMode { Per60, PerMatch }
@@ -72,7 +77,7 @@ public sealed record RecruitmentCohort(
     EligibilityPreset Preset,
     IReadOnlyList<FeatureVector> Eligible,
     IReadOnlyList<(int PlayerId, string Reason)> Excluded,
-    double TimeCoverage);
+    double? TimeCoverage);
 
 public sealed record RecruitmentModel(
     RecruitmentCohort Cohort,

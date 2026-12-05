@@ -221,6 +221,13 @@ internal static class RecruitmentTestData
             vectors,
             [],
             1.0);
-        return new RecruitmentModel(cohort, scaled, kSelection, [], new int[rowCount]);
+        // -1, not the default 0: production fills ClusterOfRow with its NoCluster
+        // sentinel when there is no clustering, and 0 is a valid cluster id. Literal
+        // rather than RecruitmentModelService.NoCluster so this data file keeps no
+        // dependency on a service constant.
+        var clusterOfRow = new int[rowCount];
+        Array.Fill(clusterOfRow, -1);
+
+        return new RecruitmentModel(cohort, scaled, kSelection, [], clusterOfRow);
     }
 }

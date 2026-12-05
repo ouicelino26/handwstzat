@@ -168,6 +168,8 @@ internal static class ApiTestHelpers
 internal sealed class MockMessageHandler : HttpMessageHandler
 {
     private readonly Queue<HttpResponseMessage> _responses;
+    private readonly object _sync = new();
+
     public List<HttpRequestMessage> Requests { get; } = [];
 
     /// <summary>
@@ -176,6 +178,12 @@ internal sealed class MockMessageHandler : HttpMessageHandler
     /// Captured here because <c>ApiClientBase</c> wraps its <see cref="HttpRequestMessage"/>
     /// in <c>using</c>, so the content is disposed by the time the call returns and
     /// <c>Requests[i].Content.ReadAsStringAsync()</c> throws <see cref="ObjectDisposedException"/>.
+    /// <para>
+    /// Both lists and the response queue are updated inside one lock, so two overlapping
+    /// sends cannot misalign the two indexes or take each other's queued response. Their
+    /// order is then body-read completion order, not call order, and neither list is safe
+    /// to read while a send is still in flight.
+    /// </para>
     /// </summary>
     public List<string?> RequestBodies { get; } = [];
 
@@ -193,15 +201,24 @@ internal sealed class MockMessageHandler : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Requests.Add(request);
-        RequestBodies.Add(request.Content is null
-            ? null
-            : await request.Content.ReadAsStringAsync(cancellationToken));
 
-        if (_responses.Count > 0)
+        // Read outside the lock — await is not allowed inside one — then record the
+        // request, its body and its response together so the indexes stay aligned.
+        string? body = request.Content is null
+            ? null
+            : await request.Content.ReadAsStringAsync(cancellationToken);
+
+        lock (_sync)
         {
-            return _responses.Dequeue();
+            Requests.Add(request);
+            RequestBodies.Add(body);
+
+            if (_responses.Count > 0)
+            {
+                return _responses.Dequeue();
+            }
         }
+
         return new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("null", Encoding.UTF8, "application/json")

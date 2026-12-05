@@ -442,8 +442,9 @@ public sealed class RecruitmentModelServiceTests
 
         var second = Task.Run(() => service.GetModelAsync(RecruitmentPopulation.Field, NormalizationMode.Per60, EligibilityPreset.Large, CancellationToken.None));
         await Task.Delay(150);
-        // Without the per-key gate the second caller would start its own load here and
-        // either reach the empty response queue (faulting) or double the call count.
+        // What parks the second caller here is the unkeyed raw gate, held by the first
+        // caller for as long as ① stays open. Without it the second would start its own
+        // load and either reach the empty response queue (faulting) or double the count.
         Assert.False(second.IsCompleted);
 
         release.SetResult();
@@ -451,6 +452,11 @@ public sealed class RecruitmentModelServiceTests
         var b = await second;
 
         Assert.Equal(2, handler.Requests.Count);
+        // The per-FeatureKey model gate is pinned by this Assert.Same, and only racily:
+        // it holds because the second caller's model-cache probe is a dictionary lookup
+        // and the first caller is still inside Build, so the second parks on that gate
+        // and takes the model the first publishes. Were it to probe after that publish,
+        // Assert.Same would be satisfied from the cache alone, model gate uninvolved.
         Assert.Same(a, b);
         service.Dispose();
     }
@@ -472,6 +478,48 @@ public sealed class RecruitmentModelServiceTests
         await Assert.ThrowsAsync<ApiRequestException>(() =>
             service.GetModelAsync(RecruitmentPopulation.Field, NormalizationMode.Per60, EligibilityPreset.Large, CancellationToken.None));
         Assert.Equal(2, handler.Requests.Count);
+        service.Dispose();
+    }
+
+    [Fact]
+    public async Task GetRawAsync_ScopeChangesOnEveryAttempt_ThrowsScopeUnstable()
+    {
+        // Three attempts are allowed, and each one's ① response moves the scope while it
+        // is still in flight, so every result is superseded before it can be published.
+        // Returning the last attempt's rows instead of throwing would hand the caller a
+        // cohort for a scope the user has already left, which is why the documented
+        // technical code is asserted here and not merely "something failed".
+        //
+        // Driven through GetRawAsync on purpose. The same churn through GetModelAsync
+        // still throws when the raw-level throw is replaced by a silent return, because
+        // the model-level attempt loop then exhausts and throws instead — so only this
+        // entry point pins the raw-level one.
+        var players = FieldCohort(40);
+        AnalysisScopeService? scopeRef = null;
+        int day = 1;
+
+        var responses = new Queue<HttpResponseMessage>();
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            responses.Enqueue(HookedJsonOk(players, () =>
+            {
+                scopeRef!.Update(ScopeA with { Day = $"J{++day}" });
+                return Task.CompletedTask;
+            }));
+            responses.Enqueue(ApiTestHelpers.JsonOk(
+                ApiTestHelpers.MakeCompareResponse(players.Select(p => p.PlayerId).ToArray())));
+        }
+
+        var (service, handler, scope) = Create(responses);
+        scopeRef = scope;
+
+        var error = await Assert.ThrowsAsync<ApiRequestException>(() =>
+            service.GetRawAsync(CancellationToken.None));
+
+        Assert.Equal("RECRUITMENT_SCOPE_UNSTABLE", error.TechnicalCode);
+        Assert.True(error.Retryable, "The user can retry a scope that has stopped moving.");
+        // Two calls per attempt, three attempts, then it gives up instead of looping.
+        Assert.Equal(6, handler.Requests.Count);
         service.Dispose();
     }
 
@@ -558,6 +606,34 @@ public sealed class RecruitmentModelServiceTests
         Assert.Equal(1, split.ShotsFacedWithoutFlag);
         Assert.Equal(1, split.GoalkeeperPositionWithoutFlag);
         Assert.Equal(1, split.RoutedToGoalkeeperWithoutPosition);
+        Assert.Equal(0, split.DroppedRows);
+        service.Dispose();
+    }
+
+    [Fact]
+    public async Task GetRawAsync_CountsRowsDroppedBeforeAnalysis()
+    {
+        // ① can return a row this service cannot use: a non-positive PlayerId, or a
+        // second row for an id already kept. Both are discarded, which makes the cohort
+        // smaller than the payload — a data problem to count, not to absorb.
+        var players = FieldCohort(4);
+        var all = players.Concat([FieldPlayer(2), FieldPlayer(0)]).ToList();
+        var (service, handler, _) = Create(OneLoad(all));
+
+        var rows = await service.GetRawAsync(CancellationToken.None);
+        var split = service.GoalkeeperSplit;
+
+        Assert.Equal(new[] { 1, 2, 3, 4 }, rows.Select(r => r.Global.PlayerId));
+        Assert.NotNull(split);
+        Assert.Equal(2, split!.DroppedRows);
+        // TotalRows counts the rows kept, so the two parts add back up to the payload.
+        Assert.Equal(4, split.TotalRows);
+        Assert.Equal(all.Count, split.TotalRows + split.DroppedRows);
+
+        // The dropped rows do not reach ② either.
+        using var body = JsonDocument.Parse(handler.RequestBodies[1]!);
+        var sent = body.RootElement.GetProperty("playerIds").EnumerateArray().Select(e => e.GetInt32()).ToList();
+        Assert.Equal(new[] { 1, 2, 3, 4 }, sent);
         service.Dispose();
     }
 
@@ -595,6 +671,9 @@ public sealed class RecruitmentModelServiceTests
         Assert.Empty(model.Cohort.Excluded);
         Assert.Null(model.KSelection.K);
         Assert.Empty(model.ClusterOfRow);
+        // No played match to divide by, so coverage is NotApplicable: 0.0 here would be
+        // rendered as "0 % de couverture temporelle" for a scope that has no players.
+        Assert.Null(model.Cohort.TimeCoverage);
         service.Dispose();
     }
 
@@ -744,16 +823,23 @@ public sealed class RecruitmentModelServiceTests
 
         Assert.Single(model.Cohort.Excluded);
         // 30 × 10 timed of 300 played, plus 2 of 10 → 302 / 310.
-        Assert.Equal(302.0 / 310.0, model.Cohort.TimeCoverage, 12);
+        Assert.NotNull(model.Cohort.TimeCoverage);
+        Assert.Equal(302.0 / 310.0, model.Cohort.TimeCoverage!.Value, 12);
         service.Dispose();
     }
 
     // ── Dispose ───────────────────────────────────────────────────────────────
 
     [Fact]
-    public void Dispose_UnsubscribesFromScopeChanged()
+    public async Task Dispose_UnsubscribesFromScopeChanged()
     {
         var (service, _, scope) = Create(OneLoad(FieldCohort(40)));
+
+        // Load once first so the handler has a remembered key to compare Current
+        // against. Without it the key is still null, OnScopeChanged returns before the
+        // comparison, and the assertion below would be satisfied by any Changed fire
+        // rather than by a key-field change.
+        await service.GetRawAsync(CancellationToken.None);
 
         scope.Update(ScopeA with { Day = "J2" });
         long afterChange = service.ScopeGeneration;

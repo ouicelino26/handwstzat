@@ -42,7 +42,17 @@ namespace HandWStat.Services.Recruitment;
 /// Counts behind the field / goalkeeper split, reported so the UI (and Task 14)
 /// can surface a data problem instead of presenting it as a modelling one.
 /// </summary>
-/// <param name="TotalRows">Rows loaded for the current scope.</param>
+/// <param name="TotalRows">
+/// Rows kept for the current scope, which is what every other count here is measured
+/// over.  Rows the API returned and this service discarded are not included: they are
+/// counted in <c>DroppedRows</c>, so loaded = <c>TotalRows</c> + <c>DroppedRows</c>.
+/// </param>
+/// <param name="DroppedRows">
+/// Rows ① returned that never reached the analysis: a non-positive <c>PlayerId</c>, or
+/// a duplicate of a <c>PlayerId</c> already kept.  One counter for both causes.  They
+/// are counted rather than discarded silently, like the disagreements below; a non-zero
+/// value means the cohort is smaller than the API's own row count and says why.
+/// </param>
 /// <param name="GoalkeeperRows">Rows routed to the goalkeeper population.</param>
 /// <param name="FieldRows">Rows routed to the field population.</param>
 /// <param name="FlaggedWithoutShotsFaced">
@@ -68,6 +78,7 @@ namespace HandWStat.Services.Recruitment;
 /// </param>
 public sealed record GoalkeeperSplitDiagnostics(
     int TotalRows,
+    int DroppedRows,
     int GoalkeeperRows,
     int FieldRows,
     int FlaggedWithoutShotsFaced,
@@ -99,9 +110,12 @@ public sealed class RecruitmentModelService : IDisposable
     private readonly AnalysisScopeService _scopeService;
 
     // One gate for raw loading, one per (population, mode, preset) for training.
-    // The acquisition order is always model gate → raw gate, never the reverse,
-    // so the two levels cannot deadlock.  The model-gate key space is fixed at 8
-    // entries, allocated once, so no gate dictionary grows over a session.
+    // The two levels are never held at the same time: GetRawEntryAsync acquires and
+    // releases _rawGate before GetModelAsync takes a model gate, and takes it again on
+    // a retry only after that model gate has been released.  Neither gate nests inside
+    // the other in either direction, so no lock-ordering cycle can exist.  The
+    // model-gate key space is fixed at 8 entries, allocated once, so no gate dictionary
+    // grows over a session.
     private readonly SemaphoreSlim _rawGate = new(1, 1);
     private readonly Dictionary<FeatureKey, SemaphoreSlim> _modelGates = [];
 
@@ -248,12 +262,15 @@ public sealed class RecruitmentModelService : IDisposable
             _disposed = true;
         }
 
+        // The gates are deliberately not disposed, and "completing" this IDisposable
+        // later would reintroduce a race.  SemaphoreSlim.Dispose is documented as not
+        // thread-safe and not usable concurrently with the instance's other members,
+        // while a load in flight holds a gate and releases it in a finally: disposing
+        // the gate underneath it turns that Release — or a caller parked in WaitAsync —
+        // into ObjectDisposedException, replacing whatever the caller would have
+        // returned or thrown.  The only resource Dispose frees is the WaitHandle that
+        // AvailableWaitHandle creates on demand, and nothing here reads that property.
         _scopeService.Changed -= OnScopeChanged;
-        _rawGate.Dispose();
-        foreach (var gate in _modelGates.Values)
-        {
-            gate.Dispose();
-        }
     }
 
     // ── Scope tracking ────────────────────────────────────────────────────────
@@ -373,10 +390,14 @@ public sealed class RecruitmentModelService : IDisposable
             .OrderBy(player => player.PlayerId)
             .ToList();
 
+        // What the two steps above threw away.  A silently shorter cohort is a data
+        // problem this service is expected to report, not to absorb.
+        int dropped = players.Count - ordered.Count;
+
         if (ordered.Count == 0)
         {
             // ② exists only to enrich the ids from ①; with no ids there is nothing to ask.
-            return (Array.Empty<RecruitmentSourceRow>(), Describe(Array.Empty<RecruitmentSourceRow>()));
+            return (Array.Empty<RecruitmentSourceRow>(), Describe(Array.Empty<RecruitmentSourceRow>(), dropped));
         }
 
         // ② TeamId stays null on purpose.  TeamOfTheDayService.cs:120 passes
@@ -426,7 +447,7 @@ public sealed class RecruitmentModelService : IDisposable
                 goalkeeper.GetValueOrDefault(global.PlayerId)));
         }
 
-        return (rows.AsReadOnly(), Describe(rows));
+        return (rows.AsReadOnly(), Describe(rows, dropped));
     }
 
     private static Dictionary<int, T> IndexById<T>(IReadOnlyList<T>? items, Func<T, int> idOf)
@@ -546,7 +567,7 @@ public sealed class RecruitmentModelService : IDisposable
         AnalyticsPositionResolver.Resolve(global.PositionCode, global.PositionName, isGoalkeeper: false)
             == AnalyticsPosition.GK;
 
-    private static GoalkeeperSplitDiagnostics Describe(IReadOnlyList<RecruitmentSourceRow> rows)
+    private static GoalkeeperSplitDiagnostics Describe(IReadOnlyList<RecruitmentSourceRow> rows, int droppedRows)
     {
         int goalkeepers = 0;
         int flaggedWithoutShots = 0;
@@ -590,6 +611,7 @@ public sealed class RecruitmentModelService : IDisposable
 
         return new GoalkeeperSplitDiagnostics(
             rows.Count,
+            droppedRows,
             goalkeepers,
             rows.Count - goalkeepers,
             flaggedWithoutShots,
@@ -619,7 +641,7 @@ public sealed class RecruitmentModelService : IDisposable
         // Coverage is reported for the scope, so it is measured before the eligibility
         // gate.  Measured on survivors it would be ≥ 0.9 by construction in Per60 — the
         // gate guarantees that — and so would never warn anyone about anything.
-        double timeCoverage = TimeCoverageOf(populationRows);
+        double? timeCoverage = TimeCoverageOf(populationRows);
 
         IReadOnlyList<FeatureDefinition> features = RecruitmentFeatureSet.All(population);
         var eligible = new List<FeatureVector>(populationRows.Count);
@@ -722,12 +744,13 @@ public sealed class RecruitmentModelService : IDisposable
 
     /// <summary>
     /// Match-weighted coverage for the whole population:
-    /// Σ MatchesWithPlayingTime / Σ MatchesPlayed.  Returns 0 for an empty
-    /// population because <c>RecruitmentCohort.TimeCoverage</c> is a non-nullable
-    /// double; this mirrors <c>RecruitmentFeatureSet.TimeCoverage</c>, which
-    /// already returns 0 when MatchesPlayed ≤ 0.
+    /// Σ MatchesWithPlayingTime / Σ MatchesPlayed.  Null — NotApplicable — when the
+    /// population has no played match to divide by, which an empty population always
+    /// has: 0 would be rendered as "0 % de couverture temporelle", i.e. a measured
+    /// absence of playing time rather than the absence of a measurement.  The per-row
+    /// <c>RecruitmentFeatureSet.TimeCoverage</c> keeps its own contract.
     /// </summary>
-    private static double TimeCoverageOf(IReadOnlyList<RecruitmentSourceRow> rows)
+    private static double? TimeCoverageOf(IReadOnlyList<RecruitmentSourceRow> rows)
     {
         long timed = 0;
         long played = 0;
@@ -738,7 +761,7 @@ public sealed class RecruitmentModelService : IDisposable
             played += row.Global.MatchesPlayed;
         }
 
-        return played > 0 ? (double)timed / played : 0.0;
+        return played > 0 ? (double)timed / played : null;
     }
 
     /// <summary>
