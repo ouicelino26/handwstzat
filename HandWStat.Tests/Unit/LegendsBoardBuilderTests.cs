@@ -57,6 +57,8 @@ public class LegendsBoardBuilderTests
         Assert.Null(board.TheLegend);
         Assert.Empty(board.Records);
         Assert.Empty(board.Podium);
+        // MINEUR 3: guard against vacuous Assert.All on an empty collection
+        Assert.Equal(4, board.Categories.Count);
         Assert.All(board.Categories.Values, c => Assert.Null(c.Champion));
     }
 
@@ -76,6 +78,10 @@ public class LegendsBoardBuilderTests
         Assert.Equal(50, rows[0].Value);
         Assert.Equal(25, rows[1].Value);
         Assert.Equal(10, rows[2].Value);
+        // MINEUR 4: Rank is a contract consumed by Tasks 5-11
+        Assert.Equal(1, rows[0].Rank);
+        Assert.Equal(2, rows[1].Rank);
+        Assert.Equal(3, rows[2].Rank);
     }
 
     [Fact]
@@ -92,6 +98,24 @@ public class LegendsBoardBuilderTests
 
         Assert.Single(rows);
         Assert.Equal(2, rows[0].Player.PlayerId);
+    }
+
+    [Fact]
+    public void Build_Assists_IncludesGoalkeepers()
+    {
+        // IMPORTANT 1: Assists scope is ALL players; a goalkeeper with assists must appear.
+        var players = new[]
+        {
+            MakePlayer(1, "GK", isGoalkeeper: true, assists: 15),
+            MakePlayer(2, "Field", assists: 10),
+        };
+
+        var board = LegendsBoardBuilder.Build(players);
+        var rows = board.Categories[LegendsCategory.Assists].Rows;
+
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(1, rows[0].Player.PlayerId); // GK ranks first (15 assists)
+        Assert.True(rows[0].Player.IsGoalkeeper);
     }
 
     [Fact]
@@ -171,6 +195,8 @@ public class LegendsBoardBuilderTests
         var board = LegendsBoardBuilder.Build(players);
         var rows = board.Categories[LegendsCategory.Scorers].Rows;
 
+        // MINEUR 3: guard against vacuous Assert.All on an empty collection
+        Assert.Equal(2, rows.Count);
         Assert.All(rows, r => Assert.Equal(0.0, r.GaugeRatio));
     }
 
@@ -211,6 +237,8 @@ public class LegendsBoardBuilderTests
     [Fact]
     public void Build_ContextChips_IncludeCountersAndForcedPassages_OnDefense()
     {
+        // IMPORTANT 2: assert values too — an inversion of CounterCount/ForcedPassageCount
+        // in the chip builder would otherwise go undetected.
         var players = new[]
         {
             MakePlayer(1, "Defender", interceptions: 10, counters: 5, forcedPassages: 3),
@@ -219,8 +247,8 @@ public class LegendsBoardBuilderTests
         var board = LegendsBoardBuilder.Build(players);
         var chips = board.Categories[LegendsCategory.Defense].Rows[0].Context;
 
-        Assert.Contains(chips, c => c.Label == "contres");
-        Assert.Contains(chips, c => c.Label == "PF provoqués");
+        Assert.Equal("5", chips.Single(c => c.Label == "contres").Value);
+        Assert.Equal("3", chips.Single(c => c.Label == "PF provoqués").Value);
     }
 
     [Fact]
@@ -268,5 +296,63 @@ public class LegendsBoardBuilderTests
         Assert.Equal(2, board.AthleteCount);
         Assert.Equal(32, board.TotalGoals);
         Assert.Equal(180, board.TotalMatches);
+    }
+
+    [Fact]
+    public void Build_Podium_Top3_ExcludesGoalkeepers_TieBreakByPlayerId()
+    {
+        // MINEUR 5: Podium is new logic (not in the original Legends.razor.cs with stable
+        // insertion order). Verify top-3, GK exclusion, and PlayerId tie-break.
+        var players = new[]
+        {
+            MakePlayer(10, "GK",    isGoalkeeper: true, goals: 200), // excluded
+            MakePlayer(5,  "Alpha", goals: 50),
+            MakePlayer(3,  "Beta",  goals: 50), // tie with Alpha → lower id wins
+            MakePlayer(1,  "Gamma", goals: 30),
+            MakePlayer(2,  "Delta", goals: 20), // 4th — outside podium
+        };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.Equal(3, board.Podium.Count);
+        Assert.Equal(3, board.Podium[0].PlayerId);  // tie-break: 3 < 5
+        Assert.Equal(5, board.Podium[1].PlayerId);
+        Assert.Equal(1, board.Podium[2].PlayerId);
+        Assert.DoesNotContain(board.Podium, p => p.IsGoalkeeper);
+    }
+
+    [Fact]
+    public void Build_GoalkeeperSaveRateChip_ShowsDash_BelowMinShotsFacedSample()
+    {
+        // MINEUR 6: MinShotsFacedSample must be anchored by a test, as MinShotSample is.
+        // shotsFaced below MinShotsFacedSample → chip label "% d'arrêts" shows "—"
+        var gk = MakePlayer(1, "GK", isGoalkeeper: true, saves: 10,
+            shotsFaced: LegendsBoardBuilder.MinShotsFacedSample - 1);
+        gk.GoalkeeperSaveRate = 55.0;
+
+        var board = LegendsBoardBuilder.Build(new[] { gk });
+        var chips = board.Categories[LegendsCategory.Goalkeepers].Rows[0].Context;
+
+        var rateChip = chips.Single(c => c.Label == "% d'arrêts");
+        Assert.Equal("—", rateChip.Value);
+    }
+
+    [Fact]
+    public void Build_GoalkeeperPenaltySaveChip_IncludedWhenNonZero_OmittedWhenZero()
+    {
+        // MINEUR 6: "arrêts 7m" chip follows the same zero-omission rule as other int chips.
+        var gkWith = MakePlayer(1, "GK1", isGoalkeeper: true, saves: 20, penaltySaves: 4,
+            shotsFaced: LegendsBoardBuilder.MinShotsFacedSample + 10);
+        gkWith.GoalkeeperSaveRate = 62.5;
+        var gkWithout = MakePlayer(2, "GK2", isGoalkeeper: true, saves: 15, penaltySaves: 0,
+            shotsFaced: LegendsBoardBuilder.MinShotsFacedSample + 10);
+        gkWithout.GoalkeeperSaveRate = 50.0;
+
+        var board = LegendsBoardBuilder.Build(new[] { gkWith, gkWithout });
+        var rows = board.Categories[LegendsCategory.Goalkeepers].Rows;
+
+        // gkWith ranks first (saves: 20 > 15)
+        Assert.Equal("4", rows[0].Context.Single(c => c.Label == "arrêts 7m").Value);
+        Assert.DoesNotContain(rows[1].Context, c => c.Label == "arrêts 7m");
     }
 }

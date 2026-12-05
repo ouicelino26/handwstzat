@@ -178,7 +178,7 @@ public static class LegendsBoardBuilder
                 break;
 
             case LegendsCategory.Goalkeepers:
-                chips.Add(new("arrêts", GkRateChipValue(p)));
+                chips.Add(new("% d'arrêts", GkRateChipValue(p)));
                 if (p.PenaltySaveCount > 0)
                     chips.Add(new("arrêts 7m", p.PenaltySaveCount.ToString()));
                 break;
