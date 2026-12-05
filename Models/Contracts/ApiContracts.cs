@@ -21,6 +21,12 @@ public class StatsQueryOptionsDto
     public int? DefenseId { get; set; }
     public string? Trigger { get; set; }
     public string? ShootShade { get; set; }
+    public List<int> CompetitionIds { get; set; } = [];
+    public List<int> TeamIds { get; set; } = [];
+    public List<int> PositionIds { get; set; } = [];
+    public List<string> Seasons { get; set; } = [];
+    public List<string> Days { get; set; } = [];
+    public List<string> Months { get; set; } = [];
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -398,6 +404,12 @@ public class ComparePlayersRequestDto
     public int? Year { get; set; }
     public string? Season { get; set; }
     public string? Day { get; set; }
+    public List<int> CompetitionIds { get; set; } = [];
+    public List<int> TeamIds { get; set; } = [];
+    public List<int> PositionIds { get; set; } = [];
+    public List<string> Seasons { get; set; } = [];
+    public List<string> Days { get; set; } = [];
+    public List<string> Months { get; set; } = [];
 }
 
 public class ComparePlayersResponseDto
@@ -590,6 +602,12 @@ public class PositionProfileCompareRequestDto
     public int? Year { get; set; }
     public string? Season { get; set; }
     public string? Day { get; set; }
+    public List<int> CompetitionIds { get; set; } = [];
+    public List<int> TeamIds { get; set; } = [];
+    public List<int> PositionIds { get; set; } = [];
+    public List<string> Seasons { get; set; } = [];
+    public List<string> Days { get; set; } = [];
+    public List<string> Months { get; set; } = [];
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

@@ -58,6 +58,38 @@ public sealed class ApiQueryBuilder
         return this;
     }
 
+    public ApiQueryBuilder AddCsv(string name, IEnumerable<string?>? values)
+    {
+        if (values is null)
+        {
+            return this;
+        }
+
+        var seen    = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var ordered = new List<string>();
+
+        foreach (var raw in values)
+        {
+            var trimmed = raw?.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                continue;
+            }
+
+            if (seen.Add(trimmed))
+            {
+                ordered.Add(trimmed);
+            }
+        }
+
+        if (ordered.Count > 0)
+        {
+            _pairs.Add(new KeyValuePair<string, string>(name, string.Join(",", ordered)));
+        }
+
+        return this;
+    }
+
     public string BuildRelativePath(string relativePath)
     {
         if (_pairs.Count == 0)
@@ -109,6 +141,12 @@ public sealed class ApiQueryBuilder
             .Add("attackId", options.AttackId)
             .Add("defenseId", options.DefenseId)
             .Add("trigger", options.Trigger)
-            .Add("shootShade", options.ShootShade);
+            .Add("shootShade", options.ShootShade)
+            .AddCsv("competitionIds", options.CompetitionIds)
+            .AddCsv("teamIds", options.TeamIds)
+            .AddCsv("positionIds", options.PositionIds)
+            .AddCsv("seasons", options.Seasons)
+            .AddCsv("days", options.Days)
+            .AddCsv("months", options.Months);
     }
 }
