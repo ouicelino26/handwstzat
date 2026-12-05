@@ -152,6 +152,69 @@ public static partial class MatchFilterCatalog
     }
 
     /// <summary>
+    /// French label for the undated-match indicator, or <c>null</c> when there is nothing
+    /// to report — no month selected, or no undated match excluded.
+    ///
+    /// Why this matters: a match with no date belongs to a season but to no month, so
+    /// "all months of 2025-2026" genuinely does not equal "season 2025-2026". Without the
+    /// indicator the reader meets totals that do not reconcile and no way to learn why.
+    /// </summary>
+    public static string? DescribeExcludedUndated(int excludedCount, IReadOnlyList<string> months)
+    {
+        if (months.Count == 0 || excludedCount <= 0)
+        {
+            return null;
+        }
+
+        var plural = excludedCount > 1 ? "s" : string.Empty;
+        return $"{excludedCount} match{plural} sans date écarté{plural}";
+    }
+
+    // ── Client-side team / competition narrowing ──────────────────────────────
+    // api/Matches only accepts a single teamId and a single competitionId, so a
+    // multi-team or multi-competition scope is applied here, over one unconstrained
+    // fetch, instead of one request per selected value.
+
+    /// <summary>
+    /// Keeps the matches in which any of <paramref name="teamIds"/> plays, on either side.
+    /// An empty list means "no constraint" and returns everything.
+    /// </summary>
+    public static IReadOnlyList<MatchListItemDto> FilterByTeams(
+        IEnumerable<MatchListItemDto> matches,
+        IReadOnlyList<int> teamIds)
+    {
+        if (teamIds.Count == 0)
+        {
+            return matches as IReadOnlyList<MatchListItemDto> ?? matches.ToList();
+        }
+
+        var wanted = new HashSet<int>(teamIds);
+        return matches
+            .Where(m => (m.Team1Id.HasValue && wanted.Contains(m.Team1Id.Value))
+                     || (m.Team2Id.HasValue && wanted.Contains(m.Team2Id.Value)))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Keeps the matches played in any of <paramref name="competitionIds"/>.
+    /// An empty list means "no constraint" and returns everything.
+    /// </summary>
+    public static IReadOnlyList<MatchListItemDto> FilterByCompetitions(
+        IEnumerable<MatchListItemDto> matches,
+        IReadOnlyList<int> competitionIds)
+    {
+        if (competitionIds.Count == 0)
+        {
+            return matches as IReadOnlyList<MatchListItemDto> ?? matches.ToList();
+        }
+
+        var wanted = new HashSet<int>(competitionIds);
+        return matches
+            .Where(m => m.CompetitionId.HasValue && wanted.Contains(m.CompetitionId.Value))
+            .ToList();
+    }
+
+    /// <summary>
     /// Mono-value overload retained for existing callers — delegates to ApplyScope.
     /// Existing callers must keep compiling and behaving identically.
     /// </summary>
