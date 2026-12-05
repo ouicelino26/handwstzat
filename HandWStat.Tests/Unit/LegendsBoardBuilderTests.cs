@@ -870,14 +870,15 @@ public class LegendsBoardBuilderTests
     }
 
     [Fact]
-    public void Build_ContextLine_Assists_ContainsMatchesAndGoals()
+    public void Build_ContextLine_Assists_ContainsMatchesOnly()
     {
-        // matches=22, goals=14 — distinct so swapping them would fail
+        // The goals chip is already present in Context; ContextLine must not duplicate it.
+        // matches=22 — only the match count should appear.
         var player = MakePlayer(1, "A", goals: 14, assists: 10, matches: 22);
         var board = LegendsBoardBuilder.Build(new[] { player });
 
         var line = board.Categories[LegendsCategory.Assists].Rows[0].ContextLine;
-        Assert.Equal("22 matchs · 14 buts", line);
+        Assert.Equal("22 matchs", line);
     }
 
     [Fact]
@@ -892,9 +893,10 @@ public class LegendsBoardBuilderTests
     }
 
     [Fact]
-    public void Build_ContextLine_Goalkeepers_ContainsMatchesAndRate_AboveThreshold()
+    public void Build_ContextLine_Goalkeepers_ContainsMatchesOnly()
     {
-        // matches=30, rate=65.5 — above MinShotsFacedSample so rate is shown
+        // The save-rate chip is already present in Context; ContextLine must not duplicate it.
+        // matches=30 — only the match count should appear, regardless of threshold.
         var gk = MakePlayer(1, "GK", isGoalkeeper: true, saves: 20,
             matches: 30, shotsFaced: LegendsBoardBuilder.MinShotsFacedSample + 10);
         gk.GoalkeeperSaveRate = 65.5;
@@ -902,13 +904,13 @@ public class LegendsBoardBuilderTests
         var board = LegendsBoardBuilder.Build(new[] { gk });
         var line = board.Categories[LegendsCategory.Goalkeepers].Rows[0].ContextLine;
 
-        Assert.Equal("30 matchs · 65.5 %", line);
+        Assert.Equal("30 matchs", line);
     }
 
     [Fact]
-    public void Build_ContextLine_Goalkeepers_ShowsDash_BelowMinShotsFacedSample()
+    public void Build_ContextLine_Goalkeepers_ContainsMatchesOnly_BelowThreshold()
     {
-        // Below threshold: rate must be "—" rather than a misleading numeric value
+        // Below threshold: same expectation — ContextLine shows only matches, not rate.
         var gk = MakePlayer(1, "GK", isGoalkeeper: true, saves: 20,
             matches: 30, shotsFaced: LegendsBoardBuilder.MinShotsFacedSample - 1);
         gk.GoalkeeperSaveRate = 65.0;
@@ -916,7 +918,7 @@ public class LegendsBoardBuilderTests
         var board = LegendsBoardBuilder.Build(new[] { gk });
         var line = board.Categories[LegendsCategory.Goalkeepers].Rows[0].ContextLine;
 
-        Assert.Equal("30 matchs · —", line);
+        Assert.Equal("30 matchs", line);
     }
 
     // ── Seasons pluralization tests (Task 7 correction — Delta 2) ───────────────

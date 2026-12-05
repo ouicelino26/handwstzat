@@ -309,9 +309,9 @@ public static class LegendsBoardBuilder
         category switch
         {
             LegendsCategory.Scorers     => $"{p.MatchesPlayed} matchs · {p.AssistCount} passes",
-            LegendsCategory.Assists     => $"{p.MatchesPlayed} matchs · {p.TotalGoals} buts",
+            LegendsCategory.Assists     => $"{p.MatchesPlayed} matchs",
             LegendsCategory.Defense     => $"{p.MatchesPlayed} matchs",
-            LegendsCategory.Goalkeepers => $"{p.MatchesPlayed} matchs · {GkRateChipValue(p)}",
+            LegendsCategory.Goalkeepers => $"{p.MatchesPlayed} matchs",
             _                           => string.Empty
         };
 
