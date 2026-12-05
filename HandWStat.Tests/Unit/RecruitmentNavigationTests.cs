@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using HandWStat.Models.Navigation;
 using Microsoft.AspNetCore.Components.Routing;
 
@@ -104,28 +103,12 @@ public class RecruitmentNavigationTests
     }
 
     /// <summary>
-    /// Characters that decompose to a combining mark (so "é" and "ç"), plus any
-    /// non-ASCII character left over — the two ways an accent reaches this file.
+    /// Every character above U+007F in <paramref name="value"/>. That single check is the
+    /// whole rule: an accent reaches a description either precomposed ("é" is U+00E9) or
+    /// as a base letter followed by a combining mark (U+0301), and both are non-ASCII, so
+    /// both are reported here. The descriptions are otherwise plain ASCII prose, which is
+    /// why no character this returns is a false positive.
     /// </summary>
-    private static IReadOnlyList<char> AccentedCharactersIn(string value)
-    {
-        var offenders = new List<char>();
-
-        foreach (char character in value)
-        {
-            if (character > 127)
-            {
-                offenders.Add(character);
-                continue;
-            }
-
-            string decomposed = character.ToString().Normalize(NormalizationForm.FormD);
-            if (decomposed.Any(part => CharUnicodeInfo.GetUnicodeCategory(part) == UnicodeCategory.NonSpacingMark))
-            {
-                offenders.Add(character);
-            }
-        }
-
-        return offenders;
-    }
+    private static IReadOnlyList<char> AccentedCharactersIn(string value) =>
+        value.Where(character => character > 127).ToList();
 }

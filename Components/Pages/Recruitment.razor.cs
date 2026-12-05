@@ -1,3 +1,4 @@
+using HandWStat.Components.Shared;
 using HandWStat.Models.Recruitment;
 using HandWStat.Services;
 using HandWStat.Services.Api;
@@ -22,8 +23,10 @@ namespace HandWStat.Components.Pages;
 //   - team → neither a request nor a retrain, because the service keys its
 //     caches on competition + season + day only.  HandleScopeChanged compares
 //     those three fields itself and skips the reload when only the team moved.
-// A load starts in OnInitializedAsync, in the three setters, in RetryAsync and
-// on a cohort-key scope change — never on render, so a re-render costs nothing.
+// A load starts in OnInitializedAsync, in the three setters, in RetryAsync, on a
+// cohort-key scope change, and in OnParametersSetAsync in the single case where a
+// load that was skipped for the lack of a session can finally run.  No other
+// render path starts one, so a re-render costs nothing.
 // ──────────────────────────────────────────────────────────────────────────────
 
 /// <summary>The three views of §7.7. Their bodies are Tasks 11, 12 and 13.</summary>
@@ -200,6 +203,11 @@ public class RecruitmentBase : ComponentBase, IDisposable
 
             if (Model is null)
             {
+                // Backstop, not a reading any load produces: a load publishes a model,
+                // publishes an error, leaves the busy flag to the load that superseded
+                // it, or — with no session — is deferred and reported as Unauthenticated
+                // above until OnParametersSetAsync runs it.  The branch stays because the
+                // cohort branches below dereference Model.
                 return RecruitmentPageState.InitialLoad;
             }
 
@@ -258,6 +266,12 @@ public class RecruitmentBase : ComponentBase, IDisposable
     private CancellationTokenSource? _loadCts;
     private (int? CompetitionId, string? Season, string? Day) _cohortScopeKey;
 
+    /// <summary>
+    /// A load that was asked for while there was no session, so it could not run.
+    /// <see cref="OnParametersSetAsync"/> runs it once a session exists.
+    /// </summary>
+    private bool _loadDeferredUntilSession;
+
     protected override async Task OnInitializedAsync()
     {
         AnalysisScopeSnapshot scope = ScopeService.Current;
@@ -266,6 +280,20 @@ public class RecruitmentBase : ComponentBase, IDisposable
         ScopeService.Changed += HandleScopeChanged;
 
         await LoadModelAsync(RecruitmentLoadReason.FirstLoad);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // A session can appear without this page being re-created: MainLayout re-renders
+        // the routed page on IApiAuthService.SessionChanged instead of navigating
+        // (MainLayout.razor:315-321).  The load skipped for want of a session is resumed
+        // here, so the page cannot sit on a state with no cohort and no load in flight.
+        // It is a first load either way — the skipped one left no cohort on screen for a
+        // reload wording to refer to.
+        if (_loadDeferredUntilSession && AuthService.Session.IsAuthenticated)
+        {
+            await LoadModelAsync(RecruitmentLoadReason.FirstLoad);
+        }
     }
 
     public void Dispose()
@@ -311,7 +339,11 @@ public class RecruitmentBase : ComponentBase, IDisposable
 
     protected void SetActiveTab(RecruitmentTab tab) => ActiveTab = tab;
 
-    /// <summary>Retry after an API failure. Same path as the first load.</summary>
+    /// <summary>
+    /// Retry after an API failure.  It replays the stored <see cref="LoadReason"/>, so a
+    /// failure that happened during a scope-change reload retries as a scope-change reload
+    /// and shows that loader's copy, not the first-load one.
+    /// </summary>
     protected Task RetryAsync() => LoadModelAsync(LoadReason);
 
     // ── Loading ───────────────────────────────────────────────────────────────
@@ -320,9 +352,16 @@ public class RecruitmentBase : ComponentBase, IDisposable
     {
         if (!AuthService.Session.IsAuthenticated)
         {
+            // Nothing to load without a session, and PageState renders AccessRequiredCard
+            // for as long as there is none.  The load is remembered so that it runs when a
+            // session appears, instead of leaving this page with no cohort and no load in
+            // flight — a loader with no way out.
+            _loadDeferredUntilSession = true;
             ClearCohort();
             return;
         }
+
+        _loadDeferredUntilSession = false;
 
         var cts = new CancellationTokenSource();
         CancellationToken token = cts.Token;
@@ -330,11 +369,11 @@ public class RecruitmentBase : ComponentBase, IDisposable
 
         bool IsCurrent() => ReferenceEquals(Volatile.Read(ref _loadCts), cts);
 
+        DateTimeOffset loadStartedAt = DateTimeOffset.UtcNow;
         LoadReason = reason;
-        IsBusy = true;
         ErrorMessage = null;
         ErrorTechnicalCode = null;
-        await InvokeAsync(StateHasChanged);
+        await BusyUiHelper.EnterAsync(() => IsBusy = true, () => InvokeAsync(StateHasChanged));
 
         try
         {
@@ -381,13 +420,22 @@ public class RecruitmentBase : ComponentBase, IDisposable
         }
         finally
         {
-            // Only the load that is still the current one clears the busy flag; a
-            // superseded one would otherwise hide the loader of its successor.
-            if (Interlocked.CompareExchange(ref _loadCts, null, cts) == cts)
-            {
-                IsBusy = false;
-                await InvokeAsync(StateHasChanged);
-            }
+            // BusyUiHelper holds the busy state for its minimum duration first, so a
+            // switch served from RecruitmentModelService's cache — well under a frame —
+            // does not flash the loader in and out.  The claim on the busy flag is made
+            // after that wait and only by the load that is still the current one: a
+            // superseded load, or one that a click started during the wait, keeps its own
+            // loader on screen.  Neither the wait nor this helper issues a request.
+            await BusyUiHelper.ExitAsync(
+                () =>
+                {
+                    if (Interlocked.CompareExchange(ref _loadCts, null, cts) == cts)
+                    {
+                        IsBusy = false;
+                    }
+                },
+                () => InvokeAsync(StateHasChanged),
+                loadStartedAt);
 
             cts.Dispose();
         }

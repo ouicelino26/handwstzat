@@ -42,12 +42,12 @@
                               ModeChanged="SetModeAsync"
                               Preset="@Preset"
                               PresetChanged="SetPresetAsync"
-                              TotalCount="@PopulationCount"
-                              EligibleCount="@EligibleCount"
-                              ExcludedCount="@ExcludedCount"
-                              TimeCoverage="@TimeCoverage"
+                              TotalCount="@CohortBarTotalCount"
+                              EligibleCount="@CohortBarEligibleCount"
+                              ExcludedCount="@CohortBarExcludedCount"
+                              TimeCoverage="@CohortBarTimeCoverage"
                               AlternateModeEligibleCount="@AlternateModeEligibleCount"
-                              IsPerMatchSuggested="@IsPerMatchSwitchSuggested"
+                              IsPerMatchSuggested="@CohortBarPerMatchSuggested"
                               MinCohortForClustering="@MinCohortForClustering"
                               ExclusionBreakdown="@ExclusionBreakdown"
                               GoalkeeperSplit="@GoalkeeperSplit"
@@ -298,9 +298,34 @@
         ? "Aucune gardienne dans ce perimetre"
         : "Aucune joueuse de champ dans ce perimetre";
 
-    /// <summary>Coverage as shown in prose. "n/a" when there is no played match to divide by.</summary>
-    private string CoverageText =>
-        TimeCoverage is null ? "n/a" : $"{TimeCoverage.Value * 100d:0.#} %";
+    /// <summary>Coverage as shown in prose, through the shared cohort formatter.</summary>
+    private string CoverageText => RecruitmentCohortFormat.Coverage(TimeCoverage);
+
+    // ── What the cohort bar is allowed to report ──────────────────────────────
+    // ScopeLabel and the three switches describe the cohort being LOADED: the setters
+    // and HandleScopeChanged apply them before the load starts.  Model keeps the
+    // previous cohort until the new one arrives, so for the length of a load its
+    // numbers belong to a different cohort than the heading printed above them.  The
+    // bar is therefore given no numbers for that window: null is NotApplicable, which
+    // it renders as "—" and "n/a".  A measured zero is passed through as zero — only
+    // the absence of a current reading is null.
+
+    private int? CohortBarTotalCount => IsBusy ? null : PopulationCount;
+
+    private int? CohortBarEligibleCount => IsBusy ? null : EligibleCount;
+
+    private int? CohortBarExcludedCount => IsBusy ? null : ExcludedCount;
+
+    private double? CohortBarTimeCoverage => IsBusy ? null : TimeCoverage;
+
+    /// <summary>
+    /// The §7.5 proposal, withheld while a load is in flight: it quotes the eligible
+    /// count of each mode, so it goes absent with the numbers it quotes instead of
+    /// proposing a switch on behalf of the cohort being replaced.  It is also the only
+    /// reader of <c>AlternateModeEligibleCount</c> in the bar, so that count is never
+    /// shown stale either.
+    /// </summary>
+    private bool CohortBarPerMatchSuggested => !IsBusy && IsPerMatchSwitchSuggested;
 
     private string ModeText => Mode == NormalizationMode.Per60 ? "/60" : "/match";
 
