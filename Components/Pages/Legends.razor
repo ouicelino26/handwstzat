@@ -162,54 +162,84 @@ else if (Snapshot is not null)
                     <h3 class="legend-section-title">Wall of Legends</h3>
                 </header>
 
-                <nav class="legend-tab-bar" role="tablist" aria-label="Catégories">
-                    <button type="button" role="tab"
-                            aria-selected="@(ActiveCategory == LegendsCategory.Scorers)"
-                            class="legend-tab @(ActiveCategory == LegendsCategory.Scorers ? "is-active" : string.Empty)"
-                            @onclick="() => SetCategory(LegendsCategory.Scorers)">Buteuses</button>
-                    <button type="button" role="tab"
-                            aria-selected="@(ActiveCategory == LegendsCategory.Assists)"
-                            class="legend-tab @(ActiveCategory == LegendsCategory.Assists ? "is-active" : string.Empty)"
-                            @onclick="() => SetCategory(LegendsCategory.Assists)">Passeuses</button>
-                    <button type="button" role="tab"
-                            aria-selected="@(ActiveCategory == LegendsCategory.Defense)"
-                            class="legend-tab @(ActiveCategory == LegendsCategory.Defense ? "is-active" : string.Empty)"
-                            @onclick="() => SetCategory(LegendsCategory.Defense)">Défenseuses</button>
-                    <button type="button" role="tab"
-                            aria-selected="@(ActiveCategory == LegendsCategory.Goalkeepers)"
-                            class="legend-tab @(ActiveCategory == LegendsCategory.Goalkeepers ? "is-active" : string.Empty)"
-                            @onclick="() => SetCategory(LegendsCategory.Goalkeepers)">Gardiennes</button>
-                </nav>
-
-                <div class="legend-wall" role="list">
-                    @{
-                        var catBoard = board.Categories[ActiveCategory];
-                    }
-                    @foreach (var row in catBoard.Rows)
+                @* Tab cards — each previews its category champion so the leader of
+                   every category is readable without activating the tab. *@
+                <div class="legend-tab-cards" role="tablist" aria-label="Catégories">
+                    @for (int ti = 0; ti < TabOrder.Length; ti++)
                     {
-                        <div class="legend-player-card @(row.Rank <= 3 ? "legend-player-card--top" : string.Empty)" role="listitem">
-                            <span class="legend-player-card__rank">@row.Rank</span>
-                            <div class="legend-player-card__identity">
-                                <strong class="legend-player-card__name">@row.Player.FullName</strong>
-                                <span class="legend-player-card__meta">
-                                    @(row.Player.TeamName ?? "—")
-                                    @if (!string.IsNullOrWhiteSpace(row.Player.PositionName))
-                                    {
-                                        <span> · @row.Player.PositionName</span>
-                                    }
-                                    @if (row.Player.SeasonsPlayed > 0)
-                                    {
-                                        <span> · @row.Player.SeasonsPlayed sais.</span>
-                                    }
+                        var tabIndex = ti;
+                        var tabCategory = TabOrder[tabIndex];
+                        var tabBoard = board.Categories[tabCategory];
+                        var isActiveTab = ActiveCategory == tabCategory;
+                        // Spec §7.5: no champion means an empty category or a leader at
+                        // zero. The tab stays present and operable; only its preview
+                        // collapses to an em dash.
+                        var hasChampion = tabBoard.Champion is not null && tabBoard.ChampionValue > 0;
+
+                        <button type="button"
+                                role="tab"
+                                id="@TabId(tabCategory)"
+                                class="legend-tab-card @(isActiveTab ? "is-active" : string.Empty)"
+                                aria-selected="@(isActiveTab ? "true" : "false")"
+                                aria-controls="@WallPanelId"
+                                tabindex="@(isActiveTab ? "0" : "-1")"
+                                @ref="TabElements[tabIndex]"
+                                @onclick="() => SetCategory(tabCategory)"
+                                @onkeydown="OnTabKeyDownAsync">
+                            <span class="legend-tab-card__label">@tabBoard.Label</span>
+                            @if (hasChampion)
+                            {
+                                <span class="legend-tab-card__champion">@tabBoard.Champion!.FullName</span>
+                                <span class="legend-tab-card__figure">
+                                    <span class="legend-tab-card__value">@tabBoard.ChampionValue</span>
+                                    <span class="legend-tab-card__unit">@tabBoard.Unit</span>
                                 </span>
-                            </div>
-                            <div class="legend-player-card__metric">
-                                <span class="legend-player-card__value">@row.Value</span>
-                                <span class="legend-player-card__unit">@catBoard.Unit</span>
-                            </div>
-                            <span class="legend-player-card__context">@row.ContextLine</span>
-                        </div>
+                            }
+                            else
+                            {
+                                @* aria-hidden keeps the accessible name of the tab equal to
+                                   the category label, with no championne mention. *@
+                                <span class="legend-tab-card__empty" aria-hidden="true">—</span>
+                            }
+                        </button>
                     }
+                </div>
+
+                <div class="legend-wall-panel"
+                     id="@WallPanelId"
+                     role="tabpanel"
+                     aria-labelledby="@TabId(ActiveCategory)"
+                     tabindex="0">
+                    <div class="legend-wall" role="list">
+                        @{
+                            var catBoard = board.Categories[ActiveCategory];
+                        }
+                        @foreach (var row in catBoard.Rows)
+                        {
+                            <div class="legend-player-card @(row.Rank <= 3 ? "legend-player-card--top" : string.Empty)" role="listitem">
+                                <span class="legend-player-card__rank">@row.Rank</span>
+                                <div class="legend-player-card__identity">
+                                    <strong class="legend-player-card__name">@row.Player.FullName</strong>
+                                    <span class="legend-player-card__meta">
+                                        @(row.Player.TeamName ?? "—")
+                                        @if (!string.IsNullOrWhiteSpace(row.Player.PositionName))
+                                        {
+                                            <span> · @row.Player.PositionName</span>
+                                        }
+                                        @if (row.Player.SeasonsPlayed > 0)
+                                        {
+                                            <span> · @row.Player.SeasonsPlayed sais.</span>
+                                        }
+                                    </span>
+                                </div>
+                                <div class="legend-player-card__metric">
+                                    <span class="legend-player-card__value">@row.Value</span>
+                                    <span class="legend-player-card__unit">@catBoard.Unit</span>
+                                </div>
+                                <span class="legend-player-card__context">@row.ContextLine</span>
+                            </div>
+                        }
+                    </div>
                 </div>
             </section>
 

@@ -4,6 +4,7 @@ using HandWStat.Models.Contracts;
 using HandWStat.Services;
 using HandWStat.Services.Api;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging;
 
 namespace HandWStat.Components.Pages;
@@ -31,10 +32,71 @@ public class LegendsBase : ComponentBase, IDisposable
     protected LegendsBoard? Board { get; set; }
     protected LegendsCategory ActiveCategory { get; set; } = LegendsCategory.Scorers;
 
+    // ── Wall tablist ─────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Display order of the Wall tabs. Also the traversal order used by the
+    /// arrow-key handler, so the visual order and the keyboard order cannot
+    /// diverge.
+    /// </summary>
+    protected static readonly LegendsCategory[] TabOrder =
+    [
+        LegendsCategory.Scorers,
+        LegendsCategory.Assists,
+        LegendsCategory.Defense,
+        LegendsCategory.Goalkeepers,
+    ];
+
+    /// <summary>
+    /// Id of the single tabpanel the four tabs control. The panel is swapped
+    /// in place rather than duplicated per category, so every tab points at
+    /// this id and the panel is labelled by whichever tab is active.
+    /// </summary>
+    protected const string WallPanelId = "legend-wall-panel";
+
+    /// <summary>Element references of the four tabs, used to move focus with the arrow keys.</summary>
+    protected ElementReference[] TabElements { get; } = new ElementReference[TabOrderLength];
+
+    private const int TabOrderLength = 4;
+
+    protected static string TabId(LegendsCategory category) => $"legend-tab-{category}";
+
     protected void SetCategory(LegendsCategory category)
     {
         ActiveCategory = category;
         StateHasChanged();
+    }
+
+    /// <summary>
+    /// Roving-tabindex keyboard navigation for the Wall tablist, per the
+    /// WAI-ARIA tabs pattern: Left/Right move the selection one step and wrap
+    /// at both ends, Home/End jump to the extremes. Selection and focus move
+    /// together, which is why the handler also focuses the target tab.
+    /// </summary>
+    protected async Task OnTabKeyDownAsync(KeyboardEventArgs args)
+    {
+        var current = Array.IndexOf(TabOrder, ActiveCategory);
+        if (current < 0)
+        {
+            return;
+        }
+
+        var next = args.Key switch
+        {
+            "ArrowRight" => (current + 1) % TabOrder.Length,
+            "ArrowLeft" => (current - 1 + TabOrder.Length) % TabOrder.Length,
+            "Home" => 0,
+            "End" => TabOrder.Length - 1,
+            _ => current
+        };
+
+        if (next == current)
+        {
+            return;
+        }
+
+        SetCategory(TabOrder[next]);
+        await TabElements[next].FocusAsync();
     }
 
     protected override async Task OnInitializedAsync()
