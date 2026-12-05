@@ -231,6 +231,9 @@ public static class LegendsBoardBuilder
                 continue;
 
             var median = Median(qualified.Select(sortKey));
+            // Defensive guard: unreachable by construction because qualified contains only
+            // values > 0 (see Where filter above), so median is always ≥ 1. Guards future
+            // refactoring that might relax the qualified filter.
             if (median == 0.0)
                 continue;
 
@@ -250,22 +253,40 @@ public static class LegendsBoardBuilder
 
         if (candidates.Count == 0)
         {
-            var topScorer = players
+            // DominanceRatio = 0.0 is a sentinel meaning "fallback, no dominance computed";
+            // a real dominance is always ≥ 1.0 (leaderValue / median, with leaderValue
+            // being the maximum of a set whose median is ≤ it). The template uses this to
+            // decide whether to display the "× la médiane" annotation.
+
+            // Preferred fallback: best field scorer
+            var topFieldPlayer = players
                 .Where(p => !p.IsGoalkeeper)
                 .OrderByDescending(p => p.TotalGoals)
                 .ThenBy(p => p.PlayerId)
                 .FirstOrDefault();
 
-            if (topScorer == null)
-                return null;
+            if (topFieldPlayer != null)
+                return new LegendsTheLegend(
+                    Player:         topFieldPlayer,
+                    Category:       LegendsCategory.Scorers,
+                    Value:          topFieldPlayer.TotalGoals,
+                    Unit:           "buts",
+                    DominanceRatio: 0.0,
+                    Context:        BuildTheLegendChips(topFieldPlayer, LegendsCategory.Scorers));
+
+            // All-GK roster: fall back to top goalkeeper by save count
+            var topGk = players
+                .OrderByDescending(p => p.SaveCount)
+                .ThenBy(p => p.PlayerId)
+                .First(); // players.Count > 0 guaranteed at top of method
 
             return new LegendsTheLegend(
-                Player:         topScorer,
-                Category:       LegendsCategory.Scorers,
-                Value:          topScorer.TotalGoals,
-                Unit:           "buts",
+                Player:         topGk,
+                Category:       LegendsCategory.Goalkeepers,
+                Value:          topGk.SaveCount,
+                Unit:           "arrêts",
                 DominanceRatio: 0.0,
-                Context:        BuildTheLegendChips(topScorer));
+                Context:        BuildTheLegendChips(topGk, LegendsCategory.Goalkeepers));
         }
 
         var best = candidates
@@ -280,7 +301,7 @@ public static class LegendsBoardBuilder
             Value:          best.RawValue,
             Unit:           best.Unit,
             DominanceRatio: best.Dominance,
-            Context:        BuildTheLegendChips(best.Leader));
+            Context:        BuildTheLegendChips(best.Leader, best.Category));
     }
 
     private static double Median(IEnumerable<int> values)
@@ -293,7 +314,8 @@ public static class LegendsBoardBuilder
             : (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0;
     }
 
-    private static IReadOnlyList<LegendsMetricChip> BuildTheLegendChips(PlayerGlobalStatsDto p)
+    private static IReadOnlyList<LegendsMetricChip> BuildTheLegendChips(
+        PlayerGlobalStatsDto p, LegendsCategory category)
     {
         var chips = new List<LegendsMetricChip>();
 
@@ -304,13 +326,17 @@ public static class LegendsBoardBuilder
 
         if (p.IsGoalkeeper)
         {
-            chips.Add(new("% d'arrêts", GkRateChipValue(p)));
+            // "% d'arrêts" is omitted for a GK legend: the headline already tells the
+            // saves story via SaveCount. The rate would be redundant context.
+            if (category != LegendsCategory.Goalkeepers)
+                chips.Add(new("% d'arrêts", GkRateChipValue(p)));
             if (p.PenaltySaveCount > 0)
                 chips.Add(new("arrêts 7m", p.PenaltySaveCount.ToString()));
         }
         else
         {
-            if (p.AssistCount > 0)
+            // "passes" is omitted for an Assists legend: the headline already shows AssistCount.
+            if (p.AssistCount > 0 && category != LegendsCategory.Assists)
                 chips.Add(new("passes", p.AssistCount.ToString()));
             if (p.PenaltyGoalCount > 0)
                 chips.Add(new("buts 7m", p.PenaltyGoalCount.ToString()));
@@ -318,6 +344,6 @@ public static class LegendsBoardBuilder
                 chips.Add(new("7m obtenus", p.PenaltiesWonCount.ToString()));
         }
 
-        return chips.Take(5).ToList();
+        return chips.Take(5).ToList(); // invariant: at most 5 slots naturally (matchs+saisons+3)
     }
 }

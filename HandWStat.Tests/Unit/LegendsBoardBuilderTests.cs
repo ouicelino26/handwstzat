@@ -450,79 +450,90 @@ public class LegendsBoardBuilderTests
         Assert.True(board.TheLegend.Player.IsGoalkeeper);
 
         var chips = board.TheLegend.Context;
-        Assert.Equal(4, chips.Count); // matchs + saisons + % d'arrêts + arrêts 7m
+        // "% d'arrêts" is omitted: headline already tells the GK saves story
+        Assert.Equal(3, chips.Count); // matchs + saisons + arrêts 7m
         Assert.Equal("42", chips.Single(c => c.Label == "matchs").Value);
         Assert.Equal("5",  chips.Single(c => c.Label == "saisons").Value);
-        Assert.Equal("70 %", chips.Single(c => c.Label == "% d'arrêts").Value);
         Assert.Equal("7",  chips.Single(c => c.Label == "arrêts 7m").Value);
-        // Field-player chips must NOT appear
+        Assert.DoesNotContain(chips, c => c.Label == "% d'arrêts");
         Assert.DoesNotContain(chips, c => c.Label == "passes");
         Assert.DoesNotContain(chips, c => c.Label == "buts 7m");
     }
 
     [Fact]
-    public void TheLegend_SkipsCategory_BelowMinCategorySize()
+    public void TheLegend_FieldPlayerContext_ShowsPassesGoalsAndPenalties()
     {
-        // Scorers: 4 qualified (< MinCategorySize=5) → excluded
-        // Assists: 5 qualified                       → valid
+        // A scorer as The Legend exposes all five context chips (none zero).
+        var leader = MakePlayer(1, "Leader",
+            goals: 100, assists: 15, penaltyGoals: 3, penaltiesWon: 7,
+            matches: 50, seasons: 4);
+
         var players = new[]
         {
-            MakePlayer(1, "S1", goals: 50, assists: 0),
-            MakePlayer(2, "S2", goals: 10, assists: 0),
-            MakePlayer(3, "S3", goals:  8, assists: 0),
-            MakePlayer(4, "S4", goals:  6, assists: 0),
-            // 5th scorer absent → only 4 scorers qualify
-            MakePlayer(5, "A1", goals: 0, assists: 100),
-            MakePlayer(6, "A2", goals: 0, assists:  10),
-            MakePlayer(7, "A3", goals: 0, assists:   8),
-            MakePlayer(8, "A4", goals: 0, assists:   7),
-            MakePlayer(9, "A5", goals: 0, assists:   6),
+            leader,
+            MakePlayer(2, "P2", goals: 10),
+            MakePlayer(3, "P3", goals:  8),
+            MakePlayer(4, "P4", goals:  7),
+            MakePlayer(5, "P5", goals:  6),
         };
 
         var board = LegendsBoardBuilder.Build(players);
 
         Assert.NotNull(board.TheLegend);
-        Assert.Equal(LegendsCategory.Assists, board.TheLegend.Category);
-        Assert.Equal(5, board.TheLegend.Player.PlayerId);
-        Assert.Equal(100, board.TheLegend.Value);
+        Assert.Equal(1, board.TheLegend.Player.PlayerId);
+        Assert.Equal(LegendsCategory.Scorers, board.TheLegend.Category);
+
+        var chips = board.TheLegend.Context;
+        Assert.Equal(5, chips.Count); // matchs + saisons + passes + buts 7m + 7m obtenus
+        Assert.Equal("50", chips.Single(c => c.Label == "matchs").Value);
+        Assert.Equal("4",  chips.Single(c => c.Label == "saisons").Value);
+        Assert.Equal("15", chips.Single(c => c.Label == "passes").Value);
+        Assert.Equal("3",  chips.Single(c => c.Label == "buts 7m").Value);
+        Assert.Equal("7",  chips.Single(c => c.Label == "7m obtenus").Value);
+        Assert.DoesNotContain(chips, c => c.Label == "% d'arrêts");
+        Assert.DoesNotContain(chips, c => c.Label == "arrêts 7m");
     }
 
     [Fact]
-    public void TheLegend_SkipsCategory_WhenMedianIsZero()
+    public void TheLegend_SkipsCategory_BelowMinCategorySize()
     {
-        // 10 non-GK players with goals=0 → 0 qualified in Scorers → median of empty list = 0 → skipped
-        // Assists: 5 players with positive assists → qualifies
+        // Scorers: LegendsBoardBuilder.MinCategorySize - 1 qualified → excluded even though
+        // their dominance (200/2=100) would be highest of all categories.
+        // Only with the size guard excluded does Assists (10/5=2.0) win.
+        Assert.True(4 < LegendsBoardBuilder.MinCategorySize,
+            "Setup invariant: 4 scorer qualifiers must be below MinCategorySize");
+
         var players = new[]
         {
-            MakePlayer(1,  "F1",  goals: 0),
-            MakePlayer(2,  "F2",  goals: 0),
-            MakePlayer(3,  "F3",  goals: 0),
-            MakePlayer(4,  "F4",  goals: 0),
-            MakePlayer(5,  "F5",  goals: 0),
-            MakePlayer(6,  "F6",  goals: 0),
-            MakePlayer(7,  "F7",  goals: 0),
-            MakePlayer(8,  "F8",  goals: 0),
-            MakePlayer(9,  "F9",  goals: 0),
-            MakePlayer(10, "F10", goals: 0),
-            MakePlayer(11, "A1",  goals: 0, assists: 80),
-            MakePlayer(12, "A2",  goals: 0, assists: 10),
-            MakePlayer(13, "A3",  goals: 0, assists:  8),
-            MakePlayer(14, "A4",  goals: 0, assists:  7),
-            MakePlayer(15, "A5",  goals: 0, assists:  6),
+            // 4 scorers — high dominance (200/2=100) but below MinCategorySize
+            MakePlayer(1, "SHigh", goals: 200, assists: 0),
+            MakePlayer(2, "S2",   goals:   2, assists: 0),
+            MakePlayer(3, "S3",   goals:   2, assists: 0),
+            MakePlayer(4, "S4",   goals:   2, assists: 0),
+            // 5 assisters — lower dominance (10/5=2.0) but exactly MinCategorySize
+            MakePlayer(5, "A1",   goals: 0, assists: 10),
+            MakePlayer(6, "A2",   goals: 0, assists:  5),
+            MakePlayer(7, "A3",   goals: 0, assists:  5),
+            MakePlayer(8, "A4",   goals: 0, assists:  5),
+            MakePlayer(9, "A5",   goals: 0, assists:  5),
         };
 
         var board = LegendsBoardBuilder.Build(players);
 
         Assert.NotNull(board.TheLegend);
+        // Scorers excluded; Assists wins despite lower dominance
         Assert.Equal(LegendsCategory.Assists, board.TheLegend.Category);
-        Assert.Equal(11, board.TheLegend.Player.PlayerId);
-        Assert.Equal(80, board.TheLegend.Value);
+        Assert.Equal(5, board.TheLegend.Player.PlayerId);
+        Assert.Equal(10, board.TheLegend.Value);
     }
 
     [Fact]
     public void TheLegend_FallsBackToTopScorer_WhenNoCategoryQualifies()
     {
-        // Only 3 field players (< MinCategorySize=5) → no category qualifies → fallback to top scorer
+        // Only 3 field players (< MinCategorySize) → no category qualifies → fallback
+        Assert.True(3 < LegendsBoardBuilder.MinCategorySize,
+            "Setup invariant: 3 qualifiers must be below MinCategorySize");
+
         var players = new[]
         {
             MakePlayer(1, "P1", goals: 100),
@@ -537,6 +548,73 @@ public class LegendsBoardBuilderTests
         Assert.Equal(1, board.TheLegend.Player.PlayerId);
         Assert.Equal(100, board.TheLegend.Value);
         Assert.Equal(0.0, board.TheLegend.DominanceRatio);
+    }
+
+    [Fact]
+    public void TheLegend_FallsBackToTopGoalkeeper_WhenAllPlayersAreGoalkeepers()
+    {
+        // 3 GKs (< MinCategorySize) and no field players — all categories exclude.
+        // The card must NOT disappear: fallback should designate the top GK.
+        Assert.True(3 < LegendsBoardBuilder.MinCategorySize,
+            "Setup invariant: 3 GK qualifiers must be below MinCategorySize");
+
+        var players = new[]
+        {
+            MakePlayer(1, "GK1", isGoalkeeper: true, saves: 40),
+            MakePlayer(2, "GK2", isGoalkeeper: true, saves: 20),
+            MakePlayer(3, "GK3", isGoalkeeper: true, saves: 10),
+        };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.NotNull(board.TheLegend);
+        Assert.Equal(LegendsCategory.Goalkeepers, board.TheLegend.Category);
+        Assert.Equal(1, board.TheLegend.Player.PlayerId);
+        Assert.Equal(40, board.TheLegend.Value);
+        Assert.Equal(0.0, board.TheLegend.DominanceRatio);
+    }
+
+    [Fact]
+    public void TheLegend_ContextChip_OmitsLeaderMetricWhenRedundant()
+    {
+        // Case A: Assister as Legend → "passes" chip absent (headline already shows AssistCount)
+        var assistLeader = MakePlayer(1, "AL",
+            goals: 0, assists: 100, penaltiesWon: 5, matches: 30, seasons: 3);
+        var assists5 = new[]
+        {
+            assistLeader,
+            MakePlayer(2, "A2", goals: 0, assists: 10),
+            MakePlayer(3, "A3", goals: 0, assists:  8),
+            MakePlayer(4, "A4", goals: 0, assists:  7),
+            MakePlayer(5, "A5", goals: 0, assists:  6),
+        };
+        var boardA = LegendsBoardBuilder.Build(assists5);
+        Assert.NotNull(boardA.TheLegend);
+        Assert.Equal(LegendsCategory.Assists, boardA.TheLegend.Category);
+        Assert.Equal(100, boardA.TheLegend.Value);
+        Assert.DoesNotContain(boardA.TheLegend.Context, c => c.Label == "passes");
+        // Other chips still present
+        Assert.Equal("5", boardA.TheLegend.Context.Single(c => c.Label == "7m obtenus").Value);
+
+        // Case B: GK as Legend → "% d'arrêts" chip absent (headline already tells the saves story)
+        var gkLeader = MakePlayer(6, "GK",
+            isGoalkeeper: true, saves: 60, penaltySaves: 4,
+            shotsFaced: LegendsBoardBuilder.MinShotsFacedSample + 10, matches: 25, seasons: 2);
+        gkLeader.GoalkeeperSaveRate = 70.0;
+        var gks5 = new[]
+        {
+            gkLeader,
+            MakePlayer(7,  "GK2", isGoalkeeper: true, saves: 3),
+            MakePlayer(8,  "GK3", isGoalkeeper: true, saves: 2),
+            MakePlayer(9,  "GK4", isGoalkeeper: true, saves: 2),
+            MakePlayer(10, "GK5", isGoalkeeper: true, saves: 1),
+        };
+        var boardB = LegendsBoardBuilder.Build(gks5);
+        Assert.NotNull(boardB.TheLegend);
+        Assert.Equal(LegendsCategory.Goalkeepers, boardB.TheLegend.Category);
+        Assert.DoesNotContain(boardB.TheLegend.Context, c => c.Label == "% d'arrêts");
+        // "arrêts 7m" is not a duplicate: it is a distinct stat
+        Assert.Equal("4", boardB.TheLegend.Context.Single(c => c.Label == "arrêts 7m").Value);
     }
 
     [Fact]
