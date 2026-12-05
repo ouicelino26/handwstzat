@@ -325,7 +325,7 @@ public class LegendsBoardBuilderTests
     public void Build_GoalkeeperSaveRateChip_ShowsDash_BelowMinShotsFacedSample()
     {
         // MINEUR 6: MinShotsFacedSample must be anchored by a test, as MinShotSample is.
-        // shotsFaced below MinShotsFacedSample → chip label "% d'arrêts" shows "—"
+        // shotsFaced below MinShotsFacedSample → quality Low → chip "réussite" shows "—"
         var gk = MakePlayer(1, "GK", isGoalkeeper: true, saves: 10,
             shotsFaced: LegendsBoardBuilder.MinShotsFacedSample - 1);
         gk.GoalkeeperSaveRate = 55.0;
@@ -333,7 +333,7 @@ public class LegendsBoardBuilderTests
         var board = LegendsBoardBuilder.Build(new[] { gk });
         var chips = board.Categories[LegendsCategory.Goalkeepers].Rows[0].Context;
 
-        var rateChip = chips.Single(c => c.Label == "% d'arrêts");
+        var rateChip = chips.Single(c => c.Label == "réussite");
         Assert.Equal("—", rateChip.Value);
     }
 
@@ -455,7 +455,7 @@ public class LegendsBoardBuilderTests
         Assert.Equal("42", chips.Single(c => c.Label == "matchs").Value);
         Assert.Equal("5",  chips.Single(c => c.Label == "saisons").Value);
         Assert.Equal("7",  chips.Single(c => c.Label == "arrêts 7m").Value);
-        Assert.DoesNotContain(chips, c => c.Label == "% d'arrêts");
+        Assert.DoesNotContain(chips, c => c.Label == "réussite");
         Assert.DoesNotContain(chips, c => c.Label == "passes");
         Assert.DoesNotContain(chips, c => c.Label == "buts 7m");
     }
@@ -490,7 +490,7 @@ public class LegendsBoardBuilderTests
         Assert.Equal("15", chips.Single(c => c.Label == "passes").Value);
         Assert.Equal("3",  chips.Single(c => c.Label == "buts 7m").Value);
         Assert.Equal("7",  chips.Single(c => c.Label == "7m obtenus").Value);
-        Assert.DoesNotContain(chips, c => c.Label == "% d'arrêts");
+        Assert.DoesNotContain(chips, c => c.Label == "réussite");
         Assert.DoesNotContain(chips, c => c.Label == "arrêts 7m");
     }
 
@@ -596,7 +596,7 @@ public class LegendsBoardBuilderTests
         // Other chips still present
         Assert.Equal("5", boardA.TheLegend.Context.Single(c => c.Label == "7m obtenus").Value);
 
-        // Case B: GK as Legend → "% d'arrêts" chip absent (headline already tells the saves story)
+        // Case B: GK as Legend → "réussite" chip absent (headline already tells the saves story)
         var gkLeader = MakePlayer(6, "GK",
             isGoalkeeper: true, saves: 60, penaltySaves: 4,
             shotsFaced: LegendsBoardBuilder.MinShotsFacedSample + 10, matches: 25, seasons: 2);
@@ -612,7 +612,7 @@ public class LegendsBoardBuilderTests
         var boardB = LegendsBoardBuilder.Build(gks5);
         Assert.NotNull(boardB.TheLegend);
         Assert.Equal(LegendsCategory.Goalkeepers, boardB.TheLegend.Category);
-        Assert.DoesNotContain(boardB.TheLegend.Context, c => c.Label == "% d'arrêts");
+        Assert.DoesNotContain(boardB.TheLegend.Context, c => c.Label == "réussite");
         // "arrêts 7m" is not a duplicate: it is a distinct stat
         Assert.Equal("4", boardB.TheLegend.Context.Single(c => c.Label == "arrêts 7m").Value);
     }
@@ -662,6 +662,40 @@ public class LegendsBoardBuilderTests
         Assert.Equal(10, board2.TheLegend.Player.PlayerId);
         Assert.Equal(LegendsCategory.Assists, board2.TheLegend.Category);
         Assert.Equal(50, board2.TheLegend.Value);
+    }
+
+    [Fact]
+    public void Build_GoalkeeperRateChip_ConcatenatedValueAndLabel_ContainsSinglePercent()
+    {
+        // Regression guard: chip Value="65.5 %" and Label="réussite" must join as
+        // "65.5 % réussite" (one "%"). The old Label "% d'arrêts" produced "65.5 % % d'arrêts".
+        var gk = MakePlayer(1, "GK", isGoalkeeper: true, saves: 20,
+            shotsFaced: LegendsBoardBuilder.MinShotsFacedSample + 10);
+        gk.GoalkeeperSaveRate = 65.5;
+
+        var board = LegendsBoardBuilder.Build(new[] { gk });
+        var rateChip = board.Categories[LegendsCategory.Goalkeepers].Rows[0].Context
+            .Single(c => c.Label == "réussite");
+
+        var rendered = $"{rateChip.Value} {rateChip.Label}";
+        Assert.Equal(1, rendered.Count(c => c == '%'));
+    }
+
+    [Fact]
+    public void Build_GoalkeeperSaveRateChip_ShowsRate_AtExactMinShotsFacedSample()
+    {
+        // Boundary test: sampleCount == MinShotsFacedSample is strictly above threshold
+        // (policy uses <, not <=) → chip must show the rate, not "—".
+        // A mutation of < to <= in the quality policy would make this fail.
+        var gk = MakePlayer(1, "GK", isGoalkeeper: true, saves: 20,
+            shotsFaced: LegendsBoardBuilder.MinShotsFacedSample);
+        gk.GoalkeeperSaveRate = 72.0;
+
+        var board = LegendsBoardBuilder.Build(new[] { gk });
+        var rateChip = board.Categories[LegendsCategory.Goalkeepers].Rows[0].Context
+            .Single(c => c.Label == "réussite");
+
+        Assert.Equal("72 %", rateChip.Value);
     }
 
     // ── Record Book tests (Task 6) ───────────────────────────────────────────────

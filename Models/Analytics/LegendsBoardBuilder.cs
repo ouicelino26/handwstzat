@@ -287,7 +287,7 @@ public static class LegendsBoardBuilder
                 break;
 
             case LegendsCategory.Goalkeepers:
-                chips.Add(new("% d'arrêts", GkRateChipValue(p)));
+                chips.Add(new("réussite", GkRateChipValue(p)));
                 if (p.PenaltySaveCount > 0)
                     chips.Add(new("arrêts 7m", p.PenaltySaveCount.ToString()));
                 break;
@@ -453,10 +453,11 @@ public static class LegendsBoardBuilder
 
         if (p.IsGoalkeeper)
         {
-            // "% d'arrêts" is omitted for a GK legend: the headline already tells the
-            // saves story via SaveCount. The rate would be redundant context.
+            // "réussite" (save-rate chip) is omitted for a GK legend in Goalkeepers
+            // category: the headline already tells the saves story via SaveCount.
+            // The rate is included when the GK leads a different category (e.g. Assists).
             if (category != LegendsCategory.Goalkeepers)
-                chips.Add(new("% d'arrêts", GkRateChipValue(p)));
+                chips.Add(new("réussite", GkRateChipValue(p)));
             if (p.PenaltySaveCount > 0)
                 chips.Add(new("arrêts 7m", p.PenaltySaveCount.ToString()));
         }
