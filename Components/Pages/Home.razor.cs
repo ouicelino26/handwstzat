@@ -325,13 +325,11 @@ public class HomeBase : ComponentBase, IDisposable
         {
             ScopeService.Update(new AnalysisScopeSnapshot(
                 [..Filters.CompetitionIds],
-                Filters.CompetitionIds.Count > 0
-                    ? [AvailableCompetitions.FirstOrDefault(c => c.CompetitionId == Filters.CompetitionIds[0])?.CompetitionName ?? ""]
-                    : [],
+                [..Filters.CompetitionIds.Select(id =>
+                    AvailableCompetitions.FirstOrDefault(c => c.CompetitionId == id)?.CompetitionName ?? "")],
                 [..Filters.TeamIds],
-                Filters.TeamIds.Count > 0
-                    ? [AvailableTeams.FirstOrDefault(t => t.TeamId == Filters.TeamIds[0])?.TeamName ?? ""]
-                    : [],
+                [..Filters.TeamIds.Select(id =>
+                    AvailableTeams.FirstOrDefault(t => t.TeamId == id)?.TeamName ?? "")],
                 [],                     // PositionIds — not propagated through global scope
                 [..Filters.Seasons],
                 [..Filters.Days],

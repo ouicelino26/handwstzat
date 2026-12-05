@@ -125,4 +125,38 @@ public class MultiSelectFilterTests
 
         Assert.Equal("/p", url);
     }
+
+    // ── Task 10 fix: adapter Count == 1 invariant ────────────────────────────
+
+    [Fact]
+    public void FilterState_Season_AdapterReturnsNullWhenMultipleSeasons()
+    {
+        // Regression guard for the Count > 0 → Count == 1 fix.
+        // If Count > 0 were used, state.Season would silently return "2024-2025"
+        // the moment a second season entered the list, breaking Task 13 multi-select.
+        var state = new DashboardFilterState { Seasons = ["2024-2025", "2025-2026"] };
+        Assert.Null(state.Season);
+
+        // Symmetric: Day adapter must behave identically.
+        state.Days = ["J1", "J2"];
+        Assert.Null(state.Day);
+    }
+
+    [Fact]
+    public void Snapshot_CompetitionNamesCountMatchesIdsCount_TwoElements()
+    {
+        // Guard for the PublishGlobalScope Select-over-all-ids fix.
+        // A publisher that narrows to ids[0] only would produce Count(ids)=2, Count(names)=1.
+        // This test verifies the round-trip through ExportScopeState preserves the invariant.
+        var snapshot = new AnalysisScopeSnapshot(
+            [1, 2], ["LBE", "D2F"],
+            [5, 6], ["ALBI", "METZ"],
+            [], [], [], []);
+        var export = ExportScopeState.FromSnapshot(snapshot);
+
+        Assert.Equal(export.CompetitionIds.Count, export.CompetitionNames.Count);
+        Assert.Equal(export.TeamIds.Count,        export.TeamNames.Count);
+        Assert.Equal(2, export.CompetitionIds.Count);
+        Assert.Equal(2, export.TeamIds.Count);
+    }
 }

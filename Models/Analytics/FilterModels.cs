@@ -27,13 +27,13 @@ public sealed class DashboardFilterState
 
     public string? Season
     {
-        get => Seasons.Count > 0 ? Seasons[0] : null;
+        get => Seasons.Count == 1 ? Seasons[0] : null;
         set { Seasons.Clear(); if (!string.IsNullOrWhiteSpace(value)) Seasons.Add(value); }
     }
 
     public string? Day
     {
-        get => Days.Count > 0 ? Days[0] : null;
+        get => Days.Count == 1 ? Days[0] : null;
         set { Days.Clear(); if (!string.IsNullOrWhiteSpace(value)) Days.Add(value); }
     }
 
