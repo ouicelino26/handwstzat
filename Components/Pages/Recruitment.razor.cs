@@ -417,6 +417,10 @@ public class RecruitmentBase : ComponentBase, IDisposable
             // raw-rows cache for this scope, so this reads that cache and issues no
             // request; only a scope change landing between the two calls could make it
             // fetch, and the result of such a load is discarded by the check below.
+            // Keep it here, right behind GetModelAsync, and keep it the module's only
+            // caller: that adjacency is the whole reason it is cache-served, and the same
+            // line moved to a UI toggle would make a no-network interaction fetch again
+            // and silently undo Task 9's one-load-per-scope guarantee.
             IReadOnlyList<RecruitmentSourceRow> rows = await RecruitmentService.GetRawAsync(token);
 
             if (!IsCurrent())

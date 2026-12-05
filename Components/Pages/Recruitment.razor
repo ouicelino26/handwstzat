@@ -265,9 +265,10 @@
                                                        SelectedClusterId="@SelectedClusterId"
                                                        SelectionCleared="ClearSelectedCluster" />
 
-                                @* Rendered unconditionally, so BuildCards runs once per
-                                   render: the list is empty exactly when the map above
-                                   shows its state card, and an empty grid shows nothing. *@
+                                @* Rendered unconditionally: the list is empty exactly when
+                                   the map above shows its state card, and an empty grid
+                                   shows nothing.  ProfileCards is memoised, so a render
+                                   that changed none of its three inputs rebuilds no card. *@
                                 <div class="recruitment-profiles__cards">
                                     @foreach (var card in ProfileCards)
                                     {
@@ -327,13 +328,43 @@
             ? id
             : null;
 
+    // What the cards were built from.  BuildCards walks the whole cohort and allocates a
+    // card graph, so it is memoised on the same three inputs RecruitmentClusterMap
+    // memoises BuildPlot on (RecruitmentClusterMap.razor:213-228) — and on nothing else,
+    // because those three are the only parameters BuildCards reads.  Highlighting a
+    // profile moves SelectedClusterId alone and so costs nothing in either path.
+    private IReadOnlyList<RecruitmentClusterCardModel> _profileCards = [];
+    private RecruitmentModel? _cardsFromModel;
+    private IReadOnlyDictionary<int, PlayerGlobalStatsDto>? _cardsFromDirectory;
+    private int? _cardsFromHighlightTeamId;
+    private bool _cardsBuilt;
+
     /// <summary>
     /// One card per profile, in the canonical order the model carries.  Empty when the
     /// model has no clustering this view can show, which is also when the map renders its
     /// own state card.
     /// </summary>
-    private IReadOnlyList<RecruitmentClusterCardModel> ProfileCards =>
-        RecruitmentProfilesView.BuildCards(Model, HighlightTeamId, PlayerDirectory);
+    private IReadOnlyList<RecruitmentClusterCardModel> ProfileCards
+    {
+        get
+        {
+            if (_cardsBuilt
+                && ReferenceEquals(Model, _cardsFromModel)
+                && ReferenceEquals(PlayerDirectory, _cardsFromDirectory)
+                && _cardsFromHighlightTeamId == HighlightTeamId)
+            {
+                return _profileCards;
+            }
+
+            _cardsFromModel = Model;
+            _cardsFromDirectory = PlayerDirectory;
+            _cardsFromHighlightTeamId = HighlightTeamId;
+            _cardsBuilt = true;
+            _profileCards = RecruitmentProfilesView.BuildCards(Model, HighlightTeamId, PlayerDirectory);
+
+            return _profileCards;
+        }
+    }
 
     private void ToggleSelectedCluster(int clusterId) =>
         _selectedClusterId = SelectedClusterId == clusterId ? null : clusterId;

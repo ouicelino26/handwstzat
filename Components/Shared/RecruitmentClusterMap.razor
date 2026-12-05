@@ -21,7 +21,14 @@
       ordinary buttons and links.
     - The cards carry everything the plot shows (profile, effectif, position on
       both axes, every axis score, representatives, players of the followed team)
-      and more, so they are a complete non-visual path to the same data.
+      and more, so they are a complete non-visual path to the same data.  What the
+      plot singles out, the text names: the followed team's markers are gated on
+      HighlightTeamId through the points themselves, never on a team NAME the scope
+      may not have resolved.
+    - This section's heading is an h3 on purpose: the page's h1 is the scene heading
+      and the h2 is the cohort bar's scope heading (RecruitmentCohortBar.razor:24),
+      which the page renders in every authenticated state (Recruitment.razor:38), so
+      the ready page runs h1 → h2 → h3 → h4 with no skipped level.
    ───────────────────────────────────────────────────────────────────────────── *@
 
 @if (Plot is null)
@@ -149,12 +156,13 @@ else
             </p>
         }
 
-        @* Only shown when such a marker is actually on the plot, so the legend never
-           describes something the reader cannot find. *@
-        @if (!string.IsNullOrWhiteSpace(HighlightTeamName) && HasFollowedPoints)
+        @* Gated on the markers actually being on the plot, and on nothing else: they are
+           drawn from HighlightTeamId, which the global scope can carry without a name, so
+           a name-gated note would leave the plot enlarging a group no text names. *@
+        @if (HasFollowedPoints)
         {
             <p class="recruitment-map__note">
-                Les joueuses de <strong>@HighlightTeamName</strong> portent un marqueur plus grand,
+                Les joueuses de <strong>@FollowedTeamLabel</strong> portent un marqueur plus grand,
                 avec un contour contraste. L'equipe suivie ne reduit pas la cohorte.
             </p>
         }
@@ -175,6 +183,11 @@ else
     /// <summary>Team selected in the global scope. It marks players; it never filters them.</summary>
     [Parameter] public int? HighlightTeamId { get; set; }
 
+    /// <summary>
+    /// Name of that team when the scope has one.  Label only: the note below the plot is
+    /// gated on the markers, never on this name, because the scope can carry a team id
+    /// whose name it could not resolve (Recruitment.razor.cs:282).
+    /// </summary>
     [Parameter] public string? HighlightTeamName { get; set; }
 
     /// <summary>
@@ -218,6 +231,14 @@ else
     private bool HasFollowedPoints =>
         Plot is not null
         && Plot.Series.Any(series => series.Points.Any(point => point.IsHighlightTeam));
+
+    /// <summary>
+    /// How the note names the followed team: by name when the scope resolved one, and as
+    /// "l'equipe suivie" when it did not.  The enlarged markers exist either way, so the
+    /// name decides the wording and never whether the note appears.
+    /// </summary>
+    private string FollowedTeamLabel =>
+        string.IsNullOrWhiteSpace(HighlightTeamName) ? "l'equipe suivie" : HighlightTeamName!;
 
     private RecruitmentPlotSeries? SelectedSeries =>
         SelectedClusterId is { } id

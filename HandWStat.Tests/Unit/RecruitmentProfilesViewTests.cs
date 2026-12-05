@@ -18,16 +18,26 @@ namespace HandWStat.Tests.Unit;
 //    fixed divisor gives a different number there and fails.
 //  - AxisLabels: labels swapped between the two axes or between the two
 //    populations, and an axis left without a label.
-//  - ClusterColor: a palette with duplicates (two clusters indistinguishable), a
-//    colour that is not a colour, or a colour that depends on anything other than
-//    the canonical id.
+//  - ClusterMarkers: a palette or a shape table with duplicates (two clusters
+//    indistinguishable), fewer markers than the selector's MaxK, a colour that is
+//    not a colour, an SVG path with a decimal comma, and an id outside the table
+//    mapped by anything other than the Euclidean remainder.
 //  - RepresentativePlayers: the view re-ranking Task 7's representatives — by
 //    PlayerId or by name — instead of surfacing them in the order given.  The
 //    fixture's nearest-first order is deliberately neither of those two orders.
 //  - ClusterCard: a heading built from the cluster number ("Profil 2") instead of
 //    the profile name, or an axis shown by its internal code.
-//  - ProfilesView_WithoutValidClustering: the defensive guard dropped, in which
-//    case building the plot throws instead of returning null.
+//  - ProfilesView_WithoutValidClustering: the defensive guard dropped.  The
+//    readings then fail in three different ways — Scaled.Values one row short
+//    throws out of BuildPlot's row loop, a short CentroidZ throws out of
+//    ComputeAxes, AxisScores missing a plotted axis throws out of BuildCards'
+//    indexing, and ClusterOfRow one row short throws nothing at all: BuildPlot
+//    would return a plot silently missing that row without counting it unplotted.
+//    The test therefore asserts IsPlottable, BuildPlot and BuildCards together,
+//    which is what catches the silent reading too.
+//  - FollowedTeam_IsCarriedByIdAlone: the followed team made to depend on a team
+//    NAME.  The markers come from the id, which the scope can supply with no name
+//    at all, so the count and the listed players must come from the id too.
 //
 // The fixtures are hand-built models, not service output, so they do not have to
 // clear the service-level cohort floor (30 eligible); the view never re-checks it.
@@ -206,8 +216,16 @@ public partial class RecruitmentProfilesViewTests
         }
     }
 
+    /// <summary>
+    /// What the marker table guarantees: one distinct colour, shape, shape name and SVG
+    /// path per canonical cluster id, enough of them for every k the selector can return,
+    /// and a defined mapping for an id outside the table.  Colour and shape are pure
+    /// functions of that id — the signature leaves nothing else they could depend on —
+    /// so stability for a given model follows from the canonical id being stable, which
+    /// is ClusterLabeler.CanonicalOrder's own guarantee and is tested there.
+    /// </summary>
     [Fact]
-    public void ClusterColor_IsStableForSameCanonicalId()
+    public void ClusterMarkers_AreDistinctPerCanonicalId()
     {
         int markers = RecruitmentProfilesView.MarkerCount;
 
@@ -240,19 +258,14 @@ public partial class RecruitmentProfilesViewTests
             Assert.DoesNotContain(",", marker.Path, StringComparison.Ordinal);
         });
 
-        // Stable: the same id gives the same marker whatever order the ids are asked in,
-        // so nothing in the mapping depends on call order or on cached state.
-        for (int id = markers - 1; id >= 0; id--)
-        {
-            Assert.Equal(ascending[id].Color, RecruitmentProfilesView.ClusterColor(id));
-            Assert.Equal(ascending[id].Shape, RecruitmentProfilesView.ClusterShape(id));
-            Assert.Equal(ascending[id].Name, RecruitmentProfilesView.ClusterShapeName(id));
-        }
-
-        // Out-of-range ids — which no model produces — still map deterministically rather
-        // than throwing.
+        // Ids outside the table — which no model produces, but which a caller could pass —
+        // map by Euclidean remainder rather than throwing: id = markers wraps to the first
+        // marker and -1 to the last, which an Abs-then-modulo would get wrong.
         Assert.Equal(ascending[0].Color, RecruitmentProfilesView.ClusterColor(markers));
         Assert.Equal(ascending[markers - 1].Color, RecruitmentProfilesView.ClusterColor(-1));
+        Assert.Equal(ascending[markers - 1].Shape, RecruitmentProfilesView.ClusterShape(-1));
+        Assert.Equal(ascending[markers - 1].Name, RecruitmentProfilesView.ClusterShapeName(-1));
+        Assert.Equal(ascending[markers - 1].Path, RecruitmentProfilesView.MarkerPath(-1));
     }
 
     [Fact]
@@ -368,8 +381,10 @@ public partial class RecruitmentProfilesViewTests
             // K chosen but no profile: nothing to draw and nothing to name.
             valid with { Profiles = [] },
 
-            // Parallel arrays that disagree. Without the guard, projecting row by row runs
-            // off the end of one of them, so a dropped check surfaces here as a throw.
+            // Parallel arrays that disagree, and they fail differently without the guard:
+            // one row fewer in ClusterOfRow drops the ninth player from the plot silently,
+            // without counting her unplotted, while one row fewer in Scaled.Values throws
+            // out of the row loop. IsPlottable rejects both.
             valid with { ClusterOfRow = valid.ClusterOfRow[..^1] },
             valid with { Scaled = valid.Scaled with { Values = valid.Scaled.Values[..^1] } },
 
@@ -381,9 +396,11 @@ public partial class RecruitmentProfilesViewTests
                     .ToList()
             },
 
-            // Axis scores that do not carry the plotted axes — a field model holding a
-            // goalkeeper's axes. Without the guard the cards would print the cohort mean
-            // for both, i.e. a 0 standing in for a missing reading.
+            // A plotted axis missing from the profile's own scores: DEFENSIVE_VOLUME, the
+            // field X axis, dropped from a field model's AxisScores. Without the guard
+            // BuildCards' AxisScores[xCode] throws, and the only other way out would be a
+            // TryGetValue default of 0.0 — the cohort mean standing in for a reading that
+            // is absent.
             valid with
             {
                 Profiles = valid.Profiles
@@ -403,6 +420,86 @@ public partial class RecruitmentProfilesViewTests
             Assert.Null(RecruitmentProfilesView.BuildPlot(model, HighlightTeamId, directory));
             Assert.Empty(RecruitmentProfilesView.BuildCards(model, HighlightTeamId, directory));
         }
+    }
+
+    /// <summary>
+    /// The followed team is carried by its id alone.  The map enlarges and outlines these
+    /// players from <c>highlightTeamId</c>, and a global scope can hold a team id whose
+    /// name it never resolved — a deep link to a team outside the loaded list — so the
+    /// plot's text alternative and the cards' listing must both come from the id.  Were
+    /// either gated on a name, the plot would single out a group that nothing on the page
+    /// names, which is the one thing the cards exist to prevent.
+    /// The markup's own gates are not reachable from here: this project links sources and
+    /// declares no bUnit, so no .razor is rendered by any test.
+    /// </summary>
+    [Fact]
+    public void FollowedTeam_IsCarriedByIdAlone_WithoutATeamName()
+    {
+        var (model, named) = FieldFixture();
+
+        // Same cohort, same team ids, but no team NAME anywhere: the state a deep-linked
+        // team outside AvailableTeams produces.
+        IReadOnlyDictionary<int, PlayerGlobalStatsDto> anonymous = named.ToDictionary(
+            entry => entry.Key,
+            entry => new PlayerGlobalStatsDto
+            {
+                PlayerId = entry.Value.PlayerId,
+                FullName = entry.Value.FullName,
+                TeamId = entry.Value.TeamId,
+                TeamName = null
+            });
+
+        RecruitmentPlotModel? plot = RecruitmentProfilesView.BuildPlot(model, HighlightTeamId, anonymous);
+        Assert.NotNull(plot);
+
+        int[] followed = plot!.Series
+            .SelectMany(series => series.Points)
+            .Where(point => point.IsHighlightTeam)
+            .Select(point => point.PlayerId)
+            .Order()
+            .ToArray();
+
+        // The three fixture rows on the followed team, marked from the id with no name.
+        Assert.Equal(new[] { 102, 104, 106 }, followed);
+
+        // The text alternative reports them, and names the team as "l'equipe suivie"
+        // because no name reaches this layer at all.
+        Assert.Contains("3 joueuses de l'equipe suivie", plot.Description, StringComparison.Ordinal);
+
+        // And the cards list them, so every marked point is named somewhere.
+        IReadOnlyList<RecruitmentClusterCardModel> cards =
+            RecruitmentProfilesView.BuildCards(model, HighlightTeamId, anonymous);
+
+        int[] listed = cards
+            .SelectMany(card => card.HighlightTeamMembers)
+            .Select(member => member.PlayerId)
+            .Order()
+            .ToArray();
+
+        Assert.Equal(followed, listed);
+        Assert.All(
+            cards.SelectMany(card => card.HighlightTeamMembers),
+            member =>
+            {
+                Assert.True(member.IsHighlightTeam);
+                Assert.Null(member.TeamName);
+                Assert.Equal(anonymous[member.PlayerId].FullName, member.Name);
+            });
+
+        // No team followed: nothing is marked and the description says nothing about one.
+        RecruitmentPlotModel? none = RecruitmentProfilesView.BuildPlot(model, null, anonymous);
+        Assert.NotNull(none);
+        Assert.DoesNotContain(none!.Series.SelectMany(series => series.Points), point => point.IsHighlightTeam);
+        Assert.DoesNotContain("equipe suivie", none.Description, StringComparison.Ordinal);
+        Assert.Empty(RecruitmentProfilesView.BuildCards(model, null, anonymous)
+            .SelectMany(card => card.HighlightTeamMembers));
+
+        // A team followed with no player in this cohort: still nothing marked, so the
+        // sentence stays out — it is gated on the markers, not on the id being set.
+        RecruitmentPlotModel? elsewhere = RecruitmentProfilesView.BuildPlot(model, 999, anonymous);
+        Assert.NotNull(elsewhere);
+        Assert.DoesNotContain(elsewhere!.Series.SelectMany(series => series.Points), point => point.IsHighlightTeam);
+        Assert.DoesNotContain("equipe suivie", elsewhere.Description, StringComparison.Ordinal);
     }
 
     // ── Fixtures ─────────────────────────────────────────────────────────────

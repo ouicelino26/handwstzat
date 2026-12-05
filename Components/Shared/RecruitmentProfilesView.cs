@@ -322,6 +322,11 @@ public static class RecruitmentProfilesView
             .ToList()
             .AsReadOnly();
 
+        // The marked points come from highlightTeamId alone — no team NAME reaches this
+        // layer — so the text alternative has to report them from the same count the
+        // markers are drawn from, and nothing about the followed team may hang on a name.
+        int followed = raw.Count(point => point.Highlight);
+
         return new RecruitmentPlotModel(
             series,
             xLabel,
@@ -330,7 +335,7 @@ public static class RecruitmentProfilesView
             ScaleY(0.0, minY, maxY),
             raw.Count,
             unplotted,
-            Describe(model, population, centroids, raw.Count, unplotted, xLabel, yLabel));
+            Describe(model, population, centroids, raw.Count, unplotted, followed, xLabel, yLabel));
     }
 
     private static bool IsHighlightTeam(
@@ -366,9 +371,11 @@ public static class RecruitmentProfilesView
 
     /// <summary>
     /// Text alternative for the SVG.  It names the axes and, for each profile, its
-    /// effectif and which side of the cohort mean it sits on.  No coordinate is
-    /// formatted here: the exact numbers are on the cards, and a number formatted in
-    /// this layer would be formatted outside the page's culture.
+    /// effectif and which side of the cohort mean it sits on, and it reports the
+    /// followed team's marked points — the plot must not distinguish a group no text
+    /// names.  The centroid z-scores it receives are read out as a side of the mean
+    /// rather than as numbers: the signed two-decimal readings are on the cards, each
+    /// next to the axis it measures.
     /// </summary>
     private static string Describe(
         RecruitmentModel model,
@@ -376,6 +383,7 @@ public static class RecruitmentProfilesView
         IReadOnlyDictionary<int, (double X, double Y)> centroids,
         int plotted,
         int unplotted,
+        int followed,
         string xLabel,
         string yLabel)
     {
@@ -401,6 +409,15 @@ public static class RecruitmentProfilesView
         {
             sentences.Add(
                 $"{unplotted} joueuses ne sont rattachees a aucun profil et ne sont pas tracees.");
+        }
+
+        // Only when such a marker is actually on the plot, and said without the team's
+        // name because this layer never receives one: the cards name these players.
+        if (followed > 0)
+        {
+            sentences.Add(
+                $"{followed} joueuses de l'equipe suivie portent un marqueur plus grand, "
+                + "avec un contour contraste ; les cartes les nomment.");
         }
 
         sentences.Add("Chaque profil est detaille dans les cartes qui suivent.");

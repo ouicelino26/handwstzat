@@ -105,36 +105,34 @@
         }
     </section>
 
-    @if (!string.IsNullOrWhiteSpace(HighlightTeamName))
+    @* Gated on the members, not on the team's name.  BuildCards fills
+       HighlightTeamMembers from the team ID, which is also what enlarges these same
+       players' markers on the map; the scope can carry that id without having resolved
+       a name, and a name-gated section would then leave the map singling out players
+       that no text on the page names.  The name only decides the heading's wording. *@
+    @if (Card.HighlightTeamMembers.Count > 0)
     {
         <section class="recruitment-card__block">
-            <h4>Joueuses de @HighlightTeamName dans ce profil</h4>
-            @if (Card.HighlightTeamMembers.Count == 0)
-            {
-                <p class="data-na">Aucune joueuse de cette equipe dans ce profil.</p>
-            }
-            else
-            {
-                <ul class="recruitment-card__players">
-                    @foreach (RecruitmentClusterMember member in Card.HighlightTeamMembers)
-                    {
-                        <li class="recruitment-card__player is-followed">
-                            <span class="recruitment-card__player-name">@member.Name</span>
-                            <span class="recruitment-card__player-team">@TeamOf(member)</span>
-                            <span class="recruitment-card__player-actions">
-                                <a class="ghost-button recruitment-card__action"
-                                   href="@DetailHref(member)">Detail</a>
-                                <button type="button"
-                                        class="ghost-button recruitment-card__action"
-                                        aria-label="@SimilarityLabel(member)"
-                                        @onclick="() => EmitSimilarityAsync(member.PlayerId)">
-                                    Similarite
-                                </button>
-                            </span>
-                        </li>
-                    }
-                </ul>
-            }
+            <h4>@FollowedTeamHeading</h4>
+            <ul class="recruitment-card__players">
+                @foreach (RecruitmentClusterMember member in Card.HighlightTeamMembers)
+                {
+                    <li class="recruitment-card__player is-followed">
+                        <span class="recruitment-card__player-name">@member.Name</span>
+                        <span class="recruitment-card__player-team">@TeamOf(member)</span>
+                        <span class="recruitment-card__player-actions">
+                            <a class="ghost-button recruitment-card__action"
+                               href="@DetailHref(member)">Detail</a>
+                            <button type="button"
+                                    class="ghost-button recruitment-card__action"
+                                    aria-label="@SimilarityLabel(member)"
+                                    @onclick="() => EmitSimilarityAsync(member.PlayerId)">
+                                Similarite
+                            </button>
+                        </span>
+                    </li>
+                }
+            </ul>
         </section>
     }
 
@@ -155,7 +153,11 @@
     /// <summary>True when the page is currently filtering the map on this profile.</summary>
     [Parameter] public bool IsSelected { get; set; }
 
-    /// <summary>Team followed in the global scope, when there is one.</summary>
+    /// <summary>
+    /// Name of the team followed in the global scope, when the scope resolved one.  It is
+    /// the heading's wording and nothing else: the block itself is gated on
+    /// <c>Card.HighlightTeamMembers</c>, so a missing name never hides a listed player.
+    /// </summary>
     [Parameter] public string? HighlightTeamName { get; set; }
 
     /// <summary>
@@ -172,6 +174,16 @@
     [Parameter] public EventCallback<int> SimilarityRequested { get; set; }
 
     private string HeadingId => $"recruitment-card-{Card.ClusterId}";
+
+    /// <summary>
+    /// Heading of the followed-team block: the team by name when the scope resolved one,
+    /// and "l'equipe suivie" when it did not.  Written as element content, so Razor
+    /// encodes the name like every other API string on this card.
+    /// </summary>
+    private string FollowedTeamHeading =>
+        string.IsNullOrWhiteSpace(HighlightTeamName)
+            ? "Joueuses de l'equipe suivie dans ce profil"
+            : $"Joueuses de {HighlightTeamName} dans ce profil";
 
     private string CardStyle => $"--cluster-color: {RecruitmentProfilesView.ClusterColor(Card.ClusterId)};";
 
