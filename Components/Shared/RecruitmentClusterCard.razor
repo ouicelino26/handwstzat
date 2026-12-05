@@ -110,10 +110,18 @@
        players' markers on the map; the scope can carry that id without having resolved
        a name, and a name-gated section would then leave the map singling out players
        that no text on the page names.  The name only decides the heading's wording. *@
-    @if (Card.HighlightTeamMembers.Count > 0)
+    @if (HighlightTeamId is not null)
     {
         <section class="recruitment-card__block">
             <h4>@FollowedTeamHeading</h4>
+            @if (Card.HighlightTeamMembers.Count == 0)
+            {
+                @* A followed team with nobody of this profile is a recruitment gap, which is
+                   the question this tool exists to answer.  Showing the section empty says
+                   "you have no player of this type"; hiding it would make the absence
+                   indistinguishable from the team simply not being followed. *@
+                <p class="recruitment-card__empty">Aucune joueuse de cette equipe dans ce profil.</p>
+            }
             <ul class="recruitment-card__players">
                 @foreach (RecruitmentClusterMember member in Card.HighlightTeamMembers)
                 {
@@ -152,6 +160,15 @@
 
     /// <summary>True when the page is currently filtering the map on this profile.</summary>
     [Parameter] public bool IsSelected { get; set; }
+
+    /// <summary>
+    /// Id of the team followed in the global scope, or null when no team is followed.
+    /// This gates the followed-team block, so the block appears for every profile once a
+    /// team is followed — including the profiles that team has nobody in, which is the
+    /// recruitment gap a coach is looking for.  Gating on the members instead would make
+    /// "no player of this type" indistinguishable from "no team followed".
+    /// </summary>
+    [Parameter] public int? HighlightTeamId { get; set; }
 
     /// <summary>
     /// Name of the team followed in the global scope, when the scope resolved one.  It is

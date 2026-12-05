@@ -806,3 +806,10 @@
         gap: 0.2rem;
     }
 }
+
+.recruitment-workspace ::deep .recruitment-card__empty {
+    margin: 0 0 0.4rem;
+    color: var(--text-muted);
+    font-size: 0.74rem;
+    line-height: 1.55;
+}
