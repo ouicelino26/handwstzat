@@ -848,7 +848,12 @@ public class LegendsBoardBuilderTests
         var scorer    = MakePlayer(1, "Scorer",    goals: 50, assists: 2, interceptions: 1, matches: 100, seasons: 3);
         var passer    = MakePlayer(2, "Passer",    goals: 5,  assists: 30, interceptions: 0, matches: 80,  seasons: 2);
         var defender  = MakePlayer(3, "Defender",  goals: 1,  assists: 1,  interceptions: 15, matches: 90,  seasons: 4);
-        var gk        = MakePlayer(4, "GK",        isGoalkeeper: true, saves: 25, matches: 70, seasons: 5,
+        // goals: 60 > scorer (50) and interceptions: 20 > defender (15):
+        // if either pool were widened to include GKs, GK would become the holder and
+        // the Holder assertion would fail — the same technique used in pool-scope tests 2–4.
+        var gk        = MakePlayer(4, "GK",        isGoalkeeper: true, saves: 25,
+                            goals: 60, interceptions: 20,
+                            matches: 70, seasons: 5,
                             shotsFaced: LegendsBoardBuilder.MinShotsFacedSample + 5);
         gk.GoalkeeperSaveRate = 65.0;
         var veteran   = MakePlayer(5, "Veteran",   goals: 10, assists: 20, interceptions: 3, matches: 120, seasons: 7);
