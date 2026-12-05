@@ -92,6 +92,21 @@ else if (Snapshot is not null)
                                 <small>@legend.Unit</small>
                             </div>
                         </div>
+                        @* The dominance gap is what earns this player the slot (spec §7.3),
+                           so it is stated right under her total. DominanceRatio == 0.0 is
+                           the builder's sentinel for "fallback pick, nothing computed" —
+                           a real dominance is always >= 1.0 — so printing it then would
+                           claim "0× la médiane", which is simply false. *@
+                        @if (legend.DominanceRatio > 0)
+                        {
+                            var legendCategoryNoun = board.Categories[legend.Category].Label.ToLowerInvariant();
+                            var legendDominance = legend.DominanceRatio.ToString("0.#", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) + "×";
+
+                            <p class="legend-the-one__dominance">
+                                <span class="legend-the-one__dominance-ratio">@legendDominance</span>
+                                <span class="legend-the-one__dominance-note">la médiane des @legendCategoryNoun</span>
+                            </p>
+                        }
                         <div class="legend-the-one__context">
                             @for (int ci = 0; ci < legend.Context.Count; ci++)
                             {
@@ -119,7 +134,19 @@ else if (Snapshot is not null)
                         {
                             var rank = i + 1;
                             var p = board.Podium[i];
+                            var podiumPhoto = PlayerPhotoAssetResolver.Resolve(p.PlayerPhoto, p.PlayerId, p.FullName, p.TeamName);
                             <div class="legend-podium__card legend-podium__card--rank-@rank" aria-label="@rank. @p.FullName">
+                                <span class="legend-avatar legend-avatar--podium @(string.IsNullOrWhiteSpace(podiumPhoto) ? "is-placeholder" : string.Empty)">
+                                    @if (!string.IsNullOrWhiteSpace(podiumPhoto))
+                                    {
+                                        @* The name is stated below, so an alt text would only repeat it. *@
+                                        <img src="@podiumPhoto" alt="" loading="lazy" />
+                                    }
+                                    else
+                                    {
+                                        <span class="legend-avatar__initials" aria-hidden="true">@GetInitials(p.FullName)</span>
+                                    }
+                                </span>
                                 <span class="legend-podium__medal" aria-label="Rang @rank">
                                     @if (rank == 1)
                                     {

@@ -255,6 +255,34 @@
     text-align: right;
 }
 
+/* ── Dominance gap ───────────────────────────────────────────────────────
+   Why this player holds the slot, stated as a caption to her total: she is
+   the one who most outruns the median of her own category (spec §7.3). The
+   ratio is set in the display face and in champagne — legitimate here, and
+   only here, since this is The Legend. */
+.legend-the-one__dominance {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin: 0;
+}
+
+.legend-the-one__dominance-ratio {
+    font-family: var(--font-display);
+    font-size: clamp(1.4rem, 3vw, 2.1rem);
+    font-weight: 820;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    color: var(--paper-100);
+}
+
+.legend-the-one__dominance-note {
+    font-size: 0.78rem;
+    color: rgba(240, 238, 229, 0.52); /* paper-100, recessive */
+}
+
 .legend-the-one__context {
     display: flex;
     align-items: center;
@@ -408,6 +436,28 @@
 /* ── Rank 3 — right ── */
 .legend-podium__card--rank-3 {
     order: 3;
+}
+
+/* Player photo above the medallion — shares the Wall avatar recipe, including
+   the initials fallback, so a podium without photos still reads as three
+   portraits rather than three gaps. */
+.legend-avatar--podium {
+    width: 2.75rem;
+    height: 2.75rem;
+}
+
+.legend-avatar--podium .legend-avatar__initials {
+    font-size: 0.85rem;
+}
+
+.legend-podium__card--rank-1 .legend-avatar--podium {
+    width: 3.5rem;
+    height: 3.5rem;
+    border-color: color-mix(in srgb, var(--warning-400) 35%, transparent);
+}
+
+.legend-podium__card--rank-1 .legend-avatar--podium .legend-avatar__initials {
+    font-size: 1.05rem;
 }
 
 /* medal / rank indicator */
