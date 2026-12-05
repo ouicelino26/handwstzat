@@ -94,47 +94,31 @@ public static class LegendsBoardBuilder
     {
         var records = new List<LegendsRecord>(9);
 
-        // ── Original six records ────────────────────────────────────────────
-        // Scope conventions mirror the existing inline LINQ in Legends.razor (§227-307):
-        //   Buteuse / Défenseuse → hors gardiennes
-        //   Passeuse / Plus de matchs / Longévité → toutes
-        //   Gardienne → gardiennes
-        // A card is omitted when its record value is zero (or no eligible holder exists).
+        // ── Four category-aligned records ───────────────────────────────────
+        // Delegate pool, sort key, and unit to GetCategorySpec so that scope
+        // and unit cannot silently diverge from the category wall definitions.
+        // A card is omitted when its record value is zero (or no eligible holder).
 
-        TryAddRecord(records,
-            label:          "Buteuse record",
-            unit:           "buts",
-            pool:           players.Where(p => !p.IsGoalkeeper),
-            valueKey:       p => p.TotalGoals,
-            contextFactory: p => $"{p.MatchesPlayed} matchs");
+        var (_, scorersUnit, scorersPool, scorersSortKey) = GetCategorySpec(LegendsCategory.Scorers, players);
+        TryAddRecord(records, "Buteuse record", scorersUnit, scorersPool, scorersSortKey,
+            p => $"{p.MatchesPlayed} matchs");
 
-        TryAddRecord(records,
-            label:          "Passeuse record",
-            unit:           "passes",
-            pool:           players,
-            valueKey:       p => p.AssistCount,
-            contextFactory: p => $"{p.MatchesPlayed} matchs · {p.TotalGoals} buts");
+        var (_, assistsUnit, assistsPool, assistsSortKey) = GetCategorySpec(LegendsCategory.Assists, players);
+        TryAddRecord(records, "Passeuse record", assistsUnit, assistsPool, assistsSortKey,
+            p => $"{p.MatchesPlayed} matchs · {p.TotalGoals} buts");
 
-        TryAddRecord(records,
-            label:          "Défenseuse record",
-            unit:           "interceptions",
-            pool:           players.Where(p => !p.IsGoalkeeper),
-            valueKey:       p => p.InterceptionCount,
-            contextFactory: p => $"{p.MatchesPlayed} matchs");
+        var (_, defenseUnit, defensePool, defenseSortKey) = GetCategorySpec(LegendsCategory.Defense, players);
+        TryAddRecord(records, "Défenseuse record", defenseUnit, defensePool, defenseSortKey,
+            p => $"{p.MatchesPlayed} matchs");
 
-        TryAddRecord(records,
-            label:          "Gardienne record",
-            unit:           "arrêts",
-            pool:           players.Where(p => p.IsGoalkeeper),
-            valueKey:       p => p.SaveCount,
-            contextFactory: p => GkRateChipValue(p) + " d'arrêts");
+        var (_, gkUnit, gkPool, gkSortKey) = GetCategorySpec(LegendsCategory.Goalkeepers, players);
+        TryAddRecord(records, "Gardienne record", gkUnit, gkPool, gkSortKey,
+            GkSaveRateContext);
 
-        TryAddRecord(records,
-            label:          "Plus de matchs",
-            unit:           "matchs",
-            pool:           players,
-            valueKey:       p => p.MatchesPlayed,
-            contextFactory: p => $"{p.TotalGoals} buts · {p.AssistCount} passes");
+        // ── Two non-category records ────────────────────────────────────────
+        TryAddRecord(records, "Plus de matchs", "matchs",
+            players, p => p.MatchesPlayed,
+            p => $"{p.TotalGoals} buts · {p.AssistCount} passes");
 
         // Longévité uses singular/plural unit, so it is handled separately.
         AddLongevityRecord(records, players);
@@ -143,28 +127,30 @@ public static class LegendsBoardBuilder
         // Cards are omitted silently when counters are zero, ensuring backward
         // compatibility with legacy payloads that pre-date these stats.
 
-        TryAddRecord(records,
-            label:          "Record de contres",
-            unit:           "contres",
-            pool:           players.Where(p => !p.IsGoalkeeper),
-            valueKey:       p => p.CounterCount,
-            contextFactory: p => $"{p.MatchesPlayed} matchs");
+        TryAddRecord(records, "Record de contres", "contres",
+            players.Where(p => !p.IsGoalkeeper), p => p.CounterCount,
+            p => $"{p.MatchesPlayed} matchs");
 
-        TryAddRecord(records,
-            label:          "Record de 7m obtenus",
-            unit:           "7m obtenus",
-            pool:           players,
-            valueKey:       p => p.PenaltiesWonCount,
-            contextFactory: p => $"{p.MatchesPlayed} matchs · {p.TotalGoals} buts");
+        TryAddRecord(records, "Record de 7m obtenus", "7m obtenus",
+            players, p => p.PenaltiesWonCount,
+            p => $"{p.MatchesPlayed} matchs · {p.TotalGoals} buts");
 
-        TryAddRecord(records,
-            label:          "Record d'arrêts 7m",
-            unit:           "arrêts 7m",
-            pool:           players.Where(p => p.IsGoalkeeper),
-            valueKey:       p => p.PenaltySaveCount,
-            contextFactory: p => GkRateChipValue(p) + " d'arrêts");
+        TryAddRecord(records, "Record d'arrêts 7m", "arrêts 7m",
+            players.Where(p => p.IsGoalkeeper), p => p.PenaltySaveCount,
+            GkSaveRateContext);
 
         return records;
+    }
+
+    /// <summary>
+    /// Formats the GK save-rate context for record cards.
+    /// Nominal (above MinShotsFacedSample): "X.X % d'arrêts".
+    /// Degraded (below threshold): "arrêts : —".
+    /// </summary>
+    private static string GkSaveRateContext(PlayerGlobalStatsDto p)
+    {
+        var chip = GkRateChipValue(p); // "X.X %" or "—"
+        return chip == "—" ? "arrêts : —" : chip + " d'arrêts";
     }
 
     /// <summary>

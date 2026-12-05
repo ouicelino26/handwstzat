@@ -686,6 +686,16 @@ public class LegendsBoardBuilderTests
         // Guard cardinality before Singles/indexing
         Assert.Equal(9, records.Count);
 
+        // Order is structurally mandated by the brief — a single sequence assertion
+        // catches any insertion-order regression.
+        var expectedLabels = new[]
+        {
+            "Buteuse record", "Passeuse record", "Défenseuse record", "Gardienne record",
+            "Plus de matchs", "Longévité record",
+            "Record de contres", "Record de 7m obtenus", "Record d'arrêts 7m",
+        };
+        Assert.Equal(expectedLabels, records.Select(r => r.Label).ToArray());
+
         var counterRec = records.Single(r => r.Label == "Record de contres");
         Assert.Equal("7", counterRec.Value);
         Assert.Equal("contres", counterRec.Unit);
@@ -769,6 +779,9 @@ public class LegendsBoardBuilderTests
         var board = LegendsBoardBuilder.Build(players);
 
         Assert.DoesNotContain(board.Records, r => r.Label == "Record de contres");
+        // Positive assertion: other cards are present, so this test distinguishes
+        // "counter card absent" from "records list is entirely empty".
+        Assert.Contains(board.Records, r => r.Label == "Buteuse record");
     }
 
     [Fact]
@@ -806,6 +819,82 @@ public class LegendsBoardBuilderTests
 
         Assert.Equal(1, board.Records.Count(r => r.Label == "Gardienne record"));
         var rec = board.Records.Single(r => r.Label == "Gardienne record");
-        Assert.Equal("— d'arrêts", rec.Context);
+        Assert.Equal("arrêts : —", rec.Context);
+    }
+
+    [Fact]
+    public void Records_GoalkeeperSaveRate_ShowsRate_AboveMinShotsFacedSample()
+    {
+        // GK above MinShotsFacedSample → "Gardienne record" context shows the actual rate,
+        // formatted as "{rate} % d'arrêts". Complements the dash test above.
+        var gk = MakePlayer(1, "GK", isGoalkeeper: true, saves: 20,
+            shotsFaced: LegendsBoardBuilder.MinShotsFacedSample + 5);
+        gk.GoalkeeperSaveRate = 72.3;
+        var players = new[] { gk };
+
+        var board = LegendsBoardBuilder.Build(players);
+
+        Assert.Equal(1, board.Records.Count(r => r.Label == "Gardienne record"));
+        var rec = board.Records.Single(r => r.Label == "Gardienne record");
+        Assert.Equal("72.3 % d'arrêts", rec.Context);
+    }
+
+    [Fact]
+    public void Records_OriginalSixCards_HolderValueUnitAndContextAreCorrect()
+    {
+        // Six distinct players, each holding exactly one of the six original records.
+        // Values are intentionally distinct across all fields so any swap fails an assertion.
+        // This is the equivalence test for the migration from inline LINQ in Legends.razor.
+        var scorer    = MakePlayer(1, "Scorer",    goals: 50, assists: 2, interceptions: 1, matches: 100, seasons: 3);
+        var passer    = MakePlayer(2, "Passer",    goals: 5,  assists: 30, interceptions: 0, matches: 80,  seasons: 2);
+        var defender  = MakePlayer(3, "Defender",  goals: 1,  assists: 1,  interceptions: 15, matches: 90,  seasons: 4);
+        var gk        = MakePlayer(4, "GK",        isGoalkeeper: true, saves: 25, matches: 70, seasons: 5,
+                            shotsFaced: LegendsBoardBuilder.MinShotsFacedSample + 5);
+        gk.GoalkeeperSaveRate = 65.0;
+        var veteran   = MakePlayer(5, "Veteran",   goals: 10, assists: 20, interceptions: 3, matches: 120, seasons: 7);
+        var longevity = MakePlayer(6, "Longevity", goals: 2,  assists: 1,  interceptions: 0, matches: 95,  seasons: 10);
+        var players = new[] { scorer, passer, defender, gk, veteran, longevity };
+
+        var board = LegendsBoardBuilder.Build(players);
+        var recs  = board.Records;
+
+        // Guard cardinality: exactly 6 original cards (no new-stat counters set)
+        Assert.Equal(6, recs.Count);
+
+        var buteuse = recs.Single(r => r.Label == "Buteuse record");
+        Assert.Equal("50",         buteuse.Value);
+        Assert.Equal("buts",       buteuse.Unit);
+        Assert.Equal("Scorer",     buteuse.Holder);
+        Assert.Equal("100 matchs", buteuse.Context);
+
+        var passeuse = recs.Single(r => r.Label == "Passeuse record");
+        Assert.Equal("30",                    passeuse.Value);
+        Assert.Equal("passes",                passeuse.Unit);
+        Assert.Equal("Passer",                passeuse.Holder);
+        Assert.Equal("80 matchs · 5 buts",    passeuse.Context);
+
+        var defenseuse = recs.Single(r => r.Label == "Défenseuse record");
+        Assert.Equal("15",            defenseuse.Value);
+        Assert.Equal("interceptions", defenseuse.Unit);
+        Assert.Equal("Defender",      defenseuse.Holder);
+        Assert.Equal("90 matchs",     defenseuse.Context);
+
+        var gardienne = recs.Single(r => r.Label == "Gardienne record");
+        Assert.Equal("25",             gardienne.Value);
+        Assert.Equal("arrêts",         gardienne.Unit);
+        Assert.Equal("GK",             gardienne.Holder);
+        Assert.Equal("65 % d'arrêts",  gardienne.Context); // above MinShotsFacedSample → rate shown
+
+        var matchesRec = recs.Single(r => r.Label == "Plus de matchs");
+        Assert.Equal("120",                   matchesRec.Value);
+        Assert.Equal("matchs",                matchesRec.Unit);
+        Assert.Equal("Veteran",               matchesRec.Holder);
+        Assert.Equal("10 buts · 20 passes",   matchesRec.Context);
+
+        var longevityRec = recs.Single(r => r.Label == "Longévité record");
+        Assert.Equal("10",         longevityRec.Value);
+        Assert.Equal("saisons",    longevityRec.Unit);
+        Assert.Equal("Longevity",  longevityRec.Holder);
+        Assert.Equal("95 matchs",  longevityRec.Context);
     }
 }
