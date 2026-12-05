@@ -1,0 +1,319 @@
+@page "/recruitment"
+@inherits RecruitmentBase
+@using HandWStat.Models.Recruitment
+@using HandWStat.Services.Recruitment
+
+<PageTitle>Scouting</PageTitle>
+
+@* ─────────────────────────────────────────────────────────────────────────────
+   Shell of the recruitment module: gating, cohort bar, three-tab bar and the
+   eight states of the brief.  The bodies of the three tabs are Tasks 11, 12
+   and 13; each panel below carries a placeholder until then.
+
+   The tab bar appears only once a cohort exists, and only the selected tab
+   claims an aria-controls, so the panel it names is always in the DOM.  The
+   four degenerate cohort states render inside that same panel, because none of
+   the three views can show anything without a cohort.
+   ───────────────────────────────────────────────────────────────────────────── *@
+
+<div class="recruitment-workspace" data-workspace="recruitment">
+    @if (PageState == RecruitmentPageState.Unauthenticated)
+    {
+        <AccessRequiredCard Message="Connectez-vous pour ouvrir le module scouting : profils types, similarites et recherche ciblee de joueuses." />
+    }
+    else
+    {
+        <div class="studio-scene-heading">
+            <p class="studio-scene-heading__eyebrow">Talent</p>
+            <h1>Scouting</h1>
+            <p class="studio-scene-heading__sub">
+                Profils types, similarites et recherche ciblee, sur la cohorte du championnat.
+            </p>
+            <div class="studio-scene-heading__actions">
+                <a href="/position-profiles" class="btn btn-ghost btn-sm">&larr; Role benchmark</a>
+            </div>
+        </div>
+
+        <RecruitmentCohortBar ScopeLabel="@CohortScopeLabel"
+                              HighlightTeamName="@HighlightTeamName"
+                              Population="@Population"
+                              PopulationChanged="SetPopulationAsync"
+                              Mode="@Mode"
+                              ModeChanged="SetModeAsync"
+                              Preset="@Preset"
+                              PresetChanged="SetPresetAsync"
+                              TotalCount="@PopulationCount"
+                              EligibleCount="@EligibleCount"
+                              ExcludedCount="@ExcludedCount"
+                              TimeCoverage="@TimeCoverage"
+                              AlternateModeEligibleCount="@AlternateModeEligibleCount"
+                              IsPerMatchSuggested="@IsPerMatchSwitchSuggested"
+                              MinCohortForClustering="@MinCohortForClustering"
+                              ExclusionBreakdown="@ExclusionBreakdown"
+                              GoalkeeperSplit="@GoalkeeperSplit"
+                              IsBusy="@IsBusy" />
+
+        @if (PageState == RecruitmentPageState.InitialLoad)
+        {
+            <PageLoader Kicker="Chargement"
+                        Title="Construction de la cohorte de recrutement"
+                        Message="Deux appels pour le perimetre, puis standardisation et entrainement du modele." />
+        }
+        else if (PageState == RecruitmentPageState.Reloading)
+        {
+            @* Both reload readings share the loader; only the copy differs, because a
+               scope change rebuilds from new rows while a cohort switch recomputes on
+               the rows already loaded. *@
+            @if (LoadReason == RecruitmentLoadReason.ScopeChange)
+            {
+                <PageLoader Kicker="Nouveau perimetre"
+                            Title="Rechargement apres changement de perimetre"
+                            Message="Le perimetre a change : la cohorte et les profils sont reconstruits." />
+            }
+            else
+            {
+                <PageLoader Kicker="Recalcul"
+                            Title="Recalcul de la cohorte"
+                            Message="Population, normalisation et prereglage se recalculent sur les donnees deja chargees." />
+            }
+        }
+        else if (PageState == RecruitmentPageState.ApiError)
+        {
+            <StateCard Kicker="Erreur"
+                       Title="@(IsScopeUnstableError
+                                 ? "Le perimetre a bouge pendant le chargement"
+                                 : "Impossible de charger la cohorte de recrutement")"
+                       Tone="error">
+                <ChildContent>
+                    <p>@ErrorMessage</p>
+                    @if (IsScopeUnstableError)
+                    {
+                        <p>
+                            Rien n'est casse : trois tentatives ont ete annulees parce que la
+                            competition, la saison ou la journee changeait pendant le chargement.
+                            Relancer suffit.
+                        </p>
+                    }
+                </ChildContent>
+                <Actions>
+                    <button type="button" class="primary-button" @onclick="RetryAsync" disabled="@IsBusy">
+                        Relancer le chargement
+                    </button>
+                </Actions>
+            </StateCard>
+        }
+        else
+        {
+            <nav class="tab-bar recruitment-workspace__tabs"
+                 role="tablist"
+                 aria-label="Vues du module scouting">
+                @foreach (var tab in AllTabs)
+                {
+                    var isActive = ActiveTab == tab;
+                    <button type="button"
+                            id="@TabId(tab)"
+                            class="tab @(isActive ? "active" : string.Empty)"
+                            role="tab"
+                            aria-selected="@(isActive ? "true" : "false")"
+                            @* Only the selected panel is in the DOM, so only the selected
+                               tab may claim to control one. *@
+                            aria-controls="@(isActive ? PanelId(tab) : null)"
+                            @onclick="() => SetActiveTab(tab)">
+                        @TabLabel(tab)
+                    </button>
+                }
+            </nav>
+
+            <div class="tab-panel active recruitment-workspace__panel"
+                 role="tabpanel"
+                 id="@PanelId(ActiveTab)"
+                 aria-labelledby="@TabId(ActiveTab)">
+                @switch (PageState)
+                {
+                    case RecruitmentPageState.NoData:
+                        <StateCard Kicker="Aucune donnee"
+                                   Title="@NoDataTitle"
+                                   Message="Elargissez le perimetre : retirez la journee, puis la saison, ou changez de competition. Le filtre equipe ne joue aucun role ici, il ne reduit pas la cohorte."
+                                   Tone="empty"
+                                   CssClass="recruitment-workspace__state" />
+                        break;
+
+                    case RecruitmentPageState.InsufficientPlayingTime:
+                        <StateCard Kicker="Temps de jeu insuffisant"
+                                   Title="@($"Le mode /60 ne retient que {EligibleCount} joueuses sur {PopulationCount}")"
+                                   Tone="warning"
+                                   CssClass="recruitment-workspace__state">
+                            <ChildContent>
+                                <p>
+                                    Le mode /60 rapporte chaque statistique au temps de jeu, donc il
+                                    exige des matchs chronometres : au moins 0,9 de couverture pour
+                                    chaque joueuse. Mesuree sur l'ensemble de la population, la
+                                    couverture de ce perimetre vaut @CoverageText, et
+                                    @ExcludedCount joueuses sur @PopulationCount sont ecartees par
+                                    les regles de temps de jeu.
+                                </p>
+                                <p>
+                                    En mode /match, qui ne depend d'aucun chronometrage,
+                                    @AlternateModeEligibleCount joueuses seraient eligibles, soit au
+                                    moins les @MinCohortForClustering necessaires pour segmenter. La
+                                    bascule reste votre decision : elle n'est jamais automatique.
+                                </p>
+                                @if (ExclusionBreakdown.Count > 0)
+                                {
+                                    <ul class="recruitment-reason-list">
+                                        @foreach (var group in ExclusionBreakdown)
+                                        {
+                                            <li><span>@group.Label</span><strong>@group.Count</strong></li>
+                                        }
+                                    </ul>
+                                }
+                            </ChildContent>
+                            <Actions>
+                                <button type="button"
+                                        class="primary-button"
+                                        disabled="@IsBusy"
+                                        @onclick="() => SetModeAsync(NormalizationMode.PerMatch)">
+                                    Basculer en /match
+                                </button>
+                            </Actions>
+                        </StateCard>
+                        break;
+
+                    case RecruitmentPageState.CohortTooSmall:
+                        <StateCard Kicker="Cohorte trop petite"
+                                   Title="@($"{EligibleCount} joueuses eligibles sur {PopulationCount}, il en faut {MinCohortForClustering}")"
+                                   Tone="warning"
+                                   CssClass="recruitment-workspace__state">
+                            <ChildContent>
+                                <p>
+                                    Sous @MinCohortForClustering eligibles, la segmentation n'est pas
+                                    tentee : c'est le plancher fixe par le cahier des charges, en
+                                    dessous duquel les groupes deviennent trop petits pour qu'un
+                                    staff puisse s'y appuyer.
+                                </p>
+                                <p>
+                                    Couverture temps du perimetre : @CoverageText. Normalisation
+                                    @ModeText, prereglage @PresetText.
+                                    @if (Preset == EligibilityPreset.Strict)
+                                    {
+                                        <span>Le prereglage Large abaisse les seuils d'eligibilite et elargit la cohorte.</span>
+                                    }
+                                    else
+                                    {
+                                        <span>Elargir le perimetre, en retirant la journee puis la saison, est le levier le plus direct.</span>
+                                    }
+                                </p>
+                                @if (ExclusionBreakdown.Count > 0)
+                                {
+                                    <ul class="recruitment-reason-list">
+                                        @foreach (var group in ExclusionBreakdown)
+                                        {
+                                            <li><span>@group.Label</span><strong>@group.Count</strong></li>
+                                        }
+                                    </ul>
+                                }
+                            </ChildContent>
+                        </StateCard>
+                        break;
+
+                    case RecruitmentPageState.NoValidClustering:
+                        <StateCard Kicker="Aucun clustering valide"
+                                   Title="@($"Les {EligibleCount} joueuses eligibles ne se segmentent pas proprement")"
+                                   Tone="warning"
+                                   CssClass="recruitment-workspace__state">
+                            <ChildContent>
+                                <p>
+                                    Chaque nombre de clusters de 3 a 8 a ete essaye, et chacun produit
+                                    au moins un cluster de moins de 3 membres ou de moins de 3 % de la
+                                    cohorte. Le garde-fou les rejette tous, et il n'est jamais leve :
+                                    cette cohorte est trop desequilibree pour etre segmentee.
+                                </p>
+                                <table class="recruitment-k-trace">
+                                    <caption>Verdict par nombre de clusters</caption>
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">k</th>
+                                            <th scope="col">Silhouette</th>
+                                            <th scope="col">Motif de rejet</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var candidate in Model!.KSelection.Trace)
+                                        {
+                                            <tr>
+                                                <th scope="row">@candidate.K</th>
+                                                <td>@candidate.Silhouette.ToString("0.###")</td>
+                                                <td>@(candidate.RejectionReason ?? "Retenu")</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </ChildContent>
+                        </StateCard>
+                        break;
+
+                    default:
+                        @* Ready. Tasks 11, 12 and 13 replace these three placeholders. *@
+                        @switch (ActiveTab)
+                        {
+                            case RecruitmentTab.Profiles:
+                                <StateCard Kicker="Sous-onglet Profils"
+                                           Title="@($"{Model!.Profiles.Count} profils types, k = {Model.KSelection.K}")"
+                                           Message="Le nuage de clusters et les cartes de profil arrivent avec la tache 11."
+                                           Tone="neutral"
+                                           CssClass="recruitment-workspace__state" />
+                                break;
+
+                            case RecruitmentTab.Similarity:
+                                <StateCard Kicker="Sous-onglet Similarite"
+                                           Title="@($"{EligibleCount} joueuses dans l'index de similarite")"
+                                           Message="La joueuse de reference, la liste des voisines et le radar superpose arrivent avec la tache 12."
+                                           Tone="neutral"
+                                           CssClass="recruitment-workspace__state" />
+                                break;
+
+                            default:
+                                <StateCard Kicker="Sous-onglet Recherche"
+                                           Title="@($"{EligibleCount} joueuses scorables")"
+                                           Message="La barre de criteres, le classement par score de compatibilite et son detail arrivent avec la tache 13."
+                                           Tone="neutral"
+                                           CssClass="recruitment-workspace__state" />
+                                break;
+                        }
+                        break;
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private static readonly RecruitmentTab[] AllTabs =
+        [RecruitmentTab.Profiles, RecruitmentTab.Similarity, RecruitmentTab.Search];
+
+    private bool IsScopeUnstableError =>
+        string.Equals(ErrorTechnicalCode, "RECRUITMENT_SCOPE_UNSTABLE", StringComparison.Ordinal);
+
+    private string NoDataTitle => Population == RecruitmentPopulation.Goalkeeper
+        ? "Aucune gardienne dans ce perimetre"
+        : "Aucune joueuse de champ dans ce perimetre";
+
+    /// <summary>Coverage as shown in prose. "n/a" when there is no played match to divide by.</summary>
+    private string CoverageText =>
+        TimeCoverage is null ? "n/a" : $"{TimeCoverage.Value * 100d:0.#} %";
+
+    private string ModeText => Mode == NormalizationMode.Per60 ? "/60" : "/match";
+
+    private string PresetText => Preset == EligibilityPreset.Strict ? "Strict" : "Large";
+
+    private static string TabId(RecruitmentTab tab) => $"recruitment-tab-{tab}".ToLowerInvariant();
+
+    private static string PanelId(RecruitmentTab tab) => $"recruitment-panel-{tab}".ToLowerInvariant();
+
+    private static string TabLabel(RecruitmentTab tab) => tab switch
+    {
+        RecruitmentTab.Profiles => "Profils",
+        RecruitmentTab.Similarity => "Similarite",
+        _ => "Recherche"
+    };
+}

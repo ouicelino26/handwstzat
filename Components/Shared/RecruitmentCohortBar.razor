@@ -1,0 +1,282 @@
+@using HandWStat.Models.Recruitment
+@using HandWStat.Services.Recruitment
+
+@* ─────────────────────────────────────────────────────────────────────────────
+   Shared header of the three recruitment sub-tabs: the scope the cohort was
+   built from, the Champ / Gardiennes selector, the /60 vs /match toggle, the
+   Large vs Strict preset, the three cohort counts, the time coverage, and a
+   disclosure with the method and the goalkeeper-split diagnostics.
+
+   Every switch is a parameter + EventCallback pair, so this component holds no
+   state of its own and cannot drift from RecruitmentBase.
+
+   §7.5: when /60 is degenerate and /match would not be, the bar PROPOSES the
+   switch.  The proposal is a button; the toggle below it stays on /60 until the
+   user presses it, and nothing here changes the mode on its own.
+   ───────────────────────────────────────────────────────────────────────────── *@
+
+<section class="recruitment-cohort-bar @(IsBusy ? "is-loading" : string.Empty)"
+         aria-label="Cohorte analysee"
+         aria-busy="@AriaFlag(IsBusy)">
+
+    <header class="recruitment-cohort-bar__scope">
+        <p class="section-kicker">Perimetre de la cohorte</p>
+        <h2>@ScopeLabel</h2>
+        <p class="recruitment-cohort-bar__note">
+            La cohorte est celle du championnat : le filtre equipe ne la reduit pas.
+            @if (!string.IsNullOrWhiteSpace(HighlightTeamName))
+            {
+                <span>Equipe suivie : <strong>@HighlightTeamName</strong>.</span>
+            }
+        </p>
+    </header>
+
+    <div class="recruitment-cohort-bar__switches">
+        <div class="recruitment-switch">
+            <span class="recruitment-switch__label" id="recruitment-population-label">Population</span>
+            <div class="recruitment-switch__options" role="group" aria-labelledby="recruitment-population-label">
+                <button type="button"
+                        class="recruitment-switch__option @ActiveClass(Population == RecruitmentPopulation.Field)"
+                        aria-pressed="@AriaFlag(Population == RecruitmentPopulation.Field)"
+                        disabled="@IsBusy"
+                        @onclick="() => EmitPopulationAsync(RecruitmentPopulation.Field)">
+                    Champ
+                </button>
+                <button type="button"
+                        class="recruitment-switch__option @ActiveClass(Population == RecruitmentPopulation.Goalkeeper)"
+                        aria-pressed="@AriaFlag(Population == RecruitmentPopulation.Goalkeeper)"
+                        disabled="@IsBusy"
+                        @onclick="() => EmitPopulationAsync(RecruitmentPopulation.Goalkeeper)">
+                    Gardiennes
+                </button>
+            </div>
+        </div>
+
+        <div class="recruitment-switch">
+            <span class="recruitment-switch__label" id="recruitment-mode-label">Normalisation</span>
+            <div class="recruitment-switch__options" role="group" aria-labelledby="recruitment-mode-label">
+                <button type="button"
+                        class="recruitment-switch__option @ActiveClass(Mode == NormalizationMode.Per60)"
+                        aria-pressed="@AriaFlag(Mode == NormalizationMode.Per60)"
+                        title="Valeurs ramenees a 60 minutes de temps de jeu"
+                        disabled="@IsBusy"
+                        @onclick="() => EmitModeAsync(NormalizationMode.Per60)">
+                    /60
+                </button>
+                <button type="button"
+                        class="recruitment-switch__option @ActiveClass(Mode == NormalizationMode.PerMatch)"
+                        aria-pressed="@AriaFlag(Mode == NormalizationMode.PerMatch)"
+                        title="Valeurs ramenees au match joue, sans donnee de chronometrage"
+                        disabled="@IsBusy"
+                        @onclick="() => EmitModeAsync(NormalizationMode.PerMatch)">
+                    /match
+                </button>
+            </div>
+        </div>
+
+        <div class="recruitment-switch">
+            <span class="recruitment-switch__label" id="recruitment-preset-label">Prereglage</span>
+            <div class="recruitment-switch__options" role="group" aria-labelledby="recruitment-preset-label">
+                <button type="button"
+                        class="recruitment-switch__option @ActiveClass(Preset == EligibilityPreset.Large)"
+                        aria-pressed="@AriaFlag(Preset == EligibilityPreset.Large)"
+                        title="Seuils d'eligibilite bas : cohorte large"
+                        disabled="@IsBusy"
+                        @onclick="() => EmitPresetAsync(EligibilityPreset.Large)">
+                    Large
+                </button>
+                <button type="button"
+                        class="recruitment-switch__option @ActiveClass(Preset == EligibilityPreset.Strict)"
+                        aria-pressed="@AriaFlag(Preset == EligibilityPreset.Strict)"
+                        title="Seuils d'eligibilite du memoire : cohorte reduite"
+                        disabled="@IsBusy"
+                        @onclick="() => EmitPresetAsync(EligibilityPreset.Strict)">
+                    Strict
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <dl class="recruitment-cohort-bar__metrics">
+        <div class="recruitment-cohort-bar__metric">
+            <dt>Joueuses</dt>
+            <dd>@FormatCount(TotalCount)</dd>
+        </div>
+        <div class="recruitment-cohort-bar__metric">
+            <dt>Eligibles</dt>
+            <dd>@FormatCount(EligibleCount)</dd>
+        </div>
+        <div class="recruitment-cohort-bar__metric">
+            <dt>Exclues</dt>
+            <dd>@FormatCount(ExcludedCount)</dd>
+        </div>
+        <div class="recruitment-cohort-bar__metric">
+            <dt>Couverture temps</dt>
+            <dd>@FormatCoverage(TimeCoverage)</dd>
+        </div>
+    </dl>
+
+    @if (IsPerMatchSuggested)
+    {
+        <div class="recruitment-cohort-bar__suggestion" role="status">
+            <div class="recruitment-cohort-bar__suggestion-copy">
+                <strong>Le mode /60 ne retient que @FormatCount(EligibleCount) joueuses eligibles.</strong>
+                <span>
+                    En /match la cohorte passerait a @FormatCount(AlternateModeEligibleCount) joueuses,
+                    soit au moins @MinCohortForClustering, le minimum pour segmenter. Le mode reste
+                    sur /60 : la bascule est votre decision.
+                </span>
+            </div>
+            <button type="button"
+                    class="primary-button"
+                    disabled="@IsBusy"
+                    @onclick="() => EmitModeAsync(NormalizationMode.PerMatch)">
+                Basculer en /match
+            </button>
+        </div>
+    }
+
+    <details class="recruitment-cohort-bar__method">
+        <summary>Methode et diagnostics</summary>
+
+        <div class="recruitment-cohort-bar__method-body">
+            <p><strong>Eligibilite @ModeLabel, prereglage @PresetLabel.</strong> @EligibilityRuleText</p>
+
+            <p>
+                <strong>Couverture temps.</strong> Matchs chronometres divises par matchs joues sur
+                l'ensemble de la population, mesuree avant la porte d'eligibilite. La mention
+                "n/a" signifie qu'aucun match joue n'est disponible pour la calculer, et non une
+                couverture nulle.
+            </p>
+
+            <p>
+                <strong>Segmentation.</strong> @MinCohortForClustering eligibles au minimum, puis k
+                cherche entre 3 et 8 par silhouette moyenne ; tout k produisant un cluster de moins
+                de 3 membres ou de moins de 3 % de la cohorte est rejete.
+            </p>
+
+            @if (ExclusionBreakdown.Count > 0)
+            {
+                <div class="recruitment-cohort-bar__method-block">
+                    <h3>Motifs d'exclusion</h3>
+                    <ul>
+                        @foreach (var group in ExclusionBreakdown)
+                        {
+                            <li><span>@group.Label</span><strong>@group.Count</strong></li>
+                        }
+                    </ul>
+                </div>
+            }
+
+            @if (GoalkeeperSplit is { } split)
+            {
+                <div class="recruitment-cohort-bar__method-block">
+                    <h3>Partage champ / gardiennes</h3>
+                    <ul>
+                        <li><span>Lignes retenues</span><strong>@split.TotalRows</strong></li>
+                        <li><span>Lignes ecartees : identifiant invalide ou doublon</span><strong>@split.DroppedRows</strong></li>
+                        <li><span>Joueuses de champ</span><strong>@split.FieldRows</strong></li>
+                        <li><span>Gardiennes</span><strong>@split.GoalkeeperRows</strong></li>
+                        <li><span>Flag gardienne sans tir subi</span><strong>@split.FlaggedWithoutShotsFaced</strong></li>
+                        <li><span>Tirs subis sans flag gardienne</span><strong>@split.ShotsFacedWithoutFlag</strong></li>
+                        <li><span>Poste gardienne sans flag</span><strong>@split.GoalkeeperPositionWithoutFlag</strong></li>
+                        <li><span>Routee gardienne malgre un poste de champ</span><strong>@split.RoutedToGoalkeeperWithoutPosition</strong></li>
+                    </ul>
+                </div>
+            }
+        </div>
+    </details>
+</section>
+
+@code {
+    [Parameter] public string ScopeLabel { get; set; } = "Toutes les donnees";
+
+    [Parameter] public string? HighlightTeamName { get; set; }
+
+    [Parameter] public RecruitmentPopulation Population { get; set; }
+
+    [Parameter] public EventCallback<RecruitmentPopulation> PopulationChanged { get; set; }
+
+    [Parameter] public NormalizationMode Mode { get; set; }
+
+    [Parameter] public EventCallback<NormalizationMode> ModeChanged { get; set; }
+
+    [Parameter] public EligibilityPreset Preset { get; set; }
+
+    [Parameter] public EventCallback<EligibilityPreset> PresetChanged { get; set; }
+
+    /// <summary>Players of the current population in the scope. Null renders as a dash.</summary>
+    [Parameter] public int? TotalCount { get; set; }
+
+    [Parameter] public int? EligibleCount { get; set; }
+
+    [Parameter] public int? ExcludedCount { get; set; }
+
+    /// <summary>
+    /// Match-weighted coverage in [0, 1], or null for NotApplicable. Null renders "n/a";
+    /// it is never shown as 0 %, which would read as a measured absence of playing time.
+    /// </summary>
+    [Parameter] public double? TimeCoverage { get; set; }
+
+    /// <summary>Eligible count the /match mode would give, when it was measured.</summary>
+    [Parameter] public int? AlternateModeEligibleCount { get; set; }
+
+    [Parameter] public bool IsPerMatchSuggested { get; set; }
+
+    [Parameter] public int MinCohortForClustering { get; set; }
+
+    [Parameter] public IReadOnlyList<(string Label, int Count)> ExclusionBreakdown { get; set; } = [];
+
+    [Parameter] public GoalkeeperSplitDiagnostics? GoalkeeperSplit { get; set; }
+
+    [Parameter] public bool IsBusy { get; set; }
+
+    private string ModeLabel => Mode == NormalizationMode.Per60 ? "/60" : "/match";
+
+    private string PresetLabel => Preset == EligibilityPreset.Strict ? "Strict" : "Large";
+
+    /// <summary>
+    /// The rules RecruitmentFeatureSet.Evaluate actually applies for the current mode and
+    /// preset. Kept as four explicit sentences rather than generated from the thresholds,
+    /// because the /60 branch adds two gates that the /match branch does not have.
+    /// </summary>
+    private string EligibilityRuleText => (Mode, Preset) switch
+    {
+        (NormalizationMode.Per60, EligibilityPreset.Large) =>
+            "Au moins 120 minutes de jeu et 5 matchs chronometres, une couverture temps individuelle "
+            + "d'au moins 0,9, et pas plus de 90 minutes par match chronometre.",
+        (NormalizationMode.Per60, EligibilityPreset.Strict) =>
+            "Au moins 300 minutes de jeu et 10 matchs chronometres, une couverture temps individuelle "
+            + "d'au moins 0,9, et pas plus de 90 minutes par match chronometre.",
+        (NormalizationMode.PerMatch, EligibilityPreset.Strict) =>
+            "Au moins 10 matchs joues. Le mode /match ne depend d'aucune donnee de chronometrage, "
+            + "donc ni la porte de couverture ni la garde sur les minutes ne s'appliquent.",
+        _ =>
+            "Au moins 5 matchs joues. Le mode /match ne depend d'aucune donnee de chronometrage, "
+            + "donc ni la porte de couverture ni la garde sur les minutes ne s'appliquent."
+    };
+
+    private static string ActiveClass(bool isActive) => isActive ? "is-active" : string.Empty;
+
+    private static string AriaFlag(bool value) => value ? "true" : "false";
+
+    private static string FormatCount(int? value) => value?.ToString() ?? "—";
+
+    private static string FormatCoverage(double? value) =>
+        value is null ? "n/a" : $"{value.Value * 100d:0.#} %";
+
+    private Task EmitPopulationAsync(RecruitmentPopulation value) =>
+        value == Population || !PopulationChanged.HasDelegate
+            ? Task.CompletedTask
+            : PopulationChanged.InvokeAsync(value);
+
+    private Task EmitModeAsync(NormalizationMode value) =>
+        value == Mode || !ModeChanged.HasDelegate
+            ? Task.CompletedTask
+            : ModeChanged.InvokeAsync(value);
+
+    private Task EmitPresetAsync(EligibilityPreset value) =>
+        value == Preset || !PresetChanged.HasDelegate
+            ? Task.CompletedTask
+            : PresetChanged.InvokeAsync(value);
+}
