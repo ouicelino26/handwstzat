@@ -237,7 +237,11 @@ else if (Snapshot is not null)
                      role="tabpanel"
                      aria-labelledby="@TabId(ActiveCategory)"
                      tabindex="0">
-                    <div class="legend-wall" role="list">
+                    @* Keyed on the category so switching tabs rebuilds the list instead
+                       of patching it in place. Without this the entrance stagger and the
+                       gauge fill would only ever play once, and spec §7.8 asks for them
+                       on every tab change. *@
+                    <div class="legend-wall" role="list" @key="ActiveCategory">
                         @{
                             var catBoard = board.Categories[ActiveCategory];
                         }
