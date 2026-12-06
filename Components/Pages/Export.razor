@@ -82,12 +82,22 @@
                         </div>
                     </div>
                 }
-                @if (_scope.Days.Count > 0)
+                @if (_scope.Days.Count == 1)
                 {
                     <p class="scope-display__day-note" role="note">
-                        <span class="scope-display__day-badge">@string.Join(", ", _scope.Days)</span>
+                        <span class="scope-display__day-badge">@_scope.Days[0]</span>
                         Ce filtre est appliqué au fichier généré.
                     </p>
+                }
+                @* The export contract carries one value per dimension and no month at
+                   all, so a wider selection is widened to "no constraint" rather than
+                   narrowed to an arbitrary value. Saying so here is the point: without
+                   it the reader is shown a narrow scope and handed a wide workbook. *@
+                @if (ScopeWideningWarning is not null)
+                {
+                    <div class="export-warnings export-warnings--scope" role="status" aria-live="polite">
+                        <p class="export-warnings__item">⚠ @ScopeWideningWarning</p>
+                    </div>
                 }
 
                 <!-- 1. Target -->
@@ -355,6 +365,16 @@
                         </div>
                     </details>
 
+                    @* Repeated here, beside the button that actually generates the file:
+                       step 1 is where the scope is chosen, step 3 is where it is acted on. *@
+                    @if (ScopeWideningWarning is not null)
+                    {
+                        <div class="export-warnings export-warnings--scope" role="status" aria-live="polite">
+                            <p class="export-warnings__title">Périmètre du classeur</p>
+                            <p class="export-warnings__item">⚠ @ScopeWideningWarning</p>
+                        </div>
+                    }
+
                     <!-- Validation errors -->
                     @if (_validationErrors.Count > 0)
                     {
@@ -549,6 +569,12 @@
     private IReadOnlyList<ChipOption<int>>    TeamChips        => ScopeChipOptions.FromTeams(_scope.GetFilteredTeams(_refData));
     private IReadOnlyList<ChipOption<string>> SeasonChips      => ScopeChipOptions.FromStrings(_availableSeasons);
     private IReadOnlyList<ChipOption<string>> DayChips         => ScopeChipOptions.FromStrings(_availableDays);
+
+    /// <summary>
+    /// Names the dimensions the generated workbook will cover in full because the export
+    /// contract cannot express the selection, or null when the file will match the chips.
+    /// </summary>
+    private string? ScopeWideningWarning => _scope.UnexportableScopeWarning(_target);
 
     private bool HasValidationErrors => _validationErrors.Count > 0;
     private bool IsBusy => _status is ExportGenerationStatus.Validating

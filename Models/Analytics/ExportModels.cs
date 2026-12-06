@@ -220,11 +220,52 @@ public sealed class ExportScopeState
         => MatchFilterCatalog.GetSeasons(AvailableMatches);
 
     /// <summary>
-    /// Returns days filtered by current season.
-    /// When multiple seasons are selected, all days are shown (wider scope).
+    /// Returns the days offered by the selected seasons: the union of the days of every
+    /// selected season, and every day on record when no season is selected. Narrowing to
+    /// one season at a time would offer days from the other seasons too, which is how a
+    /// day cascade ends up proposing a journée that exists nowhere in the scope.
     /// </summary>
     public IReadOnlyList<string> GetDays()
-        => MatchFilterCatalog.GetDays(AvailableMatches, Seasons.Count == 1 ? Seasons[0] : null);
+        => MatchFilterCatalog.GetDays(AvailableMatches, Seasons);
+
+    /// <summary>
+    /// The scope dimensions the export contract cannot carry for the current selection.
+    ///
+    /// AnalyticsExportRequestDto holds one CompetitionId, one TeamId, one SeasonLabel and
+    /// one Day, and no month at all. ExportRequestBuilder.Build widens a multi-value
+    /// dimension to null rather than silently pick one value, which is the right call —
+    /// but it means the workbook covers more than the chips on screen say it does. The
+    /// reader has to be told, so this names every dimension the file will ignore.
+    /// </summary>
+    public IReadOnlyList<string> UnexportableDimensions(ExportTargetType target)
+    {
+        var ignored = new List<string>();
+
+        if (CompetitionIds.Count > 1) ignored.Add("compétition");
+        // The Équipe target pins one team itself and refuses outright when the scope
+        // names several, so it is not a silent widening there.
+        if (target != ExportTargetType.Team && TeamIds.Count > 1) ignored.Add("équipe");
+        if (Seasons.Count > 1) ignored.Add("saison");
+        if (Days.Count > 1) ignored.Add("journée");
+        // Any month at all: there is no month field in the export contract.
+        if (Months.Count > 0) ignored.Add("mois");
+
+        return ignored;
+    }
+
+    /// <summary>
+    /// The warning to show next to the scope when <see cref="UnexportableDimensions"/> is
+    /// not empty, and null when the workbook will match the filters on screen.
+    /// </summary>
+    public string? UnexportableScopeWarning(ExportTargetType target)
+    {
+        var ignored = UnexportableDimensions(target);
+        if (ignored.Count == 0) return null;
+
+        var monthNote = Months.Count > 0 ? ", et aucune pour le mois" : string.Empty;
+        return $"Le classeur couvrira tout le périmètre pour : {string.Join(", ", ignored)}. "
+             + $"Le format d'export ne transporte qu'une valeur par dimension{monthNote}.";
+    }
 }
 
 // ── Export generation state machine ─────────────────────────────────────────

@@ -725,6 +725,13 @@ details[open] .advanced-options__chevron {
     border-color: var(--signal-500);
 }
 
+/* The scope warning says the workbook will be wider than the chips on screen; it has
+   to read as a caution, not as a passing note. */
+.export-warnings--scope {
+    border-color: var(--signal-500);
+    margin-block: 0.5rem;
+}
+
 .export-warnings__title {
     margin: 0;
     font-size: 0.68rem;

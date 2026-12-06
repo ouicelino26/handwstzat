@@ -909,6 +909,123 @@ public sealed class ExportWorkspaceV2Tests
 
     // ─────────────────────────────────────────────────────────────────────────────
     // Helpers
+    // ── The day cascade across several seasons ───────────────────────────────────
+
+    [Fact]
+    public void ExportScope_TwoSeasons_DayCascadeOffersBothSeasonsDaysOnly()
+    {
+        // It used to pass a season only when exactly one was selected, so two seasons
+        // left the cascade unconstrained and offered days from every season on record.
+        var scope = new ExportScopeState
+        {
+            Seasons = ["2025-2026", "2024-2025"],
+            AvailableMatches =
+            [
+                MakeMatch(1, season: "2025-2026", day: "J1"),
+                MakeMatch(2, season: "2024-2025", day: "J2"),
+                MakeMatch(3, season: "2023-2024", day: "J9"),
+            ],
+        };
+
+        var days = scope.GetDays();
+
+        Assert.Contains("J1", days);
+        Assert.Contains("J2", days);
+        Assert.DoesNotContain("J9", days);
+    }
+
+    [Fact]
+    public void ExportScope_NoSeason_DayCascadeOffersEveryDay()
+    {
+        var scope = new ExportScopeState
+        {
+            AvailableMatches =
+            [
+                MakeMatch(1, season: "2025-2026", day: "J1"),
+                MakeMatch(2, season: "2023-2024", day: "J9"),
+            ],
+        };
+
+        // Empty means no constraint, never an empty cascade.
+        var days = scope.GetDays();
+
+        Assert.Contains("J1", days);
+        Assert.Contains("J9", days);
+    }
+
+    // ── What the export contract cannot carry ────────────────────────────────────
+
+    [Fact]
+    public void ExportScope_SingleValuePerDimension_NoWideningWarning()
+    {
+        var scope = new ExportScopeState
+        {
+            CompetitionIds = [1],
+            TeamIds = [10],
+            Seasons = ["2025-2026"],
+            Days = ["J4"],
+        };
+
+        Assert.Empty(scope.UnexportableDimensions(ExportTargetType.FullScope));
+        Assert.Null(scope.UnexportableScopeWarning(ExportTargetType.FullScope));
+    }
+
+    [Fact]
+    public void ExportScope_TwoSeasons_NamesTheSeasonDimension()
+    {
+        // The scenario: two seasons, target "Tout le périmètre", generate. Validation
+        // passes, the preview reads "2024-2025, 2025-2026" and the workbook holds every
+        // season. The reader has to be told before clicking, not after opening the file.
+        var scope = new ExportScopeState { Seasons = ["2024-2025", "2025-2026"] };
+
+        Assert.Equal(["saison"], scope.UnexportableDimensions(ExportTargetType.FullScope));
+
+        var warning = scope.UnexportableScopeWarning(ExportTargetType.FullScope);
+        Assert.NotNull(warning);
+        Assert.Contains("saison", warning);
+        Assert.Contains("tout le périmètre", warning);
+        Assert.DoesNotContain("mois", warning);
+    }
+
+    [Fact]
+    public void ExportScope_OneMonth_IsStillUnexportable()
+    {
+        // Worse than the others: the contract has no month field at all, so even a single
+        // month is dropped. ExportScopeState.Months is populated and never sent.
+        var scope = new ExportScopeState { Months = ["2026-01"] };
+
+        Assert.Equal(["mois"], scope.UnexportableDimensions(ExportTargetType.FullScope));
+        Assert.Contains("aucune pour le mois", scope.UnexportableScopeWarning(ExportTargetType.FullScope));
+    }
+
+    [Fact]
+    public void ExportScope_EveryDimensionMultiValued_NamesThemAll()
+    {
+        var scope = new ExportScopeState
+        {
+            CompetitionIds = [1, 2],
+            TeamIds = [10, 11],
+            Seasons = ["2024-2025", "2025-2026"],
+            Days = ["J1", "J2"],
+            Months = ["2026-01"],
+        };
+
+        Assert.Equal(
+            ["compétition", "équipe", "saison", "journée", "mois"],
+            scope.UnexportableDimensions(ExportTargetType.FullScope));
+    }
+
+    [Fact]
+    public void ExportScope_TeamTarget_DoesNotWarnAboutTheTeamDimension()
+    {
+        // The Équipe target pins one team itself and ExportRequestValidator refuses when
+        // the scope names several, so it is a refusal rather than a silent widening.
+        var scope = new ExportScopeState { TeamIds = [10, 11] };
+
+        Assert.Empty(scope.UnexportableDimensions(ExportTargetType.Team));
+        Assert.Equal(["équipe"], scope.UnexportableDimensions(ExportTargetType.FullScope));
+    }
+
     // ─────────────────────────────────────────────────────────────────────────────
 
     private static MatchListItemDto MakeMatch(
