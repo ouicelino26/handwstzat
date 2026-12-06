@@ -13,17 +13,23 @@ public class AnalyseTabPanelBase : ComponentBase, IDisposable
     [Parameter]
     public int? PlayerId { get; set; }
 
-    [Parameter]
-    public int? CompetitionId { get; set; }
+    // Scope dimensions arrive as lists: several values are one cumulated scope, and an
+    // empty list means no constraint on that dimension.
 
     [Parameter]
-    public int? TeamId { get; set; }
+    public IReadOnlyList<int> CompetitionIds { get; set; } = [];
 
     [Parameter]
-    public string? Season { get; set; }
+    public IReadOnlyList<int> TeamIds { get; set; } = [];
 
     [Parameter]
-    public string? Day { get; set; }
+    public IReadOnlyList<string> Seasons { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<string> Days { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<string> Months { get; set; } = [];
 
     [Parameter]
     public bool IsGoalkeeper { get; set; }
@@ -76,27 +82,30 @@ public class AnalyseTabPanelBase : ComponentBase, IDisposable
     private CancellationTokenSource? _cts;
 
     private int? _lastLoadedPlayerId;
-    private int? _lastLoadedTeamId;
-    private int? _lastLoadedCompetitionId;
-    private string? _lastLoadedSeason;
-    private string? _lastLoadedDay;
+    private string? _lastLoadedScopeKey;
+
+    /// <summary>
+    /// Every selected value belongs in the key. Compared on the first element only, adding
+    /// a second team would look like the same scope and the panel would keep stale figures.
+    /// </summary>
+    private string ScopeKey => string.Join('|',
+        string.Join(',', CompetitionIds),
+        string.Join(',', TeamIds),
+        string.Join(',', Seasons),
+        string.Join(',', Days),
+        string.Join(',', Months));
 
     protected override async Task OnParametersSetAsync()
     {
-        if (PlayerId == _lastLoadedPlayerId
-            && TeamId == _lastLoadedTeamId
-            && CompetitionId == _lastLoadedCompetitionId
-            && Season == _lastLoadedSeason
-            && Day == _lastLoadedDay)
+        var scopeKey = ScopeKey;
+
+        if (PlayerId == _lastLoadedPlayerId && scopeKey == _lastLoadedScopeKey)
         {
             return;
         }
 
         _lastLoadedPlayerId = PlayerId;
-        _lastLoadedTeamId = TeamId;
-        _lastLoadedCompetitionId = CompetitionId;
-        _lastLoadedSeason = Season;
-        _lastLoadedDay = Day;
+        _lastLoadedScopeKey = scopeKey;
 
         var previous = Interlocked.Exchange(ref _cts, new CancellationTokenSource());
         previous?.Cancel();
@@ -152,7 +161,7 @@ public class AnalyseTabPanelBase : ComponentBase, IDisposable
         var player = PositionProfile.SelectedPlayer;
         var playerSlug = Slugify(player.FullName);
         var positionSlug = Slugify(PositionProfile.PositionName ?? player.PositionName ?? "poste");
-        var seasonSlug = Slugify(string.IsNullOrWhiteSpace(Season) ? "toutes-saisons" : Season!);
+        var seasonSlug = Slugify(Seasons.Count == 0 ? "toutes-saisons" : string.Join("-", Seasons));
         var fileName = $"profil-poste-{playerSlug}-{positionSlug}-{seasonSlug}.csv";
 
         await JS.InvokeVoidAsync(
@@ -161,6 +170,21 @@ public class AnalyseTabPanelBase : ComponentBase, IDisposable
             "text/csv;charset=utf-8",
             string.Join("\n", lines));
     }
+
+    /// <summary>
+    /// The current scope as a query: the plural fields only, so nothing narrows the
+    /// cumulated selection on its way to the API.
+    /// </summary>
+    private StatsQueryOptionsDto BuildScopeOptions() => new()
+    {
+        CompetitionIds = [.. CompetitionIds],
+        TeamIds        = [.. TeamIds],
+        Seasons        = [.. Seasons],
+        Days           = [.. Days],
+        Months         = [.. Months],
+    };
+
+    private string SeasonScopeLabel => ScopeChipOptions.Summarize(Seasons, "saisons");
 
     private async Task LoadProfileAsync(CancellationToken ct = default)
     {
@@ -177,12 +201,7 @@ public class AnalyseTabPanelBase : ComponentBase, IDisposable
             await BusyUiHelper.EnterAsync(() => IsBusy = true, () => InvokeAsync(StateHasChanged));
             ErrorMessage = null;
 
-            var options = new StatsQueryOptionsDto
-            {
-                CompetitionId = CompetitionId,
-                TeamId = TeamId,
-                Season = Season
-            };
+            var options = BuildScopeOptions();
 
             PositionProfile = await PlayersApiClient.GetPlayerPositionProfileAsync(PlayerId.Value, options, ct);
             RebuildPositionProfileDerivedState();
@@ -230,11 +249,13 @@ public class AnalyseTabPanelBase : ComponentBase, IDisposable
             PositionProfile,
             PositionProfileAxes,
             PositionProfileChartRows,
-            Season);
+            // A label, not a filter: null lets the engine say "Toutes les saisons".
+            Seasons.Count == 0 ? null : SeasonScopeLabel);
 
         var selected = PositionProfile.SelectedPlayer;
-        AnlzHistogramKey = $"anlz-histogram|{selected.PlayerId}|{PositionProfile.PositionId}|{CompetitionId ?? 0}|{Season ?? "all"}|{PositionProfileChartRows.Count}";
-        AnlzRadarKey = $"anlz-radar|{selected.PlayerId}|{PositionProfile.PositionId}|{CompetitionId ?? 0}|{Season ?? "all"}|{PositionProfileChartRows.Count}";
+        var chartScope = $"{selected.PlayerId}|{PositionProfile.PositionId}|{ScopeKey}|{PositionProfileChartRows.Count}";
+        AnlzHistogramKey = $"anlz-histogram|{chartScope}";
+        AnlzRadarKey = $"anlz-radar|{chartScope}";
 
         ValidateData();
     }
@@ -254,12 +275,8 @@ public class AnalyseTabPanelBase : ComponentBase, IDisposable
             await InvokeAsync(StateHasChanged);
             ContextErrorMessage = null;
 
-            var options = ContextAnalyticsHelper.BuildContextOptions(
-                playerId:      PlayerId.Value,
-                competitionId: CompetitionId,
-                teamId:        TeamId,
-                season:        Season,
-                day:           Day);
+            var options = BuildScopeOptions();
+            options.PlayerId = PlayerId.Value;
 
             EventContexts = await StatsApiClient.GetEventContextsAsync(options, ct);
         }
@@ -292,13 +309,8 @@ public class AnalyseTabPanelBase : ComponentBase, IDisposable
             await InvokeAsync(StateHasChanged);
             ClutchErrorMessage = null;
 
-            var options = new StatsQueryOptionsDto
-            {
-                PlayerId = PlayerId.Value,
-                CompetitionId = CompetitionId,
-                TeamId = TeamId,
-                Season = Season
-            };
+            var options = BuildScopeOptions();
+            options.PlayerId = PlayerId.Value;
 
             ClutchData = await StatsApiClient.GetPlayerClutchAsync(PlayerId.Value, options: options, cancellationToken: ct);
         }
@@ -331,13 +343,8 @@ public class AnalyseTabPanelBase : ComponentBase, IDisposable
             await InvokeAsync(StateHasChanged);
             HalfTimeErrorMessage = null;
 
-            var options = new StatsQueryOptionsDto
-            {
-                PlayerId = PlayerId.Value,
-                CompetitionId = CompetitionId,
-                TeamId = TeamId,
-                Season = Season
-            };
+            var options = BuildScopeOptions();
+            options.PlayerId = PlayerId.Value;
 
             HalfTimeData = await StatsApiClient.GetPlayerHalfTimeBreakdownAsync(PlayerId.Value, options, ct);
         }
@@ -370,13 +377,8 @@ public class AnalyseTabPanelBase : ComponentBase, IDisposable
             await InvokeAsync(StateHasChanged);
             GkScoreStateErrorMessage = null;
 
-            var options = new StatsQueryOptionsDto
-            {
-                PlayerId = PlayerId.Value,
-                CompetitionId = CompetitionId,
-                TeamId = TeamId,
-                Season = Season
-            };
+            var options = BuildScopeOptions();
+            options.PlayerId = PlayerId.Value;
 
             GkScoreStateData = await StatsApiClient.GetGkScoreStateAsync(PlayerId.Value, options, ct);
         }
@@ -428,7 +430,7 @@ public class AnalyseTabPanelBase : ComponentBase, IDisposable
             new("Cohorte", $"{PositionProfile.CohortPlayerCount} joueuses"),
             new("Matchs", PositionProfile.SelectedPlayer.MatchesPlayed.ToString()),
             new("Equipe", PositionProfile.SelectedPlayer.TeamName ?? "Non renseignee"),
-            new("Saison", string.IsNullOrWhiteSpace(Season) ? "Toutes" : Season)
+            new("Saison", SeasonScopeLabel)
         ];
     }
 
