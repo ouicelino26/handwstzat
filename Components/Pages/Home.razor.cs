@@ -251,16 +251,16 @@ public class HomeBase : ComponentBase, IDisposable
     }
 
     /// <summary>
-    /// Drops month and day selections the new season scope no longer offers. Silent on
-    /// purpose: keeping a month or a day outside the chosen seasons would return nothing
-    /// the reader asked for.
+    /// Drops day selections the new season scope no longer offers. Silent on purpose:
+    /// keeping a day outside the chosen seasons would return nothing the reader asked for.
+    ///
+    /// Month is not pruned here. The dashboard has no month group, so it neither reads nor
+    /// owns that dimension — it passes the shared selection through untouched, and pruning
+    /// someone else's dimension against this page's options would quietly drop it.
     /// </summary>
     private void PruneTimeScope()
     {
         Filters.Days = [.. MatchFilterCatalog.PruneToAvailable(Filters.Days, DayOptions)];
-        Filters.Months = [.. MatchFilterCatalog.PruneToAvailable(
-            Filters.Months,
-            MatchFilterCatalog.GetMonths(FilterScopeMatches, Filters.Seasons).Select(month => month.Key))];
     }
 
     protected Task OnScopeSelectionChangedAsync() =>
@@ -387,6 +387,10 @@ public class HomeBase : ComponentBase, IDisposable
         _publishingScope = true;
         try
         {
+            // Position and month are passed through untouched: the dashboard has neither
+            // group, and publishing an empty list would erase a selection made on a page
+            // that does. Filters.Months is not the source here — nothing on this page
+            // populates it, so it would publish empty and wipe the real selection.
             ScopeService.Update(new AnalysisScopeSnapshot(
                 [..Filters.CompetitionIds],
                 [..Filters.CompetitionIds.Select(id =>
@@ -394,10 +398,10 @@ public class HomeBase : ComponentBase, IDisposable
                 [..Filters.TeamIds],
                 [..Filters.TeamIds.Select(id =>
                     AvailableTeams.FirstOrDefault(t => t.TeamId == id)?.TeamName ?? "")],
-                [],                     // PositionIds — not propagated through global scope
+                [..ScopeService.Current.PositionIds],
                 [..Filters.Seasons],
                 [..Filters.Days],
-                [..Filters.Months]));   // Months pass-through
+                [..ScopeService.Current.Months]));
         }
         finally
         {

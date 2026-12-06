@@ -918,6 +918,8 @@ else
         _publishingScope = true;
         try
         {
+            // Month is passed through untouched: this page has no month group, and
+            // publishing an empty list would erase a selection made on a page that has one.
             ScopeService.Update(new AnalysisScopeSnapshot(
                 [.. CompetitionIds],
                 [.. ScopeChipOptions.NamesOf(CompetitionIds, CompetitionChips)],
@@ -926,7 +928,7 @@ else
                 [.. PositionIds],
                 [.. Seasons],
                 [.. Days],
-                []));           // Months — this page has no month filter
+                [.. ScopeService.Current.Months]));
         }
         finally
         {

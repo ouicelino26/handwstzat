@@ -1326,15 +1326,17 @@ else
         _publishingScope = true;
         try
         {
+            // Position and month are passed through untouched: this page owns neither, and
+            // publishing an empty list would erase a selection made on a page that does.
             ScopeService.Update(new AnalysisScopeSnapshot(
                 [.. CompetitionIds],
                 [.. ScopeChipOptions.NamesOf(CompetitionIds, CompetitionChips)],
                 [.. TeamIds],
                 [.. ScopeChipOptions.NamesOf(TeamIds, TeamChips)],
-                [],             // PositionIds — this page has no position filter
+                [.. ScopeService.Current.PositionIds],
                 [.. Seasons],
                 [.. Days],
-                []));           // Months — this page has no month filter
+                [.. ScopeService.Current.Months]));
         }
         finally
         {

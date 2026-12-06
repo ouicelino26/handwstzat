@@ -83,6 +83,11 @@ public sealed class PlayersApiClient : ApiClientBase
         var teamFilter = new HashSet<int>(teamIds);
         var positionFilter = new HashSet<int>(positionIds);
 
+        // Deliberately not re-sorted. The server orders by surname then first name, and the
+        // DTO only carries "Name Surname" joined, so any client sort would silently reorder
+        // the list by first name. GroupBy keeps first-appearance order, so a single request
+        // — the usual case — comes back in exactly the server's order, and extra batches
+        // append only the players they alone contribute.
         return batches
             .SelectMany(batch => batch)
             .Where(player => teamFilter.Count == 0
@@ -91,7 +96,6 @@ public sealed class PlayersApiClient : ApiClientBase
                 || (player.PositionId.HasValue && positionFilter.Contains(player.PositionId.Value)))
             .GroupBy(player => player.PlayerId)
             .Select(group => group.First())
-            .OrderBy(player => player.FullName, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
     }
 

@@ -2230,16 +2230,16 @@ else
             {
                 if (PlayerIdFromQuery.HasValue)
                 {
-                    var linkedPlayer = await StatsApiClient.GetPlayerGlobalAsync(PlayerIdFromQuery.Value);
+                    var linkedPlayer = await StatsApiClient.GetPlayerGlobalAsync(PlayerIdFromQuery.Value, cancellationToken: ct);
                     PlayerDirectory = linkedPlayer is null ? [] : [linkedPlayer];
                     SelectedPlayerId = linkedPlayer?.PlayerId;
-                    await LoadPlayerDetailsAsync(manageBusyState: false);
+                    await LoadPlayerDetailsAsync(manageBusyState: false, ct);
                     return;
                 }
 
                 ScopedMatches = [];
                 PlayerDirectory = [];
-                await LoadPlayerDetailsAsync(manageBusyState: false);
+                await LoadPlayerDetailsAsync(manageBusyState: false, ct);
                 return;
             }
 
@@ -2276,7 +2276,7 @@ else
                 SelectedPlayerId = PlayerDirectory.FirstOrDefault()?.PlayerId;
             }
 
-            await LoadPlayerDetailsAsync(manageBusyState: false);
+            await LoadPlayerDetailsAsync(manageBusyState: false, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -2369,7 +2369,14 @@ else
         }
     }
 
-    private async Task LoadPlayerDetailsAsync(bool manageBusyState = true)
+    /// <summary>
+    /// Loads the selected player's sheet: ten parallel requests whose results are assigned
+    /// together. The token matters here more than anywhere else on the page — a superseded
+    /// wave that cannot be cancelled would both paint the previous scope's figures and
+    /// hold <c>_loadGate</c>, and the newer wave skips rather than queues when the gate is
+    /// taken, so it would be dropped with nothing left to correct it.
+    /// </summary>
+    private async Task LoadPlayerDetailsAsync(bool manageBusyState = true, CancellationToken cancellationToken = default)
     {
         System.Threading.Interlocked.Increment(ref SpatialLoadToken);
         IsSpatialLoading = false;
@@ -2430,18 +2437,22 @@ else
 
             var options = BuildOptions();
 
-            var profileTask = PlayersApiClient.GetPlayerProfileAsync(SelectedPlayerId.Value, options);
-            var globalTask = StatsApiClient.GetPlayerGlobalAsync(SelectedPlayerId.Value, options);
-            var offenseTask = StatsApiClient.GetPlayerOffenseAsync(SelectedPlayerId.Value, options);
-            var defenseTask = StatsApiClient.GetPlayerDefenseAsync(SelectedPlayerId.Value, options);
-            var passingTask = StatsApiClient.GetPlayerPassingAsync(SelectedPlayerId.Value, options);
-            var sanctionsTask = StatsApiClient.GetPlayerSanctionsAsync(SelectedPlayerId.Value, options);
-            var goalkeeperTask = StatsApiClient.GetPlayerGoalkeeperAsync(SelectedPlayerId.Value, options);
-            var technicalTask = StatsApiClient.GetPlayerTechnicalAsync(SelectedPlayerId.Value, options);
-            var leagueV2Task = LeagueAnalyticsService.LoadV2Async(SelectedPlayerId.Value, options);
-            var matchesTask = PlayersApiClient.GetPlayerMatchesAsync(SelectedPlayerId.Value, options);
+            var profileTask = PlayersApiClient.GetPlayerProfileAsync(SelectedPlayerId.Value, options, cancellationToken);
+            var globalTask = StatsApiClient.GetPlayerGlobalAsync(SelectedPlayerId.Value, options, cancellationToken);
+            var offenseTask = StatsApiClient.GetPlayerOffenseAsync(SelectedPlayerId.Value, options, cancellationToken);
+            var defenseTask = StatsApiClient.GetPlayerDefenseAsync(SelectedPlayerId.Value, options, cancellationToken);
+            var passingTask = StatsApiClient.GetPlayerPassingAsync(SelectedPlayerId.Value, options, cancellationToken);
+            var sanctionsTask = StatsApiClient.GetPlayerSanctionsAsync(SelectedPlayerId.Value, options, cancellationToken);
+            var goalkeeperTask = StatsApiClient.GetPlayerGoalkeeperAsync(SelectedPlayerId.Value, options, cancellationToken);
+            var technicalTask = StatsApiClient.GetPlayerTechnicalAsync(SelectedPlayerId.Value, options, cancellationToken);
+            var leagueV2Task = LeagueAnalyticsService.LoadV2Async(SelectedPlayerId.Value, options, cancellationToken);
+            var matchesTask = PlayersApiClient.GetPlayerMatchesAsync(SelectedPlayerId.Value, options, cancellationToken);
 
             await Task.WhenAll(profileTask, globalTask, offenseTask, defenseTask, passingTask, sanctionsTask, goalkeeperTask, technicalTask, matchesTask, leagueV2Task);
+
+            // Covers the race where all ten finished just as a newer wave cancelled this
+            // one: nothing below should reach the page state after that.
+            cancellationToken.ThrowIfCancellationRequested();
 
             Profile = profileTask.Result;
             Global = globalTask.Result;
@@ -2507,13 +2518,17 @@ else
             if (ActiveSection == "zones")
                 await EnsureCourtLoadedAsync();
         }
+        catch (OperationCanceledException)
+        {
+            // A newer scope selection superseded this sheet; it owns the page state now.
+        }
         catch (Exception ex)
         {
             ErrorMessage = ex.Message;
         }
         finally
         {
-            if (manageBusyState)
+            if (manageBusyState && !cancellationToken.IsCancellationRequested)
             {
                 await BusyUiHelper.ExitAsync(() => IsBusy = false, () => InvokeAsync(StateHasChanged), loadStartedAt);
             }

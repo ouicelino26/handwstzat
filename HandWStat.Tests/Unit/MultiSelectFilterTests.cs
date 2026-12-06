@@ -409,6 +409,53 @@ public class MultiSelectFilterTests
         Assert.Equal("3 matchs sans date écartés", MatchFilterCatalog.DescribeExcludedUndated(3, ["2026-01"]));
     }
 
+    // ── Task 13a: the shared scope survives a page that lacks the dimension ──
+
+    [Fact]
+    public void GlobalScope_PageWithoutMonths_PassesAnExistingMonthSelectionThrough()
+    {
+        // Players and Teams own the month dimension; Matches, Compare and the dashboard
+        // have no month group. Those three publish the whole snapshot on every scope
+        // change, so for a dimension they do not own they must forward what is already
+        // there. Publishing [] instead would wipe a month selection the moment the reader
+        // touched any filter on another page — with nothing on screen to explain it.
+        var service = new AnalysisScopeService();
+
+        // A month-owning page publishes two months.
+        service.Update(new AnalysisScopeSnapshot(
+            [1], ["LBE"], [5], ["ALBI"], [3], ["2025-2026"], [], ["2026-01", "2026-02"]));
+
+        // A page without a month group now changes the season. It owns competition, team,
+        // season and day, and forwards position and month from the current snapshot.
+        var current = service.Current;
+        service.Update(new AnalysisScopeSnapshot(
+            [1], ["LBE"], [5], ["ALBI"],
+            [.. current.PositionIds],
+            ["2024-2025"],
+            [],
+            [.. current.Months]));
+
+        Assert.Equal(["2026-01", "2026-02"], service.Current.Months);
+        Assert.Equal([3], service.Current.PositionIds);
+        Assert.Equal(["2024-2025"], service.Current.Seasons);
+    }
+
+    [Fact]
+    public void GlobalScope_PublishingEmptyForAnUnownedDimensionErasesIt()
+    {
+        // The failure the passthrough prevents, pinned so the shape cannot come back:
+        // the same publication with [] for the dimensions the page does not own.
+        var service = new AnalysisScopeService();
+        service.Update(new AnalysisScopeSnapshot(
+            [1], ["LBE"], [5], ["ALBI"], [3], ["2025-2026"], [], ["2026-01", "2026-02"]));
+
+        service.Update(new AnalysisScopeSnapshot(
+            [1], ["LBE"], [5], ["ALBI"], [], ["2024-2025"], [], []));
+
+        Assert.Empty(service.Current.Months);
+        Assert.Empty(service.Current.PositionIds);
+    }
+
     // ── Task 12: ChipFilterModel pure logic ──────────────────────────────────
 
     [Fact]
