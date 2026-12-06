@@ -448,9 +448,34 @@ public class RecruitmentBase : ComponentBase, IDisposable
             ExclusionBreakdown = SummariseExclusions(model.Cohort.Excluded);
             PlayerDirectory = BuildPlayerDirectory(rows);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            // Superseded or disposed: the load that cancelled this one owns the state.
+            // Our own token fired: this load was superseded or the page was disposed, and
+            // the load that cancelled it owns the state.  Staying silent is correct.
+        }
+        catch (OperationCanceledException ex)
+        {
+            // Our token did NOT fire, so nobody superseded this load — the cancellation
+            // came from inside the HttpClient, i.e. its timeout elapsed.  Treating that as
+            // a supersession is what produced an endless loader: Model stayed null, no
+            // error was set, and PageState fell through to InitialLoad with no load in
+            // flight and no way out.  On an unfiltered scope the API needs more time than
+            // the shipped timeout allows, so this is the common failure, not a rare one.
+            if (IsCurrent())
+            {
+                ClearCohort();
+                ErrorMessage =
+                    "Le chargement de la cohorte a depasse le delai d'attente. "
+                    + "Reduisez le perimetre d'analyse (competition, saison ou journee) "
+                    + "puis reessayez.";
+                ErrorTechnicalCode = "RECRUITMENT_LOAD_TIMEOUT";
+                Logger.LogWarning(
+                    ex,
+                    "Recruitment model load timed out for {Population}/{Mode}/{Preset}.",
+                    Population,
+                    Mode,
+                    Preset);
+            }
         }
         catch (ApiRequestException ex)
         {
