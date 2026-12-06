@@ -191,6 +191,19 @@ public sealed class StatsApiClient : ApiClientBase
         return GetAsync<PlayerBenchmarkDto>($"api/analytics/players/{playerId}/benchmark", query, cancellationToken);
     }
 
+    /// <summary>
+    /// Benchmark over a multi-value scope. The endpoint reads the plural competitionIds,
+    /// seasons, days and months as CSV; the parameters it has no use for (team, position)
+    /// are simply not bound, and the cohort stays the player's own position either way.
+    /// </summary>
+    public Task<PlayerBenchmarkDto?> GetPlayerBenchmarkAsync(int playerId, StatsQueryOptionsDto? options, CancellationToken cancellationToken = default)
+    {
+        return GetAsync<PlayerBenchmarkDto>(
+            $"api/analytics/players/{playerId}/benchmark",
+            ApiQueryBuilder.FromStatsOptions(options),
+            cancellationToken);
+    }
+
     public Task<PlayerAnalyticsSnapshotDto?> GetPlayerAnalyticsSnapshotAsync(int playerId, int? competitionId = null, int? teamId = null, string? season = null, CancellationToken cancellationToken = default)
     {
         var query = new ApiQueryBuilder()

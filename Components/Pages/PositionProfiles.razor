@@ -22,21 +22,21 @@
 
         <PositionFilters Search="@Search"
                          SearchChanged="OnSearchChangedAsync"
-                         CompetitionId="@CompetitionId"
-                         CompetitionIdChanged="OnCompetitionChangedAsync"
-                         TeamId="@TeamId"
-                         TeamIdChanged="OnTeamChangedAsync"
-                         PositionId="@PositionId"
-                         PositionIdChanged="OnPositionChangedAsync"
-                         Season="@Season"
-                         SeasonChanged="OnSeasonChangedAsync"
-                         Day="@Day"
-                         DayChanged="OnDayChangedAsync"
-                         AvailableCompetitions="@AvailableCompetitions"
-                         AvailableTeams="@AvailableTeams"
-                         AvailablePositions="@AvailablePositions"
-                         SeasonOptions="@SeasonOptions"
-                         DayOptions="@DayOptions"
+                         CompetitionIds="@CompetitionIds"
+                         CompetitionIdsChanged="OnCompetitionsChangedAsync"
+                         TeamIds="@TeamIds"
+                         TeamIdsChanged="OnTeamsChangedAsync"
+                         PositionIds="@PositionIds"
+                         PositionIdsChanged="OnPositionsChangedAsync"
+                         Seasons="@Seasons"
+                         SeasonsChanged="OnSeasonsChangedAsync"
+                         Days="@Days"
+                         DaysChanged="OnDaysChangedAsync"
+                         CompetitionChips="@CompetitionChips"
+                         TeamChips="@TeamChips"
+                         PositionChips="@PositionChips"
+                         SeasonChips="@SeasonChips"
+                         DayChips="@DayChips"
                          IsBusy="@IsBusy"
                          OnReset="ResetFiltersAsync" />
 
@@ -106,7 +106,10 @@
                             </div>
 
                             <div class="entity-identity__score"><span>Cohorte</span><strong>@profile.CohortPlayerCount joueuses</strong></div>
-                            <a href="@AnalyticsNavigationService.BuildCompareUri([selected.PlayerId], CompetitionId, Season)"
+                            @* Outgoing deep link. /compare still reads one value per
+                               dimension, so a multi-value scope travels as no constraint
+                               rather than as a wrong one. *@
+                            <a href="@AnalyticsNavigationService.BuildCompareUri([selected.PlayerId], LinkCompetitionId, LinkSeason)"
                                class="btn btn-ghost btn-sm"
                                aria-label="Comparer cette joueuse">
                                 Comparer

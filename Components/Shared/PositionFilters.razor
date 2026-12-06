@@ -17,61 +17,49 @@
             <input value="@Search" @oninput="HandleSearchChangedAsync" placeholder="Nom ou prenom" />
         </label>
 
-        <label>
-            <span>Competition</span>
-            <select value="@GetSelectValue(CompetitionId)" @onchange="HandleCompetitionChangedAsync">
-                <option value="">Toutes</option>
-                @foreach (var competition in AvailableCompetitions)
-                {
-                    <option value="@competition.CompetitionId">@competition.CompetitionName</option>
-                }
-            </select>
-        </label>
+        <div>
+            <MultiChipFilter TValue="int"
+                             Label="Competition"
+                             Options="@CompetitionChips"
+                             Selected="@CompetitionIds"
+                             SelectedChanged="CompetitionIdsChanged" />
+        </div>
 
-        <label>
-            <span>Equipe repertoire</span>
-            <select value="@GetSelectValue(TeamId)" @onchange="HandleTeamChangedAsync">
-                <option value="">Toutes</option>
-                @foreach (var team in AvailableTeams)
-                {
-                    <option value="@team.TeamId">@team.TeamName</option>
-                }
-            </select>
-        </label>
+        <div>
+            <MultiChipFilter TValue="int"
+                             Label="Equipe repertoire"
+                             Options="@TeamChips"
+                             Selected="@TeamIds"
+                             SelectedChanged="TeamIdsChanged" />
+        </div>
 
-        <label>
-            <span>Poste</span>
-            <select value="@GetSelectValue(PositionId)" @onchange="HandlePositionChangedAsync">
-                <option value="">Tous</option>
-                @foreach (var position in AvailablePositions)
-                {
-                    <option value="@position.Id">@position.Name</option>
-                }
-            </select>
+        <div>
+            <MultiChipFilter TValue="int"
+                             Label="Poste"
+                             Options="@PositionChips"
+                             Selected="@PositionIds"
+                             AllLabel="Tous"
+                             Collapsible="false"
+                             SelectedChanged="PositionIdsChanged" />
             <small>@GetPositionSummary()</small>
-        </label>
+        </div>
 
-        <label>
-            <span>Saison</span>
-            <select value="@Season" @onchange="HandleSeasonChangedAsync">
-                <option value="">Toutes</option>
-                @foreach (var season in SeasonOptions)
-                {
-                    <option value="@season">@season</option>
-                }
-            </select>
-        </label>
+        <div>
+            <MultiChipFilter TValue="string"
+                             Label="Saison"
+                             Options="@SeasonChips"
+                             Selected="@Seasons"
+                             Collapsible="false"
+                             SelectedChanged="SeasonsChanged" />
+        </div>
 
-        <label>
-            <span>Journee</span>
-            <select value="@Day" @onchange="HandleDayChangedAsync">
-                <option value="">Toutes</option>
-                @foreach (var day in DayOptions)
-                {
-                    <option value="@day">@day</option>
-                }
-            </select>
-        </label>
+        <div>
+            <MultiChipFilter TValue="string"
+                             Label="Journee"
+                             Options="@DayChips"
+                             Selected="@Days"
+                             SelectedChanged="DaysChanged" />
+        </div>
     </div>
 </section>
 
@@ -82,50 +70,53 @@
     [Parameter]
     public EventCallback<string> SearchChanged { get; set; }
 
-    [Parameter]
-    public int? CompetitionId { get; set; }
+    // Scope dimensions are lists: several values are one cumulated scope, and an empty
+    // list means no constraint on that dimension.
 
     [Parameter]
-    public EventCallback<int?> CompetitionIdChanged { get; set; }
+    public IReadOnlyList<int> CompetitionIds { get; set; } = [];
 
     [Parameter]
-    public int? TeamId { get; set; }
+    public EventCallback<IReadOnlyList<int>> CompetitionIdsChanged { get; set; }
 
     [Parameter]
-    public EventCallback<int?> TeamIdChanged { get; set; }
+    public IReadOnlyList<int> TeamIds { get; set; } = [];
 
     [Parameter]
-    public int? PositionId { get; set; }
+    public EventCallback<IReadOnlyList<int>> TeamIdsChanged { get; set; }
 
     [Parameter]
-    public EventCallback<int?> PositionIdChanged { get; set; }
+    public IReadOnlyList<int> PositionIds { get; set; } = [];
 
     [Parameter]
-    public string? Season { get; set; }
+    public EventCallback<IReadOnlyList<int>> PositionIdsChanged { get; set; }
 
     [Parameter]
-    public EventCallback<string?> SeasonChanged { get; set; }
+    public IReadOnlyList<string> Seasons { get; set; } = [];
 
     [Parameter]
-    public string? Day { get; set; }
+    public EventCallback<IReadOnlyList<string>> SeasonsChanged { get; set; }
 
     [Parameter]
-    public EventCallback<string?> DayChanged { get; set; }
+    public IReadOnlyList<string> Days { get; set; } = [];
 
     [Parameter]
-    public IReadOnlyList<CompetitionDto> AvailableCompetitions { get; set; } = [];
+    public EventCallback<IReadOnlyList<string>> DaysChanged { get; set; }
 
     [Parameter]
-    public IReadOnlyList<TeamDto> AvailableTeams { get; set; } = [];
+    public IReadOnlyList<ChipOption<int>> CompetitionChips { get; set; } = [];
 
     [Parameter]
-    public IReadOnlyList<LookupItemDto> AvailablePositions { get; set; } = [];
+    public IReadOnlyList<ChipOption<int>> TeamChips { get; set; } = [];
 
     [Parameter]
-    public IReadOnlyList<string> SeasonOptions { get; set; } = [];
+    public IReadOnlyList<ChipOption<int>> PositionChips { get; set; } = [];
 
     [Parameter]
-    public IReadOnlyList<string> DayOptions { get; set; } = [];
+    public IReadOnlyList<ChipOption<string>> SeasonChips { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<ChipOption<string>> DayChips { get; set; } = [];
 
     [Parameter]
     public bool IsBusy { get; set; }
@@ -133,29 +124,12 @@
     [Parameter]
     public EventCallback OnReset { get; set; }
 
-    private int? _lastPositionId;
-
     private async Task OnResetClicked()
     {
         if (OnReset.HasDelegate)
         {
             await OnReset.InvokeAsync();
         }
-    }
-
-    protected override void OnInitialized()
-    {
-        _lastPositionId = PositionId;
-    }
-
-    protected override void OnParametersSet()
-    {
-        if (PositionId == _lastPositionId)
-        {
-            return;
-        }
-
-        _lastPositionId = PositionId;
     }
 
     private async Task HandleSearchChangedAsync(ChangeEventArgs args)
@@ -166,63 +140,14 @@
         }
     }
 
-    private async Task HandleCompetitionChangedAsync(ChangeEventArgs args)
-    {
-        if (CompetitionIdChanged.HasDelegate)
-        {
-            await CompetitionIdChanged.InvokeAsync(ParseNullableInt(args.Value));
-        }
-    }
-
-    private async Task HandleTeamChangedAsync(ChangeEventArgs args)
-    {
-        if (TeamIdChanged.HasDelegate)
-        {
-            await TeamIdChanged.InvokeAsync(ParseNullableInt(args.Value));
-        }
-    }
-
-    private async Task HandlePositionChangedAsync(ChangeEventArgs args)
-    {
-        if (PositionIdChanged.HasDelegate)
-        {
-            await PositionIdChanged.InvokeAsync(ParseNullableInt(args.Value));
-        }
-    }
-
-    private async Task HandleSeasonChangedAsync(ChangeEventArgs args)
-    {
-        if (SeasonChanged.HasDelegate)
-        {
-            await SeasonChanged.InvokeAsync(string.IsNullOrWhiteSpace(args.Value?.ToString()) ? null : args.Value?.ToString());
-        }
-    }
-
-    private async Task HandleDayChangedAsync(ChangeEventArgs args)
-    {
-        if (DayChanged.HasDelegate)
-        {
-            await DayChanged.InvokeAsync(string.IsNullOrWhiteSpace(args.Value?.ToString()) ? null : args.Value?.ToString());
-        }
-    }
-
-    private static int? ParseNullableInt(object? value)
-    {
-        return int.TryParse(value?.ToString(), out var parsed) ? parsed : null;
-    }
-
-    private static string GetSelectValue(int? value) => value?.ToString() ?? string.Empty;
-
     private string GetPositionSummary()
     {
-        if (!PositionId.HasValue)
+        if (PositionIds.Count == 0)
         {
-            return $"{AvailablePositions.Count} postes disponibles";
+            return $"{PositionChips.Count} postes disponibles";
         }
 
-        var selectedPosition = AvailablePositions.FirstOrDefault(position => position.Id == PositionId.Value);
-        return selectedPosition is null
-            ? "Poste selectionne"
-            : $"Poste selectionne: {selectedPosition.Name}";
+        var names = ScopeChipOptions.NamesOf(PositionIds, PositionChips);
+        return $"Poste selectionne: {ScopeChipOptions.Summarize(names, "postes")}";
     }
 }
