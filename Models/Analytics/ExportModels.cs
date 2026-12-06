@@ -120,7 +120,7 @@ public static class ExportSectionCatalog
 /// </summary>
 public sealed class ExportScopeState
 {
-    // ── From global scope (list fields — Task 10) ──────────────────────────
+    // ── From global scope (list fields) ───────────────────────────────────
     public List<int> CompetitionIds { get; set; } = [];
     public List<string> CompetitionNames { get; set; } = [];
     public List<int> TeamIds { get; set; } = [];
@@ -129,21 +129,6 @@ public sealed class ExportScopeState
     public List<string> Seasons { get; set; } = [];
     public List<string> Days { get; set; } = [];
     public List<string> Months { get; set; } = [];
-
-    // ── Scalar fields kept for Export.razor scalar <select> and ExportRequestBuilder ──
-    // Task 13: replace with list-based pickers; remove once Export.razor uses multi-select.
-
-    public int? CompetitionId { get; set; }
-    public string? CompetitionName { get; set; }
-    public int? TeamId { get; set; }
-    public string? TeamName { get; set; }
-    public string? Season { get; set; }
-
-    /// <summary>
-    /// Day from global scope. It is propagated to the export API and is also
-    /// used to refine the client-side match picker.
-    /// </summary>
-    public string? Day { get; set; }
 
     // ── Export-specific refinements ─────────────────────────────────────────
 
@@ -174,7 +159,6 @@ public sealed class ExportScopeState
 
     public static ExportScopeState FromSnapshot(AnalysisScopeSnapshot snapshot) => new()
     {
-        // List fields
         CompetitionIds   = [.. snapshot.CompetitionIds],
         CompetitionNames = [.. snapshot.CompetitionNames],
         TeamIds          = [.. snapshot.TeamIds],
@@ -183,15 +167,6 @@ public sealed class ExportScopeState
         Seasons          = [.. snapshot.Seasons],
         Days             = [.. snapshot.Days],
         Months           = [.. snapshot.Months],
-
-        // Scalar fields derived from first element of lists.
-        // Task 13: remove these and update Export.razor to use multi-select pickers.
-        CompetitionId   = snapshot.CompetitionIds.Count == 1 ? snapshot.CompetitionIds[0] : null,
-        CompetitionName = snapshot.CompetitionNames.Count == 1 ? snapshot.CompetitionNames[0] : null,
-        TeamId          = snapshot.TeamIds.Count == 1 ? snapshot.TeamIds[0] : null,
-        TeamName        = snapshot.TeamNames.Count == 1 ? snapshot.TeamNames[0] : null,
-        Season          = snapshot.Seasons.Count == 1 ? snapshot.Seasons[0] : null,
-        Day             = snapshot.Days.Count == 1 ? snapshot.Days[0] : null,
     };
 
     // ── Helpers ─────────────────────────────────────────────────────────────
@@ -199,25 +174,13 @@ public sealed class ExportScopeState
     /// <summary>
     /// Produces a human-readable summary line.
     /// Up to 3 values are joined with ", "; more than 3 are abbreviated ("4 équipes").
-    /// Falls back to the scalar fields when the list fields are empty (backward compat).
     /// </summary>
     public string ToDisplayLine()
     {
-        // Prefer list fields; fall back to scalar fields so code that sets the scalars
-        // directly (e.g. Export.razor local edits) still renders correctly.
-        // Task 13: remove the scalar fallback once Export.razor uses list pickers.
-        var competitionDisplay = CompetitionNames.Count > 0
-            ? FormatValueList(CompetitionNames, "compétitions")
-            : CompetitionName;
-        var teamDisplay = TeamNames.Count > 0
-            ? FormatValueList(TeamNames, "équipes")
-            : TeamName;
-        var seasonDisplay = Seasons.Count > 0
-            ? FormatValueList(Seasons, "saisons")
-            : Season;
-        var dayDisplay = Days.Count > 0
-            ? FormatValueList(Days, "journées")
-            : Day;
+        var competitionDisplay = CompetitionNames.Count > 0 ? FormatValueList(CompetitionNames, "compétitions") : null;
+        var teamDisplay        = TeamNames.Count > 0        ? FormatValueList(TeamNames, "équipes")             : null;
+        var seasonDisplay      = Seasons.Count > 0          ? FormatValueList(Seasons, "saisons")               : null;
+        var dayDisplay         = Days.Count > 0             ? FormatValueList(Days, "journées")                 : null;
 
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(competitionDisplay)) parts.Add(competitionDisplay!);
@@ -234,16 +197,18 @@ public sealed class ExportScopeState
     }
 
     /// <summary>
-    /// Returns filtered teams from reference data based on current competition.
+    /// Returns filtered teams from reference data based on the currently selected competitions.
+    /// When no competition is selected, all teams are returned (wider scope).
+    /// When one or more competitions are selected, teams are derived from loaded matches.
     /// </summary>
     public IReadOnlyList<TeamDto> GetFilteredTeams(AnalyticsReferenceData refData)
     {
         if (refData.Teams.Count == 0) return [];
 
-        if (!CompetitionId.HasValue) return refData.Teams;
+        if (CompetitionIds.Count == 0) return refData.Teams;
 
-        // Filter teams appearing in matches of this competition
-        // (SmartFilterCatalog requires match list; fall back to all teams if unavailable)
+        // Filter teams appearing in matches of the selected competitions
+        // (SmartFilterCatalog requires a match list; fall back to all teams when unavailable)
         var teamsFromMatches = SmartFilterCatalog.GetTeams(refData, AvailableMatches, AvailableMatches.Count > 0);
         return teamsFromMatches;
     }
@@ -256,9 +221,10 @@ public sealed class ExportScopeState
 
     /// <summary>
     /// Returns days filtered by current season.
+    /// When multiple seasons are selected, all days are shown (wider scope).
     /// </summary>
     public IReadOnlyList<string> GetDays()
-        => MatchFilterCatalog.GetDays(AvailableMatches, Season);
+        => MatchFilterCatalog.GetDays(AvailableMatches, Seasons.Count == 1 ? Seasons[0] : null);
 }
 
 // ── Export generation state machine ─────────────────────────────────────────
@@ -378,20 +344,23 @@ public static class ExportRequestBuilder
 
         var apiScope = ExportTargetMapper.ToApiScope(target, selectedPlayerIds.Count);
 
+        // For scalar fields in the export DTO (the export API has no plural equivalents),
+        // the convention when multi-value cannot be expressed is to widen (pass null),
+        // never to silently pick one value.
         return new AnalyticsExportRequestDto
         {
             Scope = apiScope,
-            SeasonLabel = string.IsNullOrWhiteSpace(scope.Season) ? null : scope.Season.Trim(),
+            SeasonLabel = scope.Seasons.Count == 1 ? scope.Seasons[0].Trim() : null,
             // SeasonLabel is the same canonical filter used by the dashboard.
             // Sending 2025 together with "2025-2026" can exclude 2026 matches.
             SeasonYear = null,
-            CompetitionId = scope.CompetitionId,
-            TeamId = target == ExportTargetType.Team ? selectedTeamId : scope.TeamId,
+            CompetitionId = scope.CompetitionIds.Count == 1 ? scope.CompetitionIds[0] : (int?)null,
+            TeamId = target == ExportTargetType.Team ? selectedTeamId : (scope.TeamIds.Count == 1 ? scope.TeamIds[0] : (int?)null),
             PlayerIds = selectedPlayerIds.Count > 0 ? selectedPlayerIds.ToList() : null,
             MatchIds = selectedMatchIds.Count > 0 ? selectedMatchIds.ToList() : null,
             DateFrom = scope.DateFrom,
             DateTo = scope.DateTo,
-            Day = string.IsNullOrWhiteSpace(scope.Day) ? null : scope.Day.Trim(),
+            Day = scope.Days.Count == 1 ? scope.Days[0].Trim() : null,
             Sections = sections.ToList(),
             IncludeRawEvents = includeRawEvents,
             IncludeShotCoordinates = includeShotCoordinates,
@@ -409,7 +378,7 @@ public static class ExportRequestBuilder
         Build(
             scope,
             ExportTargetType.FullScope,
-            scope.TeamId,
+            scope.TeamIds.Count == 1 ? scope.TeamIds[0] : (int?)null,
             [],
             [],
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)

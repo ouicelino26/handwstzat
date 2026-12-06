@@ -21,8 +21,8 @@ public sealed class ExportWorkspaceV2Tests
     {
         var snapshot = new AnalysisScopeSnapshot([42], ["LBE"], [], [], [], [], [], []);
         var state = ExportScopeState.FromSnapshot(snapshot);
-        Assert.Equal(42, state.CompetitionId);
-        Assert.Equal("LBE", state.CompetitionName);
+        Assert.Equal([42], state.CompetitionIds);
+        Assert.Equal(["LBE"], state.CompetitionNames);
     }
 
     [Fact]
@@ -30,8 +30,8 @@ public sealed class ExportWorkspaceV2Tests
     {
         var snapshot = new AnalysisScopeSnapshot([], [], [7], ["Brest"], [], [], [], []);
         var state = ExportScopeState.FromSnapshot(snapshot);
-        Assert.Equal(7, state.TeamId);
-        Assert.Equal("Brest", state.TeamName);
+        Assert.Equal([7], state.TeamIds);
+        Assert.Equal(["Brest"], state.TeamNames);
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed class ExportWorkspaceV2Tests
     {
         var snapshot = new AnalysisScopeSnapshot([], [], [], [], [], ["2025-2026"], [], []);
         var state = ExportScopeState.FromSnapshot(snapshot);
-        Assert.Equal("2025-2026", state.Season);
+        Assert.Equal(["2025-2026"], state.Seasons);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class ExportWorkspaceV2Tests
     {
         var snapshot = new AnalysisScopeSnapshot([42], ["LBE"], [7], ["Brest"], [], ["2025-2026"], ["J18"], []);
         var state = ExportScopeState.FromSnapshot(snapshot);
-        Assert.Equal("J18", state.Day);
+        Assert.Equal(["J18"], state.Days);
     }
 
     [Fact]
@@ -55,10 +55,10 @@ public sealed class ExportWorkspaceV2Tests
     {
         var snapshot = AnalysisScopeSnapshot.Empty;
         var state = ExportScopeState.FromSnapshot(snapshot);
-        Assert.Null(state.CompetitionId);
-        Assert.Null(state.TeamId);
-        Assert.Null(state.Season);
-        Assert.Null(state.Day);
+        Assert.Empty(state.CompetitionIds);
+        Assert.Empty(state.TeamIds);
+        Assert.Empty(state.Seasons);
+        Assert.Empty(state.Days);
     }
 
     [Fact]
@@ -66,10 +66,10 @@ public sealed class ExportWorkspaceV2Tests
     {
         var state = new ExportScopeState
         {
-            CompetitionName = "LBE",
-            TeamName = "Brest",
-            Season = "2025-2026",
-            Day = "J18",
+            CompetitionNames = ["LBE"],
+            TeamNames        = ["Brest"],
+            Seasons          = ["2025-2026"],
+            Days             = ["J18"],
         };
         var line = state.ToDisplayLine();
         Assert.Contains("LBE", line);
@@ -88,7 +88,7 @@ public sealed class ExportWorkspaceV2Tests
     [Fact]
     public void Export_ToDisplayLine_PartialScope_OnlyShowsSetFields()
     {
-        var state = new ExportScopeState { CompetitionName = "LBE", Season = "2025-2026" };
+        var state = new ExportScopeState { CompetitionNames = ["LBE"], Seasons = ["2025-2026"] };
         var line = state.ToDisplayLine();
         Assert.Contains("LBE", line);
         Assert.Contains("2025-2026", line);
@@ -102,15 +102,15 @@ public sealed class ExportWorkspaceV2Tests
         service.Update(new AnalysisScopeSnapshot([10], ["LBE"], [5], ["Brest"], [], ["2025-2026"], ["J10"], []));
 
         var state = ExportScopeState.FromSnapshot(service.Current);
-        // Simulate local modification
-        state.CompetitionId = 99;
-        state.TeamId = 99;
+        // Simulate local modification by replacing lists
+        state.CompetitionIds = [99];
+        state.TeamIds = [99];
 
         // Reset = re-read from service
         state = ExportScopeState.FromSnapshot(service.Current);
-        Assert.Equal(10, state.CompetitionId);
-        Assert.Equal(5, state.TeamId);
-        Assert.Equal("J10", state.Day);
+        Assert.Equal([10], state.CompetitionIds);
+        Assert.Equal([5], state.TeamIds);
+        Assert.Equal(["J10"], state.Days);
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -400,7 +400,7 @@ public sealed class ExportWorkspaceV2Tests
     [Fact]
     public void Export_RequestSectionsAreUnique()
     {
-        var scope = new ExportScopeState { CompetitionId = 1, Season = "2025-2026" };
+        var scope = new ExportScopeState { CompetitionIds = [1], Seasons = ["2025-2026"] };
 
         // Include DATA_QUALITY in both selected sections AND via flag — should dedupe
         var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -487,9 +487,9 @@ public sealed class ExportWorkspaceV2Tests
     {
         var scope = new ExportScopeState
         {
-            CompetitionId = 1,
-            TeamId = 5,
-            Season = "2025-2026",
+            CompetitionIds = [1],
+            TeamIds        = [5],
+            Seasons        = ["2025-2026"],
         };
 
         var request = ExportRequestBuilder.Build(
@@ -539,10 +539,10 @@ public sealed class ExportWorkspaceV2Tests
     {
         var scope = new ExportScopeState
         {
-            CompetitionId = 4,
-            TeamId = 9,
-            Season = "2025-2026",
-            Day = "J18",
+            CompetitionIds = [4],
+            TeamIds        = [9],
+            Seasons        = ["2025-2026"],
+            Days           = ["J18"],
         };
 
         var request = ExportRequestBuilder.BuildSeasonResults(scope);
@@ -628,9 +628,9 @@ public sealed class ExportWorkspaceV2Tests
     {
         var scope = new ExportScopeState
         {
-            CompetitionId = 1,
-            Season = "2025-2026",
-            Day = "J18",
+            CompetitionIds = [1],
+            Seasons        = ["2025-2026"],
+            Days           = ["J18"],
         };
 
         var request = ExportRequestBuilder.Build(
@@ -661,11 +661,11 @@ public sealed class ExportWorkspaceV2Tests
     [Fact]
     public void Export_PreviewNoLongerFlagsDayAsDisplayOnly()
     {
-        var scope = new ExportScopeState { Day = "J18" };
+        var scope = new ExportScopeState { Days = ["J18"] };
         var preview = new ExportPreviewModel
         {
             DayFilterIsDisplayOnly = false,
-            DayDisplayValue = scope.Day,
+            DayDisplayValue = scope.Days.Count > 0 ? scope.Days[0] : null,
         };
 
         Assert.False(preview.DayFilterIsDisplayOnly);
@@ -755,7 +755,7 @@ public sealed class ExportWorkspaceV2Tests
     [Fact]
     public void Export_RequestUsesSeasonLabelWithoutConflictingYear()
     {
-        var scope = new ExportScopeState { Season = "2025-2026" };
+        var scope = new ExportScopeState { Seasons = ["2025-2026"] };
         var request = ExportRequestBuilder.Build(
             scope, ExportTargetType.FullScope,
             null, [], [],
@@ -845,7 +845,7 @@ public sealed class ExportWorkspaceV2Tests
         // ExportScopeState is the single source of truth — no second copy
         // This is verified architecturally: ExportScopeState inherits from snapshot,
         // and the page uses only _scope, not separate _selectedCompetitionId etc.
-        var scope = new ExportScopeState { CompetitionId = 10, Season = "2025-2026" };
+        var scope = new ExportScopeState { CompetitionIds = [10], Seasons = ["2025-2026"] };
 
         // Building request reads only from scope — no duplicate variables
         var request = ExportRequestBuilder.Build(
