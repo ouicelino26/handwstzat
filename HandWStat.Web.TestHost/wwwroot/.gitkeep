@@ -1,0 +1,5 @@
+# Required by UseStaticWebAssets() in Program.cs.
+# The call builds a PhysicalFileProvider over this directory and throws
+# DirectoryNotFoundException if it is missing, even though every asset this
+# host serves comes from the NuGet static-web-assets manifest rather than
+# from here. Git does not track empty directories, hence this placeholder.

@@ -10,6 +10,12 @@ using Microsoft.Extensions.Logging;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// ASP.NET only wires static web assets automatically in the Development environment,
+// and the E2E fixture runs this host under "Test". Without this call the NuGet-provided
+// _framework/blazor.web.js 404s, the SignalR circuit never starts, and every page renders
+// as static SSR — clicks and keyboard handlers silently do nothing.
+builder.WebHost.UseStaticWebAssets();
+
 // ── Blazor Web App with Interactive Server ────────────────────────────────────
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
