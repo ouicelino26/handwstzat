@@ -103,9 +103,9 @@ public sealed class TeamOfTheDayService
             .Distinct()
             .ToList();
 
-        // api/Stats/compare rebuilds its options from the scalar fields of this request
-        // and ignores the plural ones, so the shorthand is what actually carries a
-        // single-value scope there — see ScopeScalarShorthand.
+        // WithScalarShorthand fills the scalar form as a safety net for any surface that
+        // might still be reached by an older API path — all known endpoints have been
+        // converted to plural fields; see ScopeScalarShorthand for the invariant.
         var compareResponse = await _statsApiClient.ComparePlayersAsync(new ComparePlayersRequestDto
         {
             PlayerIds = playerIds,

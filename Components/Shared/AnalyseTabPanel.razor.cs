@@ -172,9 +172,10 @@ public class AnalyseTabPanelBase : ComponentBase, IDisposable
     }
 
     /// <summary>
-    /// The current scope as a query. The plural fields carry the whole selection, so
-    /// nothing narrows it; WithScalarShorthand then fills the scalar form for the player
-    /// endpoints that still read only scalars — see ScopeScalarShorthand for which, and why.
+    /// The current scope as a query. The plural fields carry the whole selection;
+    /// WithScalarShorthand fills the scalar form as a safety net for any surface that
+    /// might still be reached by an older API path — all known endpoints have been
+    /// converted to plural fields; see ScopeScalarShorthand for the invariant.
     /// </summary>
     private StatsQueryOptionsDto BuildScopeOptions() => new StatsQueryOptionsDto
     {

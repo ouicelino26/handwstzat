@@ -597,8 +597,9 @@ public class PositionProfilesBase : ComponentBase, IDisposable
     /// <summary>
     /// The current scope as a query, plural fields only, so nothing narrows the cumulated
     /// selection. Callers add their own position or team rule and finish with
-    /// WithScalarShorthand — which has to run last, since it derives the scalar fields
-    /// from the lists as they finally stand.
+    /// WithScalarShorthand, which must run last so the scalar fields are derived from the
+    /// lists in their final state. The scalar form is now redundant (all endpoints read
+    /// the plural CSV scope) and is kept as a safety net; see ScopeScalarShorthand.
     /// </summary>
     private StatsQueryOptionsDto BuildScopeOptions() => new()
     {

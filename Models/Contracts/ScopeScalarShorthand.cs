@@ -1,31 +1,16 @@
 namespace HandWStat.Models.Contracts;
 
 /// <summary>
-/// Fills the scalar scope fields from a single-valued list, for the endpoints that still
-/// read only the scalar scope.
+/// Fills the scalar scope fields from a single-valued list. The API has been fully
+/// converted to read the plural CSV scope (StatsScopeNormalizer.Resolve merges a scalar
+/// into its list, so sending both never narrows anything). The scalar form is now
+/// redundant and is kept as a safety net for any surface that might still be reached by
+/// an older path.
 ///
-/// Most of the API reads the plural CSV scope, and the server unions a scalar into its
-/// matching list (StatsScopeNormalizer.Resolve merges them), so sending both never
-/// narrows anything. Three endpoints have not been converted:
-///
-///   GET  api/Players/{id}/profile
-///   GET  api/Players/{id}/matches
-///   GET  api/Players/{id}/position-profile
-///   POST api/Stats/compare
-///
-/// The first three bind only competitionId/teamId/positionId/season/day/from/to from the
-/// query string — even though PositionProfileService behind them already honours the
-/// plural lists. The fourth rebuilds its internal options from the request's scalar
-/// fields and ignores the plural ones.
-///
-/// So a client that sends only the plural fields loses the scope entirely on those four,
-/// even for a single selected value. These helpers restore it: each scalar takes the lone
-/// value of its list, which reproduces single-selection behaviour exactly.
-///
-/// A multi-value dimension has no scalar form, so it is left unset and those four
-/// endpoints answer over a wider scope than was asked — the project's convention for a
-/// scope it cannot express is to widen, never to empty or to silently pick one value.
-/// Closing that gap needs the four to read the CSV parameters, the way the other 25 do.
+/// Each helper is idempotent: if the scalar is already set, ??= leaves it alone; if the
+/// list has exactly one value, the scalar is restored to that value; if the list is
+/// empty or has more than one value, the scalar stays null — consistent with the
+/// project's convention of widening rather than silently picking one value.
 /// </summary>
 public static class ScopeScalarShorthand
 {

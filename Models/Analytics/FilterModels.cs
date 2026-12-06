@@ -27,10 +27,9 @@ public sealed class DashboardFilterState
 
     /// <summary>
     /// The filter state as an API query. The plural fields carry the whole selection;
-    /// WithScalarShorthand then fills the scalar form for the endpoints that still read
-    /// only scalars — api/Players/{id}/profile and /matches are both on that list and are
-    /// both reached from the dashboard spotlight. Without it they lose the scope outright,
-    /// and the spotlight stops reconciling with the counters beside it.
+    /// WithScalarShorthand fills the scalar form as a safety net for any surface that
+    /// might still be reached by an older API path — the API has been fully converted to
+    /// plural fields, so the scalar is now redundant but harmless.
     /// </summary>
     public StatsQueryOptionsDto ToStatsQueryOptions()
     {

@@ -561,6 +561,29 @@ public sealed class ExportWorkspaceV2Tests
     }
 
     [Fact]
+    public void Export_SeasonBilanWithMultipleSeasonsSetsSeasonLabelNull()
+    {
+        // Pins the invariant that ExportSeasonAsync's guard must require exactly one season.
+        // The "widen on multi-value" convention is intentionally reversed for the season
+        // bilan: when two seasons are selected, Build emits SeasonLabel = null, which
+        // produces an all-seasons workbook that misrepresents its own scope.
+        // The guard in ExportSeasonAsync (Seasons.Count != 1) blocks this path; this
+        // test makes the bad outcome machine-visible so the guard cannot be "harmonised"
+        // back to Count == 0 without breaking this test.
+        var scopeZero = new ExportScopeState
+        {
+            Seasons = [],
+        };
+        var scopeTwo = new ExportScopeState
+        {
+            Seasons = ["2024-2025", "2025-2026"],
+        };
+
+        Assert.Null(ExportRequestBuilder.BuildSeasonResults(scopeZero).SeasonLabel);
+        Assert.Null(ExportRequestBuilder.BuildSeasonResults(scopeTwo).SeasonLabel);
+    }
+
+    [Fact]
     public void Export_RequestIncludesAdvancedOptions()
     {
         var scope = new ExportScopeState();

@@ -2539,8 +2539,9 @@ else
     {
         // Months travel as the Months dimension rather than as a From/To window derived
         // from one month key: a single key cannot express two checked months.
-        // WithScalarShorthand then fills the scalar form for the player endpoints that
-        // still read only scalars — see ScopeScalarShorthand for which, and why.
+        // WithScalarShorthand fills the scalar form as a safety net for any surface that
+        // might still be reached by an older API path — all known endpoints have been
+        // converted to plural fields; see ScopeScalarShorthand for the invariant.
         return new StatsQueryOptionsDto
         {
             CompetitionIds = [.. CompetitionIds],
@@ -2557,8 +2558,9 @@ else
     {
         // Months travel as the Months dimension rather than as a From/To window derived
         // from one month key: a single key cannot express two checked months.
-        // WithScalarShorthand then fills the scalar form for the player endpoints that
-        // still read only scalars — see ScopeScalarShorthand for which, and why.
+        // WithScalarShorthand fills the scalar form as a safety net for any surface that
+        // might still be reached by an older API path — all known endpoints have been
+        // converted to plural fields; see ScopeScalarShorthand for the invariant.
         return new StatsQueryOptionsDto
         {
             CompetitionIds = [.. CompetitionIds],

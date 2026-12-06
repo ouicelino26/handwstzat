@@ -1053,9 +1053,13 @@
 
     private async Task ExportSeasonAsync()
     {
-        if (_scope.Seasons.Count == 0)
+        // This is the one place where the project's "widen on multi-value" convention
+        // is intentionally reversed: a season bilan is defined for exactly one season.
+        // Widening would emit SeasonLabel = null and produce an all-seasons workbook
+        // that misrepresents itself. Any count other than 1 is an error here.
+        if (_scope.Seasons.Count != 1)
         {
-            _errorMessage = "Sélectionnez une saison avant de lancer le bilan final.";
+            _errorMessage = "Sélectionnez une seule saison avant de lancer le bilan final.";
             return;
         }
 
