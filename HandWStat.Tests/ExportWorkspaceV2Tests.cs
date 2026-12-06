@@ -563,13 +563,13 @@ public sealed class ExportWorkspaceV2Tests
     [Fact]
     public void Export_SeasonBilanWithMultipleSeasonsSetsSeasonLabelNull()
     {
-        // Pins the invariant that ExportSeasonAsync's guard must require exactly one season.
-        // The "widen on multi-value" convention is intentionally reversed for the season
-        // bilan: when two seasons are selected, Build emits SeasonLabel = null, which
-        // produces an all-seasons workbook that misrepresents its own scope.
-        // The guard in ExportSeasonAsync (Seasons.Count != 1) blocks this path; this
-        // test makes the bad outcome machine-visible so the guard cannot be "harmonised"
-        // back to Count == 0 without breaking this test.
+        // Characterisation test: pins the builder-layer invariant that a zero- or
+        // multi-season scope yields SeasonLabel = null, which would produce an all-seasons
+        // workbook that misrepresents its own scope. This documents *why* the guard in
+        // ExportSeasonAsync must require exactly one season, not just non-zero.
+        // Note: this test calls ExportRequestBuilder directly and does not exercise the
+        // UI guard in ExportSeasonAsync itself, so it will not catch a regression in that
+        // guard — it establishes the bad outcome the guard protects against.
         var scopeZero = new ExportScopeState
         {
             Seasons = [],
