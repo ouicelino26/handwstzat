@@ -621,6 +621,51 @@ Signalé sans être corrigé ici, pour décision séparée :
 - `HandballManagerAPI.sln` ne restaure pas (MSB3202, chemin cassé vers Core).
   Seuls les builds par csproj fonctionnent.
 
+### Constats de la revue finale, laissés ouverts (2026-12-06)
+
+Consignés ici parce qu'un commentaire de code renvoyant à un fichier ignoré par
+git n'est pas un enregistrement durable.
+
+- **Le sélecteur de matchs de l'export est tronqué.** `Export.razor` demande
+  `pageSize: 300` sur 2 469 matchs, et `MatchesController` trie par
+  `OrderByDescending(Date)` **avant** `Skip`/`Take` : le sélecteur ne détient donc
+  que les 300 matchs les plus récents du périmètre **élargi**. Avec deux équipes
+  d'une saison antérieure, il peut n'en proposer aucun, sans rien afficher qui
+  l'explique. Même classe de défaut que la troncature corrigée côté annuaire des
+  joueuses, mais **préexistante** à ce chantier. Correctif disponible sans toucher
+  `MatchesApiClient` : passer par `GetAllMatchesAsync`, qui pagine déjà jusqu'à
+  épuisement, puis narrower avec `MatchFilterCatalog.FilterByTeams` /
+  `FilterByCompetitions` comme le font déjà Players, Matches, Teams et Home.
+  Environ cinq lignes.
+- **L'annuaire des joueuses coupe toujours à 500 lignes.** Le serveur borne
+  `pageSize` par `Math.Clamp(pageSize, 1, 500)`. Le filtrage se fait désormais
+  côté serveur **avant** la pagination, donc les bonnes joueuses sont renvoyées —
+  mais un périmètre large en dépasse 500 sans pagination ni mention à l'écran.
+  Un périmètre d'une seule équipe en compte 159 (cf. §12.1), donc le dépassement
+  est atteignable.
+- **`ScopeScalarShorthand.MonthWindow` reste inexacte d'un instant, délibérément.**
+  Les deux correctifs évidents sont pires : `api/Players/{id}/matches` et
+  `api/Matches` ne lisent pas `months`, donc supprimer `From`/`To` élargirait en
+  silence une liste de matchs filtrée par mois ; et `AddTicks(-1)` entre en
+  collision avec la troncature serveur `to.Value.Date` (six sites vérifiés), ce
+  qui exclurait **tout** match d'un soir du dernier jour du mois. La borne
+  actuelle sur-inclut seulement un match daté exactement 00:00:00 du 1er. Ne pas
+  resserrer sans d'abord retirer la troncature côté serveur.
+- **`MonthWindow` renvoie `(null, null)` au-delà d'un mois**, donc une sélection
+  de deux mois atteint ces deux endpoints sans aucune contrainte de mois. Des mois
+  contigus pourraient s'exprimer en une fenêtre exacte — `MonthRangeResolver` fait
+  déjà cette fusion côté serveur.
+- **Trois rubans de périmètre n'affichent pas la dimension Mois** alors que la
+  page l'applique : `Compare.razor:732-740`, `Matches.razor:1137-1144` et
+  `Players.razor:1381-1389` (Players compense par `MonthScopeLabel`).
+- **Aucune vérification au navigateur** n'a pu être faite : les serveurs MCP
+  Playwright et Chrome DevTools ne se connectent pas, la cible est MAUI, et cinq
+  des sept barres de filtres enferment leur contenu dans un tiroir piloté par un
+  drapeau privé sans paramètre d'URL pour l'ouvrir. Restent donc non vérifiés : le
+  rendu à ~375 px, l'ordre de tabulation, le contraste, et le clic réel à travers
+  le circuit Blazor. Le comportement de clic du composant est couvert par
+  7 tests bUnit.
+
 ---
 
 ## 12. Validation réelle
