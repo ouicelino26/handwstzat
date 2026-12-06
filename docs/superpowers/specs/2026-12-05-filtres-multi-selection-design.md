@@ -620,3 +620,74 @@ Signalé sans être corrigé ici, pour décision séparée :
   dominante.
 - `HandballManagerAPI.sln` ne restaure pas (MSB3202, chemin cassé vers Core).
   Seuls les builds par csproj fonctionnent.
+
+---
+
+## 12. Validation réelle
+
+Mesures faites sur la base de production, API déployée en `08453f4`. Elles sont la
+justification de trois décisions de code non évidentes ; sans elles, les
+commentaires correspondants ressemblent à des précautions arbitraires.
+
+### 12.1 Cumul exact — plusieurs valeurs font bien un seul périmètre
+
+| Requête | Joueuses |
+|---|---|
+| `teamId=2` | 159 |
+| `teamIds=2` | 159 |
+| `teamIds=2,7` | 320 |
+| `season=2024-2025` | 268 |
+| `seasons=2024-2025` | 268 |
+| `seasons=2024-2025,2023-2024` | 353 |
+
+Scalaire et pluriel à une valeur donnent le même compte : la fusion
+`StatsScopeNormalizer` n'ajoute pas de contrainte. Deux valeurs donnent l'union,
+pas une intersection ni un résultat vide.
+
+Sur les chiffres : joueuse 82, deux saisons cumulées, **84 + 71 = 155** buts, temps
+de jeu exact à la seconde. Le taux est un **ratio de sommes** (39,5408 %) et non une
+**moyenne de taux** (39,6406 %) — c'est le bon choix, mais l'écart est mesurable et
+visible à l'écran, donc attendu plutôt que suspect.
+
+### 12.2 Casse et accents — pourquoi aucune normalisation n'est ajoutée
+
+La collation de `matchs.Season` et `matchs.Day` est `utf8mb4_0900_ai_ci` :
+insensible à la casse **et** aux accents. **Zéro** ligne de casse mixte sur les deux
+colonnes. Le `ToUpperInvariant()` appliqué côté serveur aux listes plurielles n'est
+donc pas une correction mais une mise en cohérence avec le chemin scalaire
+(`MatchFilterNormalizer.Normalize`) : les deux normalisent de la même façon, donc le
+`Contains` de l'union reste consistant quelle que soit la provenance de la valeur.
+
+### 12.3 Dates incohérentes — pourquoi l'indicateur de date implausible existe
+
+**Zéro** match avec `Date` NULL. Mais **705 matchs sur 2 469 (28,6 %)** portent une
+date dont l'année tombe hors des années nommées par leur propre saison, dont **671
+partagent trois horodatages de remplissage**.
+
+Conséquence directe, mesurée : filtrer `2026-08` renvoie **697 matchs dont 6**
+appartiennent réellement à ce mois. Le filtre Mois est fidèle à la donnée ; c'est la
+donnée qui est fausse. D'où la note `DescribeImplausibleDates`, affichée sur Players,
+Teams et désormais Matches : elle explique au lecteur pourquoi un total peut dépasser
+ce que les libellés de saison laissaient prévoir.
+
+### 12.4 Plans d'exécution — ce que coûte le filtre mois
+
+- Un filtre mois **à trois intervalles** produit un vrai *multi-interval range scan*
+  sur `IX_matchs_Date` : les trois plages sont balayées séparément, pas fusionnées en
+  une plage englobante.
+- Un intervalle unique est sargable.
+- La table dérivée de `BuildTimePlayersQuery` est **fusionnée, pas matérialisée**, donc
+  le prédicat mois reste appliqué sur `matchs.Date`, là où vit l'index.
+- `COALESCE(col, 0) IN (…)` fait passer `possible_keys` de trois index composites à
+  **aucun**. C'est la raison d'être de `ToNullableIds` : comparer des `int?` à une
+  liste de `int?` conserve l'index, enrober la colonne dans `COALESCE` le détruit.
+
+### 12.5 Le correctif de filtre équipe — et ce qu'il ne corrige pas
+
+Le correctif récupère **6 584 lignes `TimePlayers` sur 9 966 (66 %)** dont le
+`TeamLabel` ne correspond à aucun `Team.Name`.
+
+Reste un défaut **préexistant et hors périmètre** : **2 364 lignes (24 %)**
+attribuent du temps de jeu à un club qui n'a pas joué ce match, parce que le repli
+utilise le club **actuel** de la joueuse. Le corriger demande une table d'alias
+`TeamLabel` → `Team.Id`, à traiter séparément.
