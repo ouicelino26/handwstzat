@@ -406,7 +406,8 @@ public class MultiSelectFilterTests
         Assert.Null(MatchFilterCatalog.DescribeImplausibleDates(3, []));
         Assert.Null(MatchFilterCatalog.DescribeImplausibleDates(0, ["2026-01"]));
 
-        Assert.Equal("1 match ont une date incohérente avec leur saison",
+        // Singular agreement: "a" and "sa", not the plural "ont" / "leur".
+        Assert.Equal("1 match a une date incohérente avec sa saison",
             MatchFilterCatalog.DescribeImplausibleDates(1, ["2026-01"]));
         Assert.Equal("3 matchs ont une date incohérente avec leur saison",
             MatchFilterCatalog.DescribeImplausibleDates(3, ["2026-01"]));

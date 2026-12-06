@@ -154,8 +154,11 @@ public static partial class MatchFilterCatalog
             return null;
         }
 
-        var plural = implausibleCount > 1 ? "s" : string.Empty;
-        return $"{implausibleCount} match{plural} ont une date incohérente avec leur saison";
+        // French agreement: the noun, the verb and the possessive all change with the count.
+        // A single "s" suffix is not enough — "1 match ont ... leur saison" is ungrammatical.
+        return implausibleCount > 1
+            ? $"{implausibleCount} matchs ont une date incohérente avec leur saison"
+            : $"{implausibleCount} match a une date incohérente avec sa saison";
     }
 
     // ── Implausible-date helpers ──────────────────────────────────────────────
