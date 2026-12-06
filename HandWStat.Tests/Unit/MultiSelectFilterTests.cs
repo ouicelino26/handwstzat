@@ -808,4 +808,28 @@ public sealed class MultiChipFilterRenderTests : BunitContext
         var expandBtn = cut.FindAll(".chip-filter__toggle");
         Assert.NotEmpty(expandBtn);
     }
+
+    [Fact]
+    public void MultiChipFilter_NonCollapsibleLongDimension_ShowsEveryChipAndNoToggle()
+    {
+        // Season and position pass Collapsible="false". On the real pages those dimensions
+        // hold fewer than the 10 chips the collapse threshold needs, so a page fetch cannot
+        // tell "Collapsible=false was honoured" apart from "there was nothing to collapse".
+        // Only a group that is over the threshold AND not collapsible settles it, which is
+        // why the option count here is deliberately 14 — the same count the collapsible
+        // test above uses, so the two differ in the parameter alone.
+        var manyOptions = Enumerable.Range(1, 14)
+            .Select(i => new ChipOption<int>(i, $"Option {i}"))
+            .ToList();
+
+        var cut = Render<MultiChipFilter<int>>(p => p
+            .Add(c => c.Label, "Long but never collapsed")
+            .Add(c => c.Options, manyOptions)
+            .Add(c => c.Selected, (IReadOnlyList<int>)[])
+            .Add(c => c.Collapsible, false));
+
+        // All chip (1) + all 14 option chips = 15, versus 11 when collapsible.
+        Assert.Equal(15, cut.FindAll("[role=checkbox]").Count);
+        Assert.Empty(cut.FindAll(".chip-filter__toggle"));
+    }
 }

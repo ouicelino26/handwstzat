@@ -37,10 +37,20 @@ builder.Services.AddSingleton<IExternalLauncher, WebExternalLauncher>();
 builder.Services.AddSingleton<IUpdatePreferenceStore, WebUpdatePreferenceStore>();
 builder.Services.AddSingleton<IAppAssetReader, WebAppAssetReader>();
 
+// ── Fixture mode (HANDWSTAT_VISUAL_FIXTURE=1) ─────────────────────────────────
+// When this variable is set, the host answers the API from FixtureFilterDataset and
+// presents an authenticated session, so the filter bars render without real API
+// credentials. Nothing else changes: the pages, services and API clients are the
+// production ones, which is what makes the preview worth looking at.
+var fixtureMode = Environment.GetEnvironmentVariable("HANDWSTAT_VISUAL_FIXTURE") == "1";
+
 // ── HTTP pipeline ─────────────────────────────────────────────────────────────
 builder.Services.AddSingleton<HandWStatVersionHandler>();
+builder.Services.AddSingleton<FixtureApiHandler>();
 builder.Services.AddSingleton(sp => new HttpClient(
-    sp.GetRequiredService<HandWStatVersionHandler>(),
+    fixtureMode
+        ? sp.GetRequiredService<FixtureApiHandler>()
+        : sp.GetRequiredService<HandWStatVersionHandler>(),
     disposeHandler: false)
 {
     Timeout = TimeSpan.FromSeconds(30)
@@ -55,7 +65,15 @@ builder.Services.AddSingleton<IAppUpdateService, AppUpdateService>();
 builder.Services.AddSingleton<IUpdateCheckCoordinator, UpdateCheckCoordinator>();
 
 // ── API clients ───────────────────────────────────────────────────────────────
-builder.Services.AddSingleton<IApiAuthService, ApiAuthService>();
+if (fixtureMode)
+{
+    builder.Services.AddSingleton<IApiAuthService, FixtureApiAuthService>();
+}
+else
+{
+    builder.Services.AddSingleton<IApiAuthService, ApiAuthService>();
+}
+
 builder.Services.AddSingleton<CompetitionsApiClient>();
 builder.Services.AddSingleton<TeamsApiClient>();
 builder.Services.AddSingleton<LookupsApiClient>();
@@ -83,6 +101,16 @@ builder.Logging.AddConsole();
 
 // ─────────────────────────────────────────────────────────────────────────────
 var app = builder.Build();
+
+if (fixtureMode)
+{
+    // Seed the shared analysis scope before the first circuit so the pages that adopt it
+    // on initialisation (PositionProfiles, Export) render with two dimensions selected and
+    // two empty. Without a selection the chip groups cannot show a reordered value, and
+    // the pages gated on "at least one criterion" never load their catalogues at all.
+    app.Services.GetRequiredService<AnalysisScopeService>().Update(FixtureFilterDataset.SeedScope);
+    app.Logger.LogWarning("[fixture] HANDWSTAT_VISUAL_FIXTURE=1 — API answered from FixtureFilterDataset");
+}
 
 if (!app.Environment.IsDevelopment())
 {
