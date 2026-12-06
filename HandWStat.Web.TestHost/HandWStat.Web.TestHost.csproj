@@ -44,6 +44,13 @@
                     Exclude="..\HandWStat.Tests\**;..\HandWStat.Web.TestHost\**;..\.claude\**" />
   </ItemGroup>
 
+  <!-- ── Scoped CSS isolation files (keeps component styles working in preview) -->
+  <ItemGroup>
+    <ScopedCssFiles Include="..\Components\**\*.razor.css"
+                    Link="Components\%(RecursiveDir)%(Filename)%(Extension)"
+                    Exclude="..\HandWStat.Tests\**;..\HandWStat.Web.TestHost\**;..\.claude\**" />
+  </ItemGroup>
+
   <!-- ── Static assets from HandWStat wwwroot (shared verbatim) ────────────── -->
   <ItemGroup>
     <Content Include="..\wwwroot\**"

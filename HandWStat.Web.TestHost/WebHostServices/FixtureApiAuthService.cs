@@ -5,8 +5,12 @@ namespace HandWStat.Web.TestHost.WebHostServices;
 /// <summary>
 /// Fixture implementation of <see cref="IApiAuthService"/> used when
 /// HANDWSTAT_VISUAL_FIXTURE=1. Always presents an authenticated session so the
-/// authentication guard every filter-bar page opens with lets the page render
-/// without real API credentials.
+/// authentication guard every page opens with lets it render without real API
+/// credentials — the filter bars and Legends both rely on this.
+///
+/// Two efforts wrote this class independently and arrived at identical code; the
+/// merge kept one copy. If you change the shape of <see cref="ApiSession"/>, both
+/// preview paths depend on this file.
 /// </summary>
 internal sealed class FixtureApiAuthService : IApiAuthService
 {

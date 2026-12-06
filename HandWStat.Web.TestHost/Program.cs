@@ -64,16 +64,25 @@ builder.Services.AddSingleton<IUpdateArtifactDownloader>(sp =>
 builder.Services.AddSingleton<IAppUpdateService, AppUpdateService>();
 builder.Services.AddSingleton<IUpdateCheckCoordinator, UpdateCheckCoordinator>();
 
-// ── API clients ───────────────────────────────────────────────────────────────
+// ── Auth and analytics gateway ────────────────────────────────────────────────
+// Two fixtures meet here, from two efforts, and both are kept because they cover
+// different layers. The filters effort intercepts at the HTTP handler above, so
+// every API client answers from FixtureFilterDataset. The Legends effort overrides
+// IAnalyticsGateway, which is the layer its own page reads. A page that needs real
+// gateway data in fixture mode will degrade — acceptable, since fixture mode is a
+// dev-only preview gated on an environment variable.
 if (fixtureMode)
 {
     builder.Services.AddSingleton<IApiAuthService, FixtureApiAuthService>();
+    builder.Services.AddSingleton<IAnalyticsGateway, FixtureAnalyticsGateway>();
 }
 else
 {
     builder.Services.AddSingleton<IApiAuthService, ApiAuthService>();
+    builder.Services.AddSingleton<IAnalyticsGateway, V1AnalyticsGateway>();
 }
 
+// ── API clients ───────────────────────────────────────────────────────────────
 builder.Services.AddSingleton<CompetitionsApiClient>();
 builder.Services.AddSingleton<TeamsApiClient>();
 builder.Services.AddSingleton<LookupsApiClient>();
@@ -83,8 +92,7 @@ builder.Services.AddSingleton<MatchEventsApiClient>();
 builder.Services.AddSingleton<StatsApiClient>();
 builder.Services.AddSingleton<ExportApiClient>();
 
-// ── Analytics ─────────────────────────────────────────────────────────────────
-builder.Services.AddSingleton<IAnalyticsGateway, V1AnalyticsGateway>();
+// ── Analytics (always real, except the gateway overridden above) ──────────────
 builder.Services.AddSingleton<ILeagueAnalyticsGateway, V2AnalyticsGateway>();
 builder.Services.AddSingleton<LeaguePlayerAnalyticsService>();
 
@@ -93,6 +101,7 @@ builder.Services.AddSingleton<ReferenceDataService>();
 builder.Services.AddSingleton<TeamOfTheDayService>();
 builder.Services.AddSingleton<DashboardSnapshotBuilder>();
 builder.Services.AddSingleton<StatsDashboardService>();
+builder.Services.AddSingleton<LegendsService>();
 builder.Services.AddSingleton<AnalysisScopeService>();
 builder.Services.AddSingleton<GlobalSearchService>();
 builder.Services.AddSingleton<CommandBarService>();

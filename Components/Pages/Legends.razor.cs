@@ -4,6 +4,7 @@ using HandWStat.Models.Contracts;
 using HandWStat.Services;
 using HandWStat.Services.Api;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging;
 
 namespace HandWStat.Components.Pages;
@@ -27,107 +28,67 @@ public class LegendsBase : ComponentBase, IDisposable
     protected LegendsSnapshot? Snapshot { get; set; }
     protected bool IsBusy { get; set; }
     protected string? ErrorMessage { get; set; }
-    protected string ActiveSection { get; set; } = "scorers";
 
-    // Cached LINQ results — rebuilt once after Snapshot is assigned or section changes.
-    private PlayerGlobalStatsDto? _topLegend;
-    private IReadOnlyList<PlayerGlobalStatsDto> _podiumScorers = [];
-    private IReadOnlyList<PlayerGlobalStatsDto> _wallPlayers = [];
-    private IReadOnlyList<PlayerGlobalStatsDto> _activeList = [];
+    protected LegendsBoard? Board { get; set; }
+    protected LegendsCategory ActiveCategory { get; set; } = LegendsCategory.Scorers;
 
-    protected PlayerGlobalStatsDto? TopLegend => _topLegend;
-    protected IReadOnlyList<PlayerGlobalStatsDto> PodiumScorers => _podiumScorers;
-    protected IReadOnlyList<PlayerGlobalStatsDto> WallPlayers => _wallPlayers;
-    protected IReadOnlyList<PlayerGlobalStatsDto> ActiveList => _activeList;
+    // ── Wall tablist ─────────────────────────────────────────────────────────
 
-    private void RebuildCache()
+    /// <summary>
+    /// Display order of the Wall tabs. Also the traversal order used by the
+    /// arrow-key handler, so the visual order and the keyboard order cannot
+    /// diverge.
+    /// </summary>
+    protected static readonly LegendsCategory[] TabOrder =
+    [
+        LegendsCategory.Scorers,
+        LegendsCategory.Assists,
+        LegendsCategory.Defense,
+        LegendsCategory.Goalkeepers,
+    ];
+
+    /// <summary>
+    /// Id of the single tabpanel the four tabs control. The panel is swapped
+    /// in place rather than duplicated per category, so every tab points at
+    /// this id and the panel is labelled by whichever tab is active.
+    /// </summary>
+    protected const string WallPanelId = "legend-wall-panel";
+
+    /// <summary>Element references of the four tabs, used to move focus with the arrow keys.</summary>
+    protected ElementReference[] TabElements { get; } = new ElementReference[TabOrder.Length];
+
+    protected static string TabId(LegendsCategory category) => $"legend-tab-{category}";
+
+    protected void SetCategory(LegendsCategory category)
     {
-        if (Snapshot is null)
+        ActiveCategory = category;
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Roving-tabindex keyboard navigation for the Wall tablist, per the
+    /// WAI-ARIA tabs pattern: Left/Right move the selection one step and wrap
+    /// at both ends, Home/End jump to the extremes. Selection and focus move
+    /// together, which is why the handler also focuses the target tab.
+    /// </summary>
+    protected async Task OnTabKeyDownAsync(KeyboardEventArgs args)
+    {
+        var current = Array.IndexOf(TabOrder, ActiveCategory);
+        if (current < 0)
         {
-            _topLegend = null;
-            _podiumScorers = [];
-            _wallPlayers = [];
-            _activeList = [];
             return;
         }
 
-        _topLegend = Snapshot.Players
-            .Where(p => !p.IsGoalkeeper)
-            .OrderByDescending(p => p.TotalGoals)
-            .FirstOrDefault();
+        var next = LegendsTabNavigation.NextTabIndex(current, args.Key, TabOrder.Length);
 
-        _podiumScorers = Snapshot.Players
-            .Where(p => !p.IsGoalkeeper)
-            .OrderByDescending(p => p.TotalGoals)
-            .Take(3)
-            .ToList();
-
-        RebuildSectionCache();
-    }
-
-    private void RebuildSectionCache()
-    {
-        if (Snapshot is null)
+        if (next == current)
         {
-            _wallPlayers = [];
-            _activeList = [];
             return;
         }
 
-        _wallPlayers = ActiveSection switch
-        {
-            "scorers" => Snapshot.Players
-                .Where(p => !p.IsGoalkeeper)
-                .OrderByDescending(p => p.TotalGoals)
-                .Take(20)
-                .ToList(),
-            "assists" => Snapshot.Players
-                .OrderByDescending(p => p.AssistCount)
-                .Take(20)
-                .ToList(),
-            "defense" => Snapshot.Players
-                .Where(p => !p.IsGoalkeeper)
-                .OrderByDescending(p => p.InterceptionCount)
-                .Take(20)
-                .ToList(),
-            "goalkeepers" => Snapshot.Players
-                .Where(p => p.IsGoalkeeper)
-                .OrderByDescending(p => p.SaveCount)
-                .Take(20)
-                .ToList(),
-            _ => []
-        };
-
-        _activeList = ActiveSection switch
-        {
-            "scorers" => Snapshot.Players
-                .Where(p => !p.IsGoalkeeper)
-                .OrderByDescending(p => p.TotalGoals)
-                .ToList(),
-            "assists" => Snapshot.Players
-                .OrderByDescending(p => p.AssistCount)
-                .ToList(),
-            "defense" => Snapshot.Players
-                .Where(p => !p.IsGoalkeeper)
-                .OrderByDescending(p => p.InterceptionCount)
-                .ToList(),
-            "goalkeepers" => Snapshot.Players
-                .Where(p => p.IsGoalkeeper)
-                .OrderByDescending(p => p.SaveCount)
-                .ToList(),
-            _ => []
-        };
+        SetCategory(TabOrder[next]);
+        await TabElements[next].FocusAsync();
     }
-
-    protected (string Label, Func<PlayerGlobalStatsDto, string> Value, Func<PlayerGlobalStatsDto, string> Sub) ActiveColumnDef =>
-        ActiveSection switch
-        {
-            "scorers" => ("Buts", p => p.TotalGoals.ToString(), p => $"{p.MatchesPlayed} matchs · {p.AssistCount} passes"),
-            "assists" => ("Passes", p => p.AssistCount.ToString(), p => $"{p.MatchesPlayed} matchs · {p.TotalGoals} buts"),
-            "defense" => ("Interceptions", p => p.InterceptionCount.ToString(), p => $"{p.MatchesPlayed} matchs"),
-            "goalkeepers" => ("Arrêts", p => p.SaveCount.ToString(), p => $"{p.MatchesPlayed} matchs · {p.GoalkeeperSaveRate:0.#} %"),
-            _ => ("Stats", p => string.Empty, p => string.Empty)
-        };
 
     protected override async Task OnInitializedAsync()
     {
@@ -138,13 +99,6 @@ public class LegendsBase : ComponentBase, IDisposable
         }
 
         await LoadAsync();
-    }
-
-    protected void SetSection(string section)
-    {
-        ActiveSection = section;
-        RebuildSectionCache();
-        StateHasChanged();
     }
 
     private async Task LoadAsync()
@@ -161,7 +115,7 @@ public class LegendsBase : ComponentBase, IDisposable
         try
         {
             Snapshot = await LegendsService.LoadLegendsAsync(next.Token);
-            RebuildCache();
+            Board = Snapshot is not null ? LegendsBoardBuilder.Build(Snapshot.Players) : null;
         }
         catch (OperationCanceledException) when (next.IsCancellationRequested) { }
         catch (ApiRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
