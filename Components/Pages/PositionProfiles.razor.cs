@@ -178,14 +178,6 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         || Months.Count > 0
         || !string.IsNullOrWhiteSpace(Search);
 
-    protected bool IsCompetitionOnlyDirectoryFilter => CompetitionIds.Count > 0
-        && TeamIds.Count == 0
-        && PositionIds.Count == 0
-        && Seasons.Count == 0
-        && Days.Count == 0
-        && Months.Count == 0
-        && string.IsNullOrWhiteSpace(Search);
-
     protected override async Task OnInitializedAsync()
     {
         ApplyGlobalScope();
@@ -492,7 +484,12 @@ public class PositionProfilesBase : ComponentBase, IDisposable
                 days: Days,
                 year: Year,
                 search: Search,
-                pageSize: IsCompetitionOnlyDirectoryFilter ? 1000 : 250,
+                // pageSize left at the client's maximum: the server filters every
+                // dimension before it paginates, so one full page is the whole directory
+                // for any scope. It used to be the other way round — 1000 only when
+                // nothing but the competition was selected — because the team and position
+                // filters ran client-side over page one, where a bigger page merely hid
+                // the truncation instead of removing it.
                 cancellationToken: cancellationToken);
 
             SelectedPlayerId ??= PlayerDirectory.FirstOrDefault()?.PlayerId;

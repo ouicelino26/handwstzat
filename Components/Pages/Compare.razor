@@ -1100,7 +1100,9 @@ else
                 seasons: Seasons,
                 days: Days,
                 year: Year,
-                pageSize: 250,
+                // pageSize left at the client's maximum: this list is the candidate pool
+                // for the comparison slots, so a player cut off by a short page is a
+                // player the reader cannot compare, with nothing on screen to say why.
                 cancellationToken: cancellationToken);
 
             EnsureCompareSlotCapacity();
