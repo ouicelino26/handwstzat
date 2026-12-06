@@ -1204,9 +1204,10 @@ else
 
     private async Task LoadFilterScopesAsync(CancellationToken cancellationToken = default)
     {
-        // api/Matches accepts one teamId and one competitionId only, so a multi-value
-        // scope is narrowed client-side over a single unconstrained fetch rather than
-        // one paginated request per selected value.
+        // The whole match set is fetched once and narrowed here on purpose, not because
+        // the endpoint cannot do it: api/Matches accepts competitionIds, teamIds, seasons
+        // and days as CSV. The competition and team cascades have to offer values outside
+        // the current selection, which a server-narrowed list could not contain.
         var allMatches = await MatchesApiClient.GetAllMatchesAsync(
             year: Year,
             cancellationToken: cancellationToken);

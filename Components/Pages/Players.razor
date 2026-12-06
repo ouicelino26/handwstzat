@@ -2555,30 +2555,20 @@ else
         }.WithScalarShorthand();
     }
 
-    private StatsQueryOptionsDto BuildPlayerSheetPositionProfileOptions()
-    {
-        // Months travel as the Months dimension rather than as a From/To window derived
-        // from one month key: a single key cannot express two checked months.
-        // WithScalarShorthand fills the scalar form as a safety net for any surface that
-        // might still be reached by an older API path — all known endpoints have been
-        // converted to plural fields; see ScopeScalarShorthand for the invariant.
-        return new StatsQueryOptionsDto
-        {
-            CompetitionIds = [.. CompetitionIds],
-            TeamIds = [.. TeamIds],
-            PositionIds = [.. PositionIds],
-            Year = Year,
-            Seasons = [.. Seasons],
-            Days = [.. Days],
-            Months = [.. Months]
-        }.WithScalarShorthand();
-    }
+    /// <summary>
+    /// The position-profile call on the player sheet takes the page scope unchanged.
+    /// Kept as a named method because the call site reads better for it, and because a
+    /// future divergence (a cohort that ignores the team scope, say) belongs here rather
+    /// than in a conditional inside <see cref="BuildOptions"/>.
+    /// </summary>
+    private StatsQueryOptionsDto BuildPlayerSheetPositionProfileOptions() => BuildOptions();
 
     private async Task LoadFilterScopesAsync(CancellationToken cancellationToken = default)
     {
-        // api/Matches accepts one teamId and one competitionId only, so a multi-value
-        // scope is narrowed client-side over a single unconstrained fetch rather than
-        // one paginated request per selected value.
+        // The whole match set is fetched once and narrowed here on purpose, not because
+        // the endpoint cannot do it: api/Matches accepts competitionIds, teamIds, seasons
+        // and days as CSV. The competition and team cascades have to offer values outside
+        // the current selection, which a server-narrowed list could not contain.
         var allMatches = await MatchesApiClient.GetAllMatchesAsync(
             year: Year,
             cancellationToken: cancellationToken);

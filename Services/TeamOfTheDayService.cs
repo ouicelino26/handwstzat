@@ -42,10 +42,11 @@ public sealed class TeamOfTheDayService
             throw new InvalidOperationException("Connexion requise pour calculer l'equipe type.");
         }
 
-        // api/Matches takes one teamId, one competitionId, one season and one day, so the
-        // scope is applied client-side over a single fetch of every page. The dashboard's
-        // own filter-scope load uses the same from/to/year, so the two share one URL and
-        // this one is served from the ETag cache.
+        // The scope is applied client-side over a single fetch of every page. Not for want
+        // of a server filter — api/Matches accepts competitionIds, teamIds, seasons and
+        // days as CSV — but because the dashboard's own filter-scope load uses the same
+        // from/to/year, so the two share one URL and this one is served from the ETag
+        // cache instead of hitting the database again.
         var allMatches = await _matchesApiClient.GetAllMatchesAsync(
             from: filters.From,
             to: filters.To,

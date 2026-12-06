@@ -183,14 +183,6 @@ public sealed class StatsApiClient : ApiClientBase
         return GetAsync<MatchRunSummaryDto>($"api/Stats/matches/{matchId}/runs", cancellationToken: cancellationToken);
     }
 
-    public Task<PlayerBenchmarkDto?> GetPlayerBenchmarkAsync(int playerId, int? competitionId = null, string? season = null, CancellationToken cancellationToken = default)
-    {
-        var query = new ApiQueryBuilder()
-            .Add("competitionId", competitionId)
-            .Add("season", season);
-        return GetAsync<PlayerBenchmarkDto>($"api/analytics/players/{playerId}/benchmark", query, cancellationToken);
-    }
-
     /// <summary>
     /// Benchmark over a multi-value scope. The endpoint reads the plural competitionIds,
     /// seasons, days and months as CSV; the parameters it has no use for (team, position)
@@ -202,15 +194,6 @@ public sealed class StatsApiClient : ApiClientBase
             $"api/analytics/players/{playerId}/benchmark",
             ApiQueryBuilder.FromStatsOptions(options),
             cancellationToken);
-    }
-
-    public Task<PlayerAnalyticsSnapshotDto?> GetPlayerAnalyticsSnapshotAsync(int playerId, int? competitionId = null, int? teamId = null, string? season = null, CancellationToken cancellationToken = default)
-    {
-        var query = new ApiQueryBuilder()
-            .Add("competitionId", competitionId)
-            .Add("teamId", teamId)
-            .Add("season", season);
-        return GetAsync<PlayerAnalyticsSnapshotDto>($"api/analytics/players/{playerId}", query, cancellationToken);
     }
 
     public Task<IReadOnlyList<PlayerGlobalStatsDto>> GetLegendsAsync(CancellationToken cancellationToken = default)

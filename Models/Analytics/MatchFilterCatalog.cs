@@ -202,9 +202,11 @@ public static partial class MatchFilterCatalog
     private static partial Regex SeasonYearsRegex();
 
     // ── Client-side team / competition narrowing ──────────────────────────────
-    // api/Matches only accepts a single teamId and a single competitionId, so a
-    // multi-team or multi-competition scope is applied here, over one unconstrained
-    // fetch, instead of one request per selected value.
+    // Not a workaround for a scalar endpoint: api/Matches accepts teamIds, competitionIds,
+    // seasons and days as CSV. The pages fetch the whole match set once because their
+    // filter cascades must offer values outside the current selection — a list the server
+    // had already narrowed could not feed them — and use these helpers to derive the
+    // subsets that do have to follow the scope.
 
     /// <summary>
     /// Keeps the matches in which any of <paramref name="teamIds"/> plays, on either side.

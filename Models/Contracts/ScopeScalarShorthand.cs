@@ -49,10 +49,22 @@ public static class ScopeScalarShorthand
     private static string? Only(List<string> values) => values.Count == 1 ? values[0] : null;
 
     /// <summary>
-    /// A single selected month as a from/to window, the only form a scalar endpoint can
-    /// read. The upper bound is the first day of the next month rather than the last day
-    /// of this one: the server compares against the bound's date at midnight, so a
-    /// last-day evening match falls outside "the 31st at 00:00" and would be lost.
+    /// A single selected month as a from/to window. Not redundant with the <c>months</c>
+    /// parameter: <c>api/Players/{id}/matches</c> and <c>api/Matches</c> carry no month
+    /// dimension and say so in their signatures ("Filter by from/to date range instead"),
+    /// so this window is the only way a month reaches them.
+    ///
+    /// The upper bound is the first day of the next month, not the last instant of this
+    /// one, because the server truncates the bound — <c>match.Date &lt;= to.Value.Date</c>.
+    /// Of the two reachable bounds:
+    ///   - first of next month: includes the whole month, plus any match timed at exactly
+    ///     00:00 on the 1st of the next one;
+    ///   - last instant of this month: truncates to that day at 00:00, which drops every
+    ///     real kickoff on the last day of the month.
+    /// The first is wrong for one instant, the second for one evening per month, so the
+    /// first stands. Removing the truncation server-side (comparing against the instant
+    /// rather than the date) is what would make the bound exact; that is a change to a
+    /// deployed query and belongs to its own task.
     /// </summary>
     private static (DateTime? From, DateTime? To) MonthWindow(List<string> months)
     {

@@ -648,10 +648,11 @@ public sealed class StatsDashboardService
     /// <summary>
     /// The six most recent matches of the current scope.
     ///
-    /// api/Matches takes one teamId, one competitionId, one season and one day, so the
-    /// scope is applied client-side over a single unconstrained fetch. That fetch carries
-    /// the same from/to/year the dashboard's own filter-scope load uses, so the two share
-    /// one URL and the second is served from the ETag cache.
+    /// The scope is applied client-side over a single unconstrained fetch. Not for want of
+    /// a server filter — api/Matches accepts competitionIds, teamIds, seasons and days as
+    /// CSV — but because that fetch carries the same from/to/year the dashboard's own
+    /// filter-scope load uses, so the two share one URL and this one is served from the
+    /// ETag cache instead of hitting the database again.
     /// </summary>
     private async Task<IReadOnlyList<MatchListItemDto>> LoadRecentMatchesAsync(
         DashboardFilterState filters,

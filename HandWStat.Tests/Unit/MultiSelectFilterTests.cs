@@ -171,10 +171,11 @@ public class MultiSelectFilterTests
     [Fact]
     public void FilterState_ToStatsQueryOptions_SingleValuesAlsoTravelInScalarForm()
     {
-        // api/Players/{id}/profile and /matches still read only the scalar scope, and the
-        // dashboard spotlight goes through both. Without the shorthand a one-season
-        // dashboard would send seasons=X and the spotlight would answer over every
-        // season, next to counters that answered over one.
+        // The scalar form is a safety net for any surface still reached by an older path,
+        // and for api/Players/{id}/matches and api/Matches, which carry no month dimension
+        // at all and tell callers to use from/to instead. Without the shorthand a
+        // one-month dashboard would send months=X and the player match list would answer
+        // over every month, next to counters that answered over one.
         var state = new DashboardFilterState
         {
             CompetitionIds = [1],
@@ -191,9 +192,13 @@ public class MultiSelectFilterTests
         Assert.Equal("2025-2026", options.Season);
         Assert.Equal("J3", options.Day);
 
-        // The month window closes on the first of the next month, not the last day of
-        // this one: the server compares against the bound at midnight, so a 31st evening
-        // match would fall outside "the 31st at 00:00".
+        // The month window closes on the first of the next month, not the last instant of
+        // this one, and it is deliberate: the server truncates the bound to its date and
+        // compares match.Date <= to.Date, so closing on 31 January 23:59:59.9999999 would
+        // truncate to the 31st at 00:00 and drop every real kickoff that day. The cost is
+        // that a match timed at exactly 00:00 on 1 February is also included — wrong for
+        // one instant rather than wrong for one evening a month. Do not "tighten" this
+        // without removing the truncation server-side first.
         Assert.Equal(new DateTime(2026, 1, 1), options.From);
         Assert.Equal(new DateTime(2026, 2, 1), options.To);
 
@@ -359,7 +364,8 @@ public class MultiSelectFilterTests
     [Fact]
     public void FilterByTeams_KeepsMatchesOnEitherSideAndNothingElse()
     {
-        // api/Matches only accepts one teamId, so a multi-team scope is narrowed here.
+        // The pages fetch the whole match set to feed their filter cascades and narrow it
+        // here; api/Matches does accept teamIds, so this is a choice, not a limitation.
         // A team can be home or away, and both must count.
         var matches = new List<MatchListItemDto>
         {
