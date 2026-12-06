@@ -4,11 +4,11 @@ using HandWStat.Models.Contracts;
 namespace HandWStat.Models.Analytics;
 
 /// <summary>
-/// Result of ApplyScope: the filtered match list and the count of matches that were
-/// excluded solely because they had no date (and at least one month was selected).
-/// ExcludedUndatedCount is 0 when no month filter is active.
+/// Result of ApplyScope: the filtered match list and the count of matches in that list
+/// whose date year falls outside the years named by their own season label.
+/// ImplausibleDateCount is 0 when no month filter is active.
 /// </summary>
-public readonly record struct ScopeResult(IReadOnlyList<MatchListItemDto> Matches, int ExcludedUndatedCount);
+public readonly record struct ScopeResult(IReadOnlyList<MatchListItemDto> Matches, int ImplausibleDateCount);
 
 public static partial class MatchFilterCatalog
 {
@@ -94,10 +94,12 @@ public static partial class MatchFilterCatalog
     ///
     /// Month semantics:
     ///   - The key "yyyy-MM" is derived from <see cref="MatchListItemDto.Date"/>.
-    ///   - When one or more months are selected, matches with no Date cannot be filed
-    ///     under any month and are excluded; their count is returned as
-    ///     <see cref="ScopeResult.ExcludedUndatedCount"/> so the page can display it.
-    ///   - When no month is selected, undated matches are included and the count is 0.
+    ///   - Matches with no date do not match any month key and are absent from the results,
+    ///     but nothing is separately "excluded" — the month filter itself handles the gap.
+    ///   - When one or more months are selected, <see cref="ScopeResult.ImplausibleDateCount"/>
+    ///     counts matches in the returned list whose date year falls outside the years named
+    ///     by their own season label (e.g. a date in 2024 for a "2025-2026" match).
+    ///   - When no month is selected the count is always 0.
     /// </summary>
     public static ScopeResult ApplyScope(
         IEnumerable<MatchListItemDto> matches,
@@ -124,34 +126,77 @@ public static partial class MatchFilterCatalog
         // two lookups consistent and removing any need to reason about case.
         var monthSet = new HashSet<string>(months, StringComparer.OrdinalIgnoreCase);
 
-        var list = query.ToList();
-        var undatedCount = list.Count(m => !m.Date.HasValue);
-        var filtered = list
-            .Where(m => m.Date.HasValue)
-            .Where(m => monthSet.Contains($"{m.Date!.Value.Year:D4}-{m.Date.Value.Month:D2}"))
+        var filtered = query
+            .Where(m => m.Date.HasValue &&
+                        monthSet.Contains($"{m.Date!.Value.Year:D4}-{m.Date.Value.Month:D2}"))
             .ToList();
 
-        return new ScopeResult(filtered, undatedCount);
+        var implausibleCount = filtered.Count(IsDateImplausible);
+
+        return new ScopeResult(filtered, implausibleCount);
     }
 
     /// <summary>
-    /// French label for the undated-match indicator, or <c>null</c> when there is nothing
-    /// to report — no month selected, or no undated match excluded.
+    /// French label for the implausible-date indicator, or <c>null</c> when there is nothing
+    /// to report — no month selected, or no match in the scope has an implausible date.
     ///
-    /// Why this matters: a match with no date belongs to a season but to no month, so
-    /// "all months of 2025-2026" genuinely does not equal "season 2025-2026". Without the
-    /// indicator the reader meets totals that do not reconcile and no way to learn why.
+    /// Why this matters: some matches carry placeholder or mis-entered dates whose year falls
+    /// outside their own season (e.g. season "2025-2026" but date in 2024). The month filter
+    /// faithfully returns those matches; without this indicator the reader meets totals that
+    /// do not reconcile with the season figures and has no way to learn why.
+    ///
+    /// Nothing is excluded — the indicator is informational only.
     /// </summary>
-    public static string? DescribeExcludedUndated(int excludedCount, IReadOnlyList<string> months)
+    public static string? DescribeImplausibleDates(int implausibleCount, IReadOnlyList<string> months)
     {
-        if (months.Count == 0 || excludedCount <= 0)
+        if (months.Count == 0 || implausibleCount <= 0)
         {
             return null;
         }
 
-        var plural = excludedCount > 1 ? "s" : string.Empty;
-        return $"{excludedCount} match{plural} sans date écarté{plural}";
+        var plural = implausibleCount > 1 ? "s" : string.Empty;
+        return $"{implausibleCount} match{plural} ont une date incohérente avec leur saison";
     }
+
+    // ── Implausible-date helpers ──────────────────────────────────────────────
+
+    /// <summary>
+    /// Returns <c>true</c> when the match has a date whose year falls outside the years
+    /// named by its own season label (format "YYYY-YYYY"). A null date or an unparseable
+    /// season label is treated as plausible — we never flag a match we cannot assess.
+    /// </summary>
+    private static bool IsDateImplausible(MatchListItemDto match)
+    {
+        if (!match.Date.HasValue)
+            return false;
+
+        var years = ParseSeasonYears(match.Season);
+        if (years is null)
+            return false;
+
+        return !years.Contains(match.Date.Value.Year);
+    }
+
+    /// <summary>
+    /// Extracts the two four-digit years from a season label like "2025-2026".
+    /// Returns <c>null</c> when the label is null, whitespace, or does not match
+    /// the expected format — callers must treat <c>null</c> as "unparseable = plausible".
+    /// </summary>
+    private static HashSet<int>? ParseSeasonYears(string? season)
+    {
+        var cleaned = Clean(season);
+        if (cleaned is null)
+            return null;
+
+        var m = SeasonYearsRegex().Match(cleaned);
+        if (!m.Success)
+            return null;
+
+        return [int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)];
+    }
+
+    [GeneratedRegex(@"^(\d{4})-(\d{4})$")]
+    private static partial Regex SeasonYearsRegex();
 
     // ── Client-side team / competition narrowing ──────────────────────────────
     // api/Matches only accepts a single teamId and a single competitionId, so a

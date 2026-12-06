@@ -76,12 +76,13 @@ else
                                          Selected="@Months"
                                          AllLabel="Tous"
                                          SelectedChanged="OnMonthsChangedAsync" />
-                        @if (UndatedMatchesNote is not null)
+                        @if (ImplausibleDatesNote is not null)
                         {
-                            @* A match with no date belongs to a season but to no month, so
-                               "all months of a season" is not the season. Say so, or the
-                               reader meets totals that do not reconcile. *@
-                            <p class="status-note-inline" role="status">@UndatedMatchesNote</p>
+                            @* Some matches carry placeholder or mis-entered dates whose year
+                               falls outside their own season. The month filter includes them
+                               faithfully; this note tells the reader why totals may exceed
+                               what the season figures alone would predict. *@
+                            <p class="status-note-inline" role="status">@ImplausibleDatesNote</p>
                         }
                     </div>
                 </div>
@@ -1367,14 +1368,15 @@ else
     private string? LinkSeason => Seasons.Count == 1 ? Seasons[0] : null;
 
     /// <summary>
-    /// Count of matches dropped from the current scope only because they carry no date,
-    /// recomputed with the scope so it always matches what the figures were built from.
+    /// Count of matches in the current scope whose date year falls outside the years
+    /// named by their own season label; recomputed with the scope so it always reflects
+    /// the same match set the figures were built from.
     /// </summary>
-    private int ExcludedUndatedCount =>
-        MatchFilterCatalog.ApplyScope(ScopedMatches, Seasons, Days, Months).ExcludedUndatedCount;
+    private int ImplausibleDateCount =>
+        MatchFilterCatalog.ApplyScope(ScopedMatches, Seasons, Days, Months).ImplausibleDateCount;
 
-    private string? UndatedMatchesNote =>
-        MatchFilterCatalog.DescribeExcludedUndated(ExcludedUndatedCount, Months);
+    private string? ImplausibleDatesNote =>
+        MatchFilterCatalog.DescribeImplausibleDates(ImplausibleDateCount, Months);
 
     private IReadOnlyList<ScopeSummaryItem> DirectoryScopeItems =>
     [

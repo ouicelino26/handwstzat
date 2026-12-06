@@ -277,15 +277,16 @@ public class MultiSelectFilterTests
         var result = MatchFilterCatalog.ApplyScope(matches, ["2024-2025", "2025-2026"], [], []);
 
         Assert.Equal(3, result.Matches.Count);
-        Assert.Equal(0, result.ExcludedUndatedCount);
+        Assert.Equal(0, result.ImplausibleDateCount);
     }
 
     [Fact]
-    public void ApplyScope_Months_FiltersAndCountsUndated()
+    public void ApplyScope_Months_FiltersAndCountsImplausible()
     {
-        // Match 1: Jan 2026 → kept when "2026-01" selected
-        // Match 2: Feb 2026 → excluded by month filter
-        // Match 3: no date → excluded when any month selected, counted in ExcludedUndatedCount
+        // Match 1: Jan 2026, season 2025-2026 → kept and plausible (year 2026 ∈ {2025, 2026})
+        // Match 2: Feb 2026 → absent (not in "2026-01")
+        // Match 3: no date → absent from month-filtered results (null date matches no month);
+        //          not counted as implausible (null date is treated as plausible)
         var matches = new List<MatchListItemDto>
         {
             new() { MatchId = 1, Season = "2025-2026", Day = "J1", Date = new DateTime(2026, 1, 15) },
@@ -297,7 +298,7 @@ public class MultiSelectFilterTests
 
         var kept = Assert.Single(result.Matches);
         Assert.Equal(1, kept.MatchId);
-        Assert.Equal(1, result.ExcludedUndatedCount);
+        Assert.Equal(0, result.ImplausibleDateCount); // plausible date, no implausible match in results
     }
 
     [Fact]
@@ -313,7 +314,7 @@ public class MultiSelectFilterTests
         var result = MatchFilterCatalog.ApplyScope(matches, [], [], []);
 
         Assert.Equal(3, result.Matches.Count);
-        Assert.Equal(0, result.ExcludedUndatedCount);
+        Assert.Equal(0, result.ImplausibleDateCount);
     }
 
     [Fact]
@@ -398,15 +399,17 @@ public class MultiSelectFilterTests
     }
 
     [Fact]
-    public void DescribeExcludedUndated_SpeaksOnlyWhenAMonthIsSelectedAndMatchesWereDropped()
+    public void DescribeImplausibleDates_SpeaksOnlyWhenAMonthIsSelectedAndImplausibleMatchesExist()
     {
-        // The indicator exists so a reader meeting "season 2025-2026" ≠ "all its months"
+        // The indicator exists so a reader meeting a month total larger than expected
         // can learn why. It must stay silent when there is nothing to explain.
-        Assert.Null(MatchFilterCatalog.DescribeExcludedUndated(3, []));
-        Assert.Null(MatchFilterCatalog.DescribeExcludedUndated(0, ["2026-01"]));
+        Assert.Null(MatchFilterCatalog.DescribeImplausibleDates(3, []));
+        Assert.Null(MatchFilterCatalog.DescribeImplausibleDates(0, ["2026-01"]));
 
-        Assert.Equal("1 match sans date écarté", MatchFilterCatalog.DescribeExcludedUndated(1, ["2026-01"]));
-        Assert.Equal("3 matchs sans date écartés", MatchFilterCatalog.DescribeExcludedUndated(3, ["2026-01"]));
+        Assert.Equal("1 match ont une date incohérente avec leur saison",
+            MatchFilterCatalog.DescribeImplausibleDates(1, ["2026-01"]));
+        Assert.Equal("3 matchs ont une date incohérente avec leur saison",
+            MatchFilterCatalog.DescribeImplausibleDates(3, ["2026-01"]));
     }
 
     // ── Task 13a: the shared scope survives a page that lacks the dimension ──
@@ -501,22 +504,24 @@ public class MultiSelectFilterTests
         Assert.Equal(5, ChipFilterModel.VisibleCount(total: 5, collapsedRows: 2, perRow: 5, expanded: false));
     }
 
-    // ── Task 12: ApplyScope missing invariant — undated outside selected season ──
+    // ── Task 12 / Task 15c: null-dated matches are absent from month-filtered results but
+    //    are NOT implausible — a null date cannot be "outside" any season's years. ──────
 
     [Fact]
-    public void ApplyScope_UndatedMatchOutsideSelectedSeason_IsNotCounted()
+    public void ApplyScope_NullDatedMatches_AbsentFromResultsAndNotCountedAsImplausible()
     {
-        // The season filter runs before the undated count is taken.
-        // Undated match in season "2024-2025" should NOT contribute to ExcludedUndatedCount
-        // when the selected seasons list only contains "2025-2026".
+        // A null date cannot be compared to season years, so it is never implausible.
+        // The month filter excludes null-dated matches from the results (they match no month),
+        // but they must not inflate ImplausibleDateCount.
         var matches = new List<MatchListItemDto>
         {
-            // A dated match inside the selected season and selected month: included
+            // A dated match inside the selected season and selected month: included, plausible
             new() { MatchId = 1, Season = "2025-2026", Date = new DateTime(2026, 1, 15) },
-            // An undated match INSIDE the selected season: counted (no date → no month)
+            // A null-dated match INSIDE the selected season: absent from results (no date),
+            // must NOT appear in ImplausibleDateCount
             new() { MatchId = 2, Season = "2025-2026", Date = null },
-            // An undated match OUTSIDE the selected season: dropped by season filter,
-            // must NOT appear in ExcludedUndatedCount
+            // A null-dated match OUTSIDE the selected season: dropped by season filter,
+            // must NOT appear in ImplausibleDateCount
             new() { MatchId = 3, Season = "2024-2025", Date = null },
         };
 
@@ -526,9 +531,131 @@ public class MultiSelectFilterTests
         var kept = Assert.Single(result.Matches);
         Assert.Equal(1, kept.MatchId);
 
-        // Match 2 is undated inside the selected season → counted
-        // Match 3 is undated outside the selected season → NOT counted (pruned by season filter)
-        Assert.Equal(1, result.ExcludedUndatedCount);
+        // Neither null-dated match is implausible
+        Assert.Equal(0, result.ImplausibleDateCount);
+    }
+
+    // ── Task 15c: implausible-date indicator (replaces undated concept) ───────
+
+    [Fact]
+    public void ApplyScope_ImplausibleDateMatch_IsCountedWhenMonthSelected()
+    {
+        // A match in season "2025-2026" but dated 2024-11-15 is implausible:
+        // year 2024 is outside the season's years {2025, 2026}.
+        // When a month filter is active and the match falls in the selected month,
+        // it is IN the results but flagged in ImplausibleDateCount.
+        var matches = new List<MatchListItemDto>
+        {
+            new() { MatchId = 1, Season = "2025-2026", Date = new DateTime(2024, 11, 15) }, // implausible
+            new() { MatchId = 2, Season = "2025-2026", Date = new DateTime(2026, 1, 10) }, // plausible
+        };
+
+        var result = MatchFilterCatalog.ApplyScope(matches, [], [], ["2024-11"]);
+
+        var kept = Assert.Single(result.Matches);
+        Assert.Equal(1, kept.MatchId);
+        Assert.Equal(1, result.ImplausibleDateCount);
+    }
+
+    [Fact]
+    public void ApplyScope_PlausibleDateMatchInSeason_IsNotCounted()
+    {
+        // A match in season "2025-2026" dated in 2026 is plausible.
+        var matches = new List<MatchListItemDto>
+        {
+            new() { MatchId = 1, Season = "2025-2026", Date = new DateTime(2026, 3, 5) },
+        };
+
+        var result = MatchFilterCatalog.ApplyScope(matches, [], [], ["2026-03"]);
+
+        Assert.Single(result.Matches);
+        Assert.Equal(0, result.ImplausibleDateCount);
+    }
+
+    [Fact]
+    public void ApplyScope_UnparsableSeasonLabel_IsNotCountedAsImplausible()
+    {
+        // A match whose season label cannot be parsed as "YYYY-YYYY" is treated as
+        // plausible — we must never flag a match merely because we cannot read its season.
+        var matches = new List<MatchListItemDto>
+        {
+            new() { MatchId = 1, Season = "inconnu", Date = new DateTime(2024, 11, 5) },
+            new() { MatchId = 2, Season = null, Date = new DateTime(2024, 11, 10) },
+            new() { MatchId = 3, Season = "", Date = new DateTime(2024, 11, 20) },
+        };
+
+        var result = MatchFilterCatalog.ApplyScope(matches, [], [], ["2024-11"]);
+
+        Assert.Equal(3, result.Matches.Count); // all three in results
+        Assert.Equal(0, result.ImplausibleDateCount);
+    }
+
+    [Fact]
+    public void ApplyScope_ImplausibleCountZeroWhenNoMonthSelected()
+    {
+        // Even when implausible-dated matches are present, the count is 0 when
+        // no month filter is active — the indicator is only meaningful with a month filter.
+        var matches = new List<MatchListItemDto>
+        {
+            new() { MatchId = 1, Season = "2025-2026", Date = new DateTime(2019, 1, 1) }, // implausible
+            new() { MatchId = 2, Season = "2025-2026", Date = new DateTime(2026, 2, 1) }, // plausible
+        };
+
+        var result = MatchFilterCatalog.ApplyScope(matches, [], [], []);
+
+        Assert.Equal(2, result.Matches.Count);
+        Assert.Equal(0, result.ImplausibleDateCount);
+    }
+
+    [Fact]
+    public void ApplyScope_RealisticImplausibleDateScenario_MirrorsRealWorldData()
+    {
+        // Mirrors the 697-vs-6 shape found in production:
+        // season "2025-2026", one match dated 2026-01 (plausible) and one dated
+        // 2024-11 with year outside the season (implausible but still in scope).
+        var matches = new List<MatchListItemDto>
+        {
+            new() { MatchId = 1, Season = "2025-2026", Date = new DateTime(2026, 1, 10) }, // plausible, in "2026-01"
+            new() { MatchId = 2, Season = "2025-2026", Date = new DateTime(2024, 1, 10) }, // implausible, in "2024-01"
+        };
+
+        // Filtering on "2026-01": only match 1 is included; no implausible match in results.
+        var result2601 = MatchFilterCatalog.ApplyScope(matches, [], [], ["2026-01"]);
+        var kept2601 = Assert.Single(result2601.Matches);
+        Assert.Equal(1, kept2601.MatchId);
+        Assert.Equal(0, result2601.ImplausibleDateCount);
+
+        // Filtering on "2024-01": only match 2 is included; it is implausible → count = 1.
+        var result2401 = MatchFilterCatalog.ApplyScope(matches, [], [], ["2024-01"]);
+        var kept2401 = Assert.Single(result2401.Matches);
+        Assert.Equal(2, kept2401.MatchId);
+        Assert.Equal(1, result2401.ImplausibleDateCount);
+    }
+
+    [Fact]
+    public void DescribeImplausibleDates_SilentWithNoMonthOrNoImplausible()
+    {
+        // The indicator must stay silent when no month filter is active,
+        // and when there are no implausible matches in the scope.
+        Assert.Null(MatchFilterCatalog.DescribeImplausibleDates(3, []));
+        Assert.Null(MatchFilterCatalog.DescribeImplausibleDates(0, ["2026-01"]));
+    }
+
+    [Fact]
+    public void DescribeImplausibleDates_FormatsCorrectlyInFrench()
+    {
+        // The description must not say "écartés" (nothing is excluded) and must
+        // tell the reader that dates are inconsistent with the season.
+        var singular = MatchFilterCatalog.DescribeImplausibleDates(1, ["2026-01"]);
+        var plural   = MatchFilterCatalog.DescribeImplausibleDates(3, ["2026-01"]);
+
+        Assert.NotNull(singular);
+        Assert.NotNull(plural);
+        // Must mention count, must not say "écarté"
+        Assert.Contains("1", singular);
+        Assert.DoesNotContain("écarté", singular);
+        Assert.Contains("3", plural);
+        Assert.DoesNotContain("écarté", plural);
     }
 }
 
