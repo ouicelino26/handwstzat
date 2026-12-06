@@ -45,6 +45,22 @@
                 </div>
                 <div class="filter-section">
                     <MultiChipFilter TValue="string"
+                                     Label="Mois"
+                                     Options="@MonthChips"
+                                     Selected="@Months"
+                                     AllLabel="Tous"
+                                     SelectedChanged="OnMonthsChangedAsync" />
+                    @if (ImplausibleDatesNote is not null)
+                    {
+                        @* Some matches carry placeholder or mis-entered dates whose year
+                           falls outside their own season. The month filter includes them
+                           faithfully; this note tells the reader why the list may hold
+                           matches the season labels alone would not predict. *@
+                        <p class="status-note-inline" role="status">@ImplausibleDatesNote</p>
+                    }
+                </div>
+                <div class="filter-section">
+                    <MultiChipFilter TValue="string"
                                      Label="Journée"
                                      Options="@DayChips"
                                      Selected="@Days"
@@ -1023,6 +1039,7 @@ else
     private int? Year { get; set; }
     private List<string> Seasons { get; set; } = [];
     private List<string> Days { get; set; } = [];
+    private List<string> Months { get; set; } = [];
     private readonly ScopeDebouncer _scopeDebouncer = new();
     private int? SelectedMatchId { get; set; }
     [Parameter, SupplyParameterFromQuery(Name = "matchId")]
@@ -1089,20 +1106,33 @@ else
     private IReadOnlyList<PlayerGlobalStatsDto> FilteredMatchPlayers => GetFilteredMatchPlayers();
     private IReadOnlyList<string> SeasonOptions => MatchFilterCatalog.GetSeasons(ScopedMatches);
     private IReadOnlyList<string> DayOptions => MatchFilterCatalog.GetDays(ScopedMatches, Seasons);
+    private IReadOnlyList<(string Key, string Label)> MonthOptions => MatchFilterCatalog.GetMonths(ScopedMatches, Seasons);
     private IReadOnlyList<CompetitionDto> AvailableCompetitions => SmartFilterCatalog.GetCompetitions(
         ReferenceData,
-        MatchFilterCatalog.ApplyScope(CompetitionOptionMatches, Seasons, Days, []).Matches,
-        TeamIds.Count > 0 || Seasons.Count > 0 || Days.Count > 0);
+        MatchFilterCatalog.ApplyScope(CompetitionOptionMatches, Seasons, Days, Months).Matches,
+        TeamIds.Count > 0 || Seasons.Count > 0 || Days.Count > 0 || Months.Count > 0);
     private IReadOnlyList<TeamDto> AvailableTeams => SmartFilterCatalog.GetTeams(
         ReferenceData,
-        MatchFilterCatalog.ApplyScope(TeamOptionMatches, Seasons, Days, []).Matches,
-        CompetitionIds.Count > 0 || Seasons.Count > 0 || Days.Count > 0);
+        MatchFilterCatalog.ApplyScope(TeamOptionMatches, Seasons, Days, Months).Matches,
+        CompetitionIds.Count > 0 || Seasons.Count > 0 || Days.Count > 0 || Months.Count > 0);
 
     // ── Chip options: the same catalogues the selects used, as chip groups ────
     private IReadOnlyList<ChipOption<int>> CompetitionChips => ScopeChipOptions.FromCompetitions(AvailableCompetitions);
     private IReadOnlyList<ChipOption<int>> TeamChips => ScopeChipOptions.FromTeams(AvailableTeams);
     private IReadOnlyList<ChipOption<string>> SeasonChips => ScopeChipOptions.FromStrings(SeasonOptions);
     private IReadOnlyList<ChipOption<string>> DayChips => ScopeChipOptions.FromStrings(DayOptions);
+    private IReadOnlyList<ChipOption<string>> MonthChips => ScopeChipOptions.FromMonths(MonthOptions);
+
+    /// <summary>
+    /// Count of matches in the filtered list whose date year falls outside the years
+    /// named by their own season label, and the note that explains it. Recomputed with
+    /// the scope so it always describes the list actually on screen.
+    /// </summary>
+    private int ImplausibleDateCount =>
+        MatchFilterCatalog.ApplyScope(MatchList, Seasons, Days, Months).ImplausibleDateCount;
+
+    private string? ImplausibleDatesNote =>
+        MatchFilterCatalog.DescribeImplausibleDates(ImplausibleDateCount, Months);
 
     private IReadOnlyList<ScopeSummaryItem> MatchScopeItems =>
     [
@@ -1179,6 +1209,12 @@ else
         return OnScopeSelectionChangedAsync();
     }
 
+    private Task OnMonthsChangedAsync(IReadOnlyList<string> values)
+    {
+        Months = [.. values];
+        return OnScopeSelectionChangedAsync();
+    }
+
     private Task OnDaysChangedAsync(IReadOnlyList<string> values)
     {
         Days = [.. values];
@@ -1186,11 +1222,16 @@ else
     }
 
     /// <summary>
-    /// Drops day selections the new season scope no longer offers. Silent on purpose:
-    /// keeping a day outside the chosen seasons would return nothing the reader asked for.
+    /// Drops month and day selections the new season scope no longer offers. Silent on
+    /// purpose: keeping either outside the chosen seasons would return nothing the reader
+    /// asked for. A dimension emptied this way is unconstrained, not empty.
+    ///
+    /// Month and day are not mutually exclusive: two lists can hold both and ApplyScope
+    /// ANDs them.
     /// </summary>
     private void PruneTimeScope()
     {
+        Months = [.. MatchFilterCatalog.PruneToAvailable(Months, MonthOptions.Select(month => month.Key))];
         Days = [.. MatchFilterCatalog.PruneToAvailable(Days, DayOptions)];
     }
 
@@ -1240,7 +1281,7 @@ else
             }
 
             Seasons = [.. MatchFilterCatalog.PruneToAvailable(Seasons, SeasonOptions)];
-            Days = [.. MatchFilterCatalog.PruneToAvailable(Days, DayOptions)];
+            PruneTimeScope();
 
             CommandBarService.UpdateCount(FilteredMatchList.Count, "matchs");
             ActiveSection = "summary";
@@ -1270,6 +1311,7 @@ else
         Year = null;
         Seasons = [];
         Days = [];
+        Months = [];
         MatchSearch = string.Empty;
         MatchPlayerSearch = string.Empty;
         MatchPlayerSort = new TableSortState("goals", SortDirection.Desc);
@@ -1319,6 +1361,7 @@ else
         TeamIds        = [.. ScopeService.Current.TeamIds];
         Seasons        = [.. ScopeService.Current.Seasons];
         Days           = [.. ScopeService.Current.Days];
+        Months         = [.. ScopeService.Current.Months];
     }
 
     private void PublishGlobalScope()
@@ -1326,13 +1369,14 @@ else
         _publishingScope = true;
         try
         {
-            // Position and month are omitted on purpose: this page has neither group, so
-            // PublishOwned forwards whatever a page that has them selected.
+            // Position is omitted on purpose: this page has no position group, so
+            // PublishOwned forwards whatever a page that has one selected.
             ScopeService.PublishOwned(
                 competitions: (CompetitionIds, ScopeChipOptions.NamesOf(CompetitionIds, CompetitionChips)),
                 teams:        (TeamIds, ScopeChipOptions.NamesOf(TeamIds, TeamChips)),
                 seasons:      Seasons,
-                days:         Days);
+                days:         Days,
+                months:       Months);
         }
         finally
         {
@@ -2252,7 +2296,7 @@ else
 
     private IReadOnlyList<MatchListItemDto> GetFilteredMatches()
     {
-        var scopedMatches = MatchFilterCatalog.ApplyScope(MatchList, Seasons, Days, []).Matches;
+        var scopedMatches = MatchFilterCatalog.ApplyScope(MatchList, Seasons, Days, Months).Matches;
 
         if (string.IsNullOrWhiteSpace(MatchSearch))
         {
