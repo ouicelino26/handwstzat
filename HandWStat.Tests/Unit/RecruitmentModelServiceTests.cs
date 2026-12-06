@@ -240,10 +240,13 @@ public sealed class RecruitmentModelServiceTests
 
         using var body = JsonDocument.Parse(handler.RequestBodies[1]!);
         Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("teamId").ValueKind);
-        // The scope fields that do belong in the request are still carried.
-        Assert.Equal(4, body.RootElement.GetProperty("competitionId").GetInt32());
-        Assert.Equal("2025-2026", body.RootElement.GetProperty("season").GetString());
-        Assert.Equal("J1", body.RootElement.GetProperty("day").GetString());
+        // The scope fields that do belong in the request are still carried via list fields.
+        var competitionIds = body.RootElement.GetProperty("competitionIds").EnumerateArray().Select(e => e.GetInt32()).ToList();
+        Assert.Contains(4, competitionIds);
+        var seasons = body.RootElement.GetProperty("seasons").EnumerateArray().Select(e => e.GetString()).ToList();
+        Assert.Contains("2025-2026", seasons);
+        var days = body.RootElement.GetProperty("days").EnumerateArray().Select(e => e.GetString()).ToList();
+        Assert.Contains("J1", days);
         service.Dispose();
     }
 
@@ -259,7 +262,9 @@ public sealed class RecruitmentModelServiceTests
 
         var uri = handler.Requests[0].RequestUri!.ToString();
         Assert.DoesNotContain("teamId", uri, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("competitionId=4", uri, StringComparison.OrdinalIgnoreCase);
+        // competitionIds is sent as a CSV list parameter (api/Stats/players?competitionIds=4)
+        Assert.Contains("competitionIds", uri, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("4", uri, StringComparison.OrdinalIgnoreCase);
         service.Dispose();
     }
 
@@ -374,7 +379,8 @@ public sealed class RecruitmentModelServiceTests
 
         // Level 1 — raw rows reloaded.
         Assert.Equal(4, handler.Requests.Count);
-        Assert.Contains("day=J2", handler.Requests[2].RequestUri!.ToString(), StringComparison.OrdinalIgnoreCase);
+        // days is sent as a CSV list parameter (days=J2), not the legacy scalar day=J2
+        Assert.Contains("days=J2", handler.Requests[2].RequestUri!.ToString(), StringComparison.OrdinalIgnoreCase);
         // Level 2 — feature vectors rebuilt from the new rows.
         Assert.Equal(40, before.Cohort.Eligible.Count);
         Assert.Equal(32, after.Cohort.Eligible.Count);
@@ -849,5 +855,63 @@ public sealed class RecruitmentModelServiceTests
         scope.Update(ScopeA with { Days = ["J3"] });
 
         Assert.Equal(afterChange, service.ScopeGeneration);
+    }
+
+    // ── Multi-value cache key correctness (Task 13b) ─────────────────────────
+
+    /// <summary>
+    /// Two scopes that differ only in one competition id — {1,2} vs {1,3} — must
+    /// produce different cache keys and therefore invalidate the cache.  The old
+    /// scalar RawKey took only the first element of each list, so CompetitionIds=[1,2]
+    /// and CompetitionIds=[1,3] both became CompetitionId=null and collided.
+    /// RED until RawKey holds full lists with content equality.
+    /// </summary>
+    [Fact]
+    public async Task BuildRawKey_DifferentMultiValueCompetitions_InvalidateCache()
+    {
+        var scopeA = new AnalysisScopeSnapshot([1, 2], [], [], [], [], ["2025-2026"], [], []);
+        var scopeB = new AnalysisScopeSnapshot([1, 3], [], [], [], [], ["2025-2026"], [], []);
+
+        var players = FieldCohort(40);
+        var (service, _, scope) = Create(OneLoad(players), scopeA);
+
+        // Establish the initial key by loading once.
+        await service.GetRawAsync(CancellationToken.None);
+        long genAfterLoad = service.ScopeGeneration;
+
+        // Switch to a scope that differs only in the second competition id.
+        scope.Update(scopeB);
+        long genAfterSwitch = service.ScopeGeneration;
+
+        Assert.True(genAfterSwitch > genAfterLoad,
+            "Switching CompetitionIds from {1,2} to {1,3} must invalidate the cache. " +
+            "The old RawKey(int? CompetitionId, ...) mapped both to null and allowed a stale result.");
+
+        service.Dispose();
+    }
+
+    /// <summary>
+    /// An empty scope and a two-competition scope must produce different keys.
+    /// The old RawKey produced CompetitionId=null for both, letting the two collide.
+    /// </summary>
+    [Fact]
+    public async Task BuildRawKey_EmptyVersusMultiValueCompetitions_InvalidateCache()
+    {
+        var scopeEmpty = new AnalysisScopeSnapshot([], [], [], [], [], ["2025-2026"], [], []);
+        var scopeTwo   = new AnalysisScopeSnapshot([1, 2], [], [], [], [], ["2025-2026"], [], []);
+
+        var players = FieldCohort(40);
+        var (service, _, scope) = Create(OneLoad(players), scopeEmpty);
+
+        await service.GetRawAsync(CancellationToken.None);
+        long genAfterLoad = service.ScopeGeneration;
+
+        scope.Update(scopeTwo);
+        long genAfterSwitch = service.ScopeGeneration;
+
+        Assert.True(genAfterSwitch > genAfterLoad,
+            "Switching from no-competition to CompetitionIds={1,2} must invalidate the cache.");
+
+        service.Dispose();
     }
 }

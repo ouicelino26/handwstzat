@@ -316,12 +316,14 @@ public sealed class RecruitmentModelService : IDisposable
 
     // CompetitionName and TeamName are deliberately absent: a display name changing
     // while the id does not must invalidate nothing.
-    // Task 13: RawKey carries the first element only; update to carry full lists once
-    //          the UI supports multi-select so the cache key covers all selected competitions.
+    // The lists are sorted before building the key so that two scopes whose values
+    // arrive in different insertion order (from two separate publish calls) compare
+    // equal: the normaliser on the API side orders them, so the UI publishes in a
+    // consistent order, but the key must not silently depend on that.
     private static RawKey BuildRawKey(AnalysisScopeSnapshot scope) =>
-        new(scope.CompetitionIds.Count == 1 ? scope.CompetitionIds[0] : null,
-            NormalizeSelection(scope.Seasons.Count == 1 ? scope.Seasons[0] : null),
-            NormalizeSelection(scope.Days.Count == 1 ? scope.Days[0] : null));
+        new([.. scope.CompetitionIds.OrderBy(id => id)],
+            [.. scope.Seasons.Select(NormalizeSelection).OfType<string>().OrderBy(s => s, StringComparer.OrdinalIgnoreCase)],
+            [.. scope.Days.Select(NormalizeSelection).OfType<string>().OrderBy(d => d, StringComparer.OrdinalIgnoreCase)]);
 
     // null, "" and "   " all mean "no filter", so they must produce one key and not
     // three: a UI reset that writes an empty string would otherwise drop the cache.
@@ -376,9 +378,9 @@ public sealed class RecruitmentModelService : IDisposable
         // team would shrink it to ~15 players at the source.
         var options = new StatsQueryOptionsDto
         {
-            CompetitionId = key.CompetitionId,
-            Season = key.Season,
-            Day = key.Day
+            CompetitionIds = [.. key.CompetitionIds],
+            Seasons = [.. key.Seasons],
+            Days = [.. key.Days],
         };
 
         IReadOnlyList<PlayerGlobalStatsDto> players =
@@ -414,10 +416,10 @@ public sealed class RecruitmentModelService : IDisposable
         var request = new ComparePlayersRequestDto
         {
             PlayerIds = ordered.Select(player => player.PlayerId).ToList(),
-            CompetitionId = key.CompetitionId,
+            CompetitionIds = [.. key.CompetitionIds],
             TeamId = null,
-            Season = key.Season,
-            Day = key.Day
+            Seasons = [.. key.Seasons],
+            Days = [.. key.Days],
         };
 
         // A null body means "no thematic data for this scope", not "error": ① already
@@ -846,7 +848,45 @@ public sealed class RecruitmentModelService : IDisposable
 
     // ── Cache keys ────────────────────────────────────────────────────────────
 
-    private sealed record RawKey(int? CompetitionId, string? Season, string? Day);
+    // RawKey holds sorted lists so that two scopes whose values happen to arrive in
+    // different insertion order compare equal (BuildRawKey sorts before constructing).
+    // IReadOnlyList uses reference equality by default, so Equals and GetHashCode are
+    // implemented explicitly to compare content.
+    private sealed class RawKey : IEquatable<RawKey>
+    {
+        public IReadOnlyList<int>    CompetitionIds { get; }
+        public IReadOnlyList<string> Seasons        { get; }
+        public IReadOnlyList<string> Days           { get; }
+
+        public RawKey(IReadOnlyList<int> competitionIds, IReadOnlyList<string> seasons, IReadOnlyList<string> days)
+        {
+            CompetitionIds = competitionIds;
+            Seasons        = seasons;
+            Days           = days;
+        }
+
+        public bool Equals(RawKey? other) =>
+            other is not null
+            && CompetitionIds.SequenceEqual(other.CompetitionIds)
+            && Seasons.SequenceEqual(other.Seasons, StringComparer.OrdinalIgnoreCase)
+            && Days.SequenceEqual(other.Days, StringComparer.OrdinalIgnoreCase);
+
+        public override bool Equals(object? obj) => obj is RawKey other && Equals(other);
+
+        public static bool operator ==(RawKey? left, RawKey? right) =>
+            left is null ? right is null : left.Equals(right);
+
+        public static bool operator !=(RawKey? left, RawKey? right) => !(left == right);
+
+        public override int GetHashCode()
+        {
+            var h = new HashCode();
+            foreach (int id in CompetitionIds) h.Add(id);
+            foreach (string s in Seasons)      h.Add(s, StringComparer.OrdinalIgnoreCase);
+            foreach (string d in Days)         h.Add(d, StringComparer.OrdinalIgnoreCase);
+            return h.ToHashCode();
+        }
+    }
 
     private readonly record struct FeatureKey(
         RecruitmentPopulation Population,

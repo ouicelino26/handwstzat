@@ -262,7 +262,6 @@ public class RecruitmentBase : ComponentBase, IDisposable
         {
             AnalysisScopeSnapshot scope = ScopeService.Current;
 
-            // Task 13: join multiple names once the UI supports multi-select.
             string? competition = scope.CompetitionNames.Count > 0
                 ? string.Join(", ", scope.CompetitionNames)
                 : null;
@@ -287,14 +286,18 @@ public class RecruitmentBase : ComponentBase, IDisposable
         }
     }
 
-    // Task 13: show first team name only; will join multiple once UI supports multi-select.
     protected string? HighlightTeamName =>
-        ScopeService.Current.TeamNames.Count == 1 ? ScopeService.Current.TeamNames[0] : null;
+        ScopeService.Current.TeamNames.Count switch
+        {
+            0 => null,
+            1 => ScopeService.Current.TeamNames[0],
+            _ => string.Join(", ", ScopeService.Current.TeamNames),
+        };
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
     private CancellationTokenSource? _loadCts;
-    private (int? CompetitionId, string? Season, string? Day) _cohortScopeKey;
+    private (string CompetitionIds, string Seasons, string Days) _cohortScopeKey;
 
     /// <summary>
     /// A load that was asked for while there was no session, so it could not run.
@@ -305,7 +308,6 @@ public class RecruitmentBase : ComponentBase, IDisposable
     protected override async Task OnInitializedAsync()
     {
         AnalysisScopeSnapshot scope = ScopeService.Current;
-        // Task 13: carry full TeamIds list once multi-select is active.
         HighlightTeamId = scope.TeamIds.Count == 1 ? scope.TeamIds[0] : null;
         _cohortScopeKey = CohortScopeKeyOf(scope);
         ScopeService.Changed += HandleScopeChanged;
@@ -550,7 +552,6 @@ public class RecruitmentBase : ComponentBase, IDisposable
         _ = InvokeAsync(async () =>
         {
             AnalysisScopeSnapshot scope = ScopeService.Current;
-            // Task 13: carry full TeamIds list once multi-select is active.
             HighlightTeamId = scope.TeamIds.Count == 1 ? scope.TeamIds[0] : null;
 
             var nextKey = CohortScopeKeyOf(scope);
@@ -572,13 +573,14 @@ public class RecruitmentBase : ComponentBase, IDisposable
     /// The scope fields the service's cache key is built from, normalised the same way
     /// (<c>RecruitmentModelService.BuildRawKey</c> and <c>NormalizeSelection</c>), so this
     /// page reloads exactly when the service invalidates.
+    /// Lists are sorted before joining so that two scopes whose values happen to arrive
+    /// in different insertion order compare equal, mirroring BuildRawKey's sort.
     /// </summary>
-    // Task 13: carry full lists in the cache key once UI supports multi-select.
-    private static (int? CompetitionId, string? Season, string? Day) CohortScopeKeyOf(
+    private static (string CompetitionIds, string Seasons, string Days) CohortScopeKeyOf(
         AnalysisScopeSnapshot scope) =>
-        (scope.CompetitionIds.Count == 1 ? scope.CompetitionIds[0] : null,
-         NormalizeSelection(scope.Seasons.Count == 1 ? scope.Seasons[0] : null),
-         NormalizeSelection(scope.Days.Count == 1    ? scope.Days[0]    : null));
+        (string.Join(",", scope.CompetitionIds.OrderBy(id => id)),
+         string.Join(",", scope.Seasons.Select(NormalizeSelection).OfType<string>().OrderBy(s => s, StringComparer.OrdinalIgnoreCase)),
+         string.Join(",", scope.Days.Select(NormalizeSelection).OfType<string>().OrderBy(d => d, StringComparer.OrdinalIgnoreCase)));
 
     private static string? NormalizeSelection(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
