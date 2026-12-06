@@ -157,13 +157,91 @@ public class MultiSelectFilterTests
         Assert.Equal(["J1", "J2"], options.Days);
         Assert.Equal(["2026-01", "2026-02"], options.Months);
 
-        // And the scalar fields stay unset: a stray scalar would AND itself onto the
-        // plural scope server-side and narrow the cumulated result back down.
+        // A multi-value dimension has no scalar form, so the scalar shorthand leaves it
+        // unset rather than picking one of the values.
         Assert.Null(options.CompetitionId);
         Assert.Null(options.TeamId);
         Assert.Null(options.PositionId);
         Assert.Null(options.Season);
         Assert.Null(options.Day);
+        Assert.Null(options.From);
+        Assert.Null(options.To);
+    }
+
+    [Fact]
+    public void FilterState_ToStatsQueryOptions_SingleValuesAlsoTravelInScalarForm()
+    {
+        // api/Players/{id}/profile and /matches still read only the scalar scope, and the
+        // dashboard spotlight goes through both. Without the shorthand a one-season
+        // dashboard would send seasons=X and the spotlight would answer over every
+        // season, next to counters that answered over one.
+        var state = new DashboardFilterState
+        {
+            CompetitionIds = [1],
+            TeamIds        = [5],
+            Seasons        = ["2025-2026"],
+            Days           = ["J3"],
+            Months         = ["2026-01"],
+        };
+
+        var options = state.ToStatsQueryOptions();
+
+        Assert.Equal(1, options.CompetitionId);
+        Assert.Equal(5, options.TeamId);
+        Assert.Equal("2025-2026", options.Season);
+        Assert.Equal("J3", options.Day);
+
+        // The month window closes on the first of the next month, not the last day of
+        // this one: the server compares against the bound at midnight, so a 31st evening
+        // match would fall outside "the 31st at 00:00".
+        Assert.Equal(new DateTime(2026, 1, 1), options.From);
+        Assert.Equal(new DateTime(2026, 2, 1), options.To);
+
+        // The plural fields are untouched, so the 25 endpoints that read them still see
+        // the selection as a list.
+        Assert.Equal([1], options.CompetitionIds);
+        Assert.Equal(["2025-2026"], options.Seasons);
+        Assert.Equal(["2026-01"], options.Months);
+    }
+
+    [Fact]
+    public void WithScalarShorthand_LeavesAnExplicitScalarAloneAndIgnoresMalformedMonths()
+    {
+        // An explicitly set scalar wins: the shorthand only fills what is missing.
+        var explicitScalar = new StatsQueryOptionsDto { Season = "2024-2025", Seasons = ["2025-2026"] }
+            .WithScalarShorthand();
+        Assert.Equal("2024-2025", explicitScalar.Season);
+
+        // A month key that cannot be read yields no window rather than a wrong one.
+        var malformed = new StatsQueryOptionsDto { Months = ["2026-13"] }.WithScalarShorthand();
+        Assert.Null(malformed.From);
+        Assert.Null(malformed.To);
+
+        var notAMonth = new StatsQueryOptionsDto { Months = ["janvier"] }.WithScalarShorthand();
+        Assert.Null(notAMonth.From);
+        Assert.Null(notAMonth.To);
+    }
+
+    [Fact]
+    public void WithScalarShorthand_CarriesTheCompareRequestScopeToTheScalarEndpoint()
+    {
+        // api/Stats/compare rebuilds its options from the request's scalar fields and
+        // ignores the plural ones, so a plural-only request would compare over everything.
+        var request = new ComparePlayersRequestDto
+        {
+            PlayerIds      = [1, 2],
+            CompetitionIds = [4],
+            TeamIds        = [9],
+            PositionIds    = [3],
+            Seasons        = ["2025-2026"],
+            Days           = ["J7"],
+        }.WithScalarShorthand();
+
+        Assert.Equal(4, request.CompetitionId);
+        Assert.Equal(9, request.TeamId);
+        Assert.Equal(3, request.PositionId);
+        Assert.Equal("2025-2026", request.Season);
+        Assert.Equal("J7", request.Day);
     }
 
     [Fact]

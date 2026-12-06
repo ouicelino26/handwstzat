@@ -25,6 +25,7 @@
   <ItemGroup>
     <Compile Include="..\Configuration\ApiSettings.cs" Link="Configuration\ApiSettings.cs" />
     <Compile Include="..\Models\Contracts\ApiContracts.cs" Link="Models\Contracts\ApiContracts.cs" />
+    <Compile Include="..\Models\Contracts\ScopeScalarShorthand.cs" Link="Models\Contracts\ScopeScalarShorthand.cs" />
     <Compile Include="..\Models\Contracts\ReleaseArtifactValidator.cs" Link="Models\Contracts\ReleaseArtifactValidator.cs" />
     <Compile Include="..\Configuration\UpdateSettings.cs" Link="Configuration\UpdateSettings.cs" />
     <Compile Include="..\Models\Analytics\CourtZoneModels.cs" Link="Models\Analytics\CourtZoneModels.cs" />

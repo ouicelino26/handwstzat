@@ -172,17 +172,18 @@ public class AnalyseTabPanelBase : ComponentBase, IDisposable
     }
 
     /// <summary>
-    /// The current scope as a query: the plural fields only, so nothing narrows the
-    /// cumulated selection on its way to the API.
+    /// The current scope as a query. The plural fields carry the whole selection, so
+    /// nothing narrows it; WithScalarShorthand then fills the scalar form for the player
+    /// endpoints that still read only scalars — see ScopeScalarShorthand for which, and why.
     /// </summary>
-    private StatsQueryOptionsDto BuildScopeOptions() => new()
+    private StatsQueryOptionsDto BuildScopeOptions() => new StatsQueryOptionsDto
     {
         CompetitionIds = [.. CompetitionIds],
         TeamIds        = [.. TeamIds],
         Seasons        = [.. Seasons],
         Days           = [.. Days],
         Months         = [.. Months],
-    };
+    }.WithScalarShorthand();
 
     private string SeasonScopeLabel => ScopeChipOptions.Summarize(Seasons, "saisons");
 

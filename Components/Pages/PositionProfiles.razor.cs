@@ -592,8 +592,10 @@ public class PositionProfilesBase : ComponentBase, IDisposable
     }
 
     /// <summary>
-    /// The current scope as a query: the plural fields only, so nothing narrows the
-    /// cumulated selection on its way to the API.
+    /// The current scope as a query, plural fields only, so nothing narrows the cumulated
+    /// selection. Callers add their own position or team rule and finish with
+    /// WithScalarShorthand — which has to run last, since it derives the scalar fields
+    /// from the lists as they finally stand.
     /// </summary>
     private StatsQueryOptionsDto BuildScopeOptions() => new()
     {
@@ -609,7 +611,7 @@ public class PositionProfilesBase : ComponentBase, IDisposable
     {
         var options = BuildScopeOptions();
         options.PositionIds = [.. PositionIds];
-        return options;
+        return options.WithScalarShorthand();
     }
 
     private StatsQueryOptionsDto BuildPositionProfileOptions()
@@ -617,10 +619,11 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         var options = BuildScopeOptions();
         // The cohort is one position: the selected player's own, or the filter when no
         // player is selected yet. The team filter picks the player, it does not reduce
-        // the cohort, so it stays out of this query.
+        // the cohort, so it stays out of this query — and out of the scalar shorthand,
+        // which is why the shorthand runs after the lists are final.
         options.TeamIds = [];
         options.PositionIds = ResolveCohortPositionIds();
-        return options;
+        return options.WithScalarShorthand();
     }
 
     private List<int> ResolveCohortPositionIds()

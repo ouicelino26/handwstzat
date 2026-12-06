@@ -25,6 +25,13 @@ public sealed class DashboardFilterState
     public int Top { get; set; } = 8;
     public int? SpotlightPlayerId { get; set; }
 
+    /// <summary>
+    /// The filter state as an API query. The plural fields carry the whole selection;
+    /// WithScalarShorthand then fills the scalar form for the endpoints that still read
+    /// only scalars — api/Players/{id}/profile and /matches are both on that list and are
+    /// both reached from the dashboard spotlight. Without it they lose the scope outright,
+    /// and the spotlight stops reconciling with the counters beside it.
+    /// </summary>
     public StatsQueryOptionsDto ToStatsQueryOptions()
     {
         return new StatsQueryOptionsDto
@@ -43,7 +50,7 @@ public sealed class DashboardFilterState
             DefenseId      = DefenseId,
             Trigger        = Trigger,
             ShootShade     = ShootShade,
-        };
+        }.WithScalarShorthand();
     }
 }
 

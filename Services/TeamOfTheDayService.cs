@@ -103,6 +103,9 @@ public sealed class TeamOfTheDayService
             .Distinct()
             .ToList();
 
+        // api/Stats/compare rebuilds its options from the scalar fields of this request
+        // and ignores the plural ones, so the shorthand is what actually carries a
+        // single-value scope there — see ScopeScalarShorthand.
         var compareResponse = await _statsApiClient.ComparePlayersAsync(new ComparePlayersRequestDto
         {
             PlayerIds = playerIds,
@@ -114,7 +117,7 @@ public sealed class TeamOfTheDayService
             Year = queryOptions.Year,
             Seasons = [.. queryOptions.Seasons],
             Days = [.. queryOptions.Days]
-        }, cancellationToken) ?? new ComparePlayersResponseDto();
+        }.WithScalarShorthand(), cancellationToken) ?? new ComparePlayersResponseDto();
 
         var playerMatchMap = await LoadPlayerMatchMapAsync(dayMatches, cancellationToken);
         var candidates = BuildCandidates(compareResponse, players, playerMatchMap, dayMatches);

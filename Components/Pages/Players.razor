@@ -2516,9 +2516,10 @@ else
 
     private StatsQueryOptionsDto BuildOptions()
     {
-        // Months travel as the Months dimension, not as a derived From/To window: a
-        // single-key window cannot express two checked months, and the API honours the
-        // plural form on every scope endpoint.
+        // Months travel as the Months dimension rather than as a From/To window derived
+        // from one month key: a single key cannot express two checked months.
+        // WithScalarShorthand then fills the scalar form for the player endpoints that
+        // still read only scalars — see ScopeScalarShorthand for which, and why.
         return new StatsQueryOptionsDto
         {
             CompetitionIds = [.. CompetitionIds],
@@ -2528,14 +2529,15 @@ else
             Seasons = [.. Seasons],
             Days = [.. Days],
             Months = [.. Months]
-        };
+        }.WithScalarShorthand();
     }
 
     private StatsQueryOptionsDto BuildPlayerSheetPositionProfileOptions()
     {
-        // Months travel as the Months dimension, not as a derived From/To window: a
-        // single-key window cannot express two checked months, and the API honours the
-        // plural form on every scope endpoint.
+        // Months travel as the Months dimension rather than as a From/To window derived
+        // from one month key: a single key cannot express two checked months.
+        // WithScalarShorthand then fills the scalar form for the player endpoints that
+        // still read only scalars — see ScopeScalarShorthand for which, and why.
         return new StatsQueryOptionsDto
         {
             CompetitionIds = [.. CompetitionIds],
@@ -2545,7 +2547,7 @@ else
             Seasons = [.. Seasons],
             Days = [.. Days],
             Months = [.. Months]
-        };
+        }.WithScalarShorthand();
     }
 
     private async Task LoadFilterScopesAsync(CancellationToken cancellationToken = default)

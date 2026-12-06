@@ -1151,6 +1151,9 @@ else
                 return;
             }
 
+            // api/Stats/compare rebuilds its options from the scalar fields of this
+            // request and ignores the plural ones, so the shorthand is what actually
+            // carries a single-value scope there — see ScopeScalarShorthand.
             var request = new ComparePlayersRequestDto
             {
                 PlayerIds = selectedIds,
@@ -1160,7 +1163,7 @@ else
                 Year = Year,
                 Seasons = [.. Seasons],
                 Days = [.. Days]
-            };
+            }.WithScalarShorthand();
 
             Response = await StatsApiClient.ComparePlayersAsync(request, cancellationToken);
 
