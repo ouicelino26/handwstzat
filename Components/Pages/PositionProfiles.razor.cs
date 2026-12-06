@@ -139,10 +139,13 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         ScopedOptionMatches(TeamOptionMatches),
         CompetitionIds.Count > 0 || Seasons.Count > 0 || Days.Count > 0 || Months.Count > 0);
 
+    // Narrowed to the positions actually present in the directory — except while a
+    // position is selected, because the directory is then itself position-filtered and
+    // would offer only the selected chip, making a two-position scope unreachable.
     protected IReadOnlyList<LookupItemDto> AvailablePositions => SmartFilterCatalog.GetPositions(
         ReferenceData.Positions,
         PlayerDirectory,
-        HasDirectoryCriteria);
+        HasDirectoryCriteria && PositionIds.Count == 0);
 
     private IReadOnlyList<MatchListItemDto> ScopedOptionMatches(IReadOnlyList<MatchListItemDto> matches) =>
         MatchFilterCatalog.ApplyScope(matches, Seasons, Days, Months).Matches;

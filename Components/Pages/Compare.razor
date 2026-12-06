@@ -702,10 +702,14 @@ else
         ReferenceData,
         MatchFilterCatalog.ApplyScope(TeamOptionMatches, Seasons, Days, []).Matches,
         CompetitionIds.Count > 0 || Seasons.Count > 0 || Days.Count > 0);
+    // Narrowed to the positions actually present in the candidate pool — except while a
+    // position is selected, because the pool is then itself position-filtered and would
+    // offer only the selected chip, making a two-position scope unreachable.
     private IReadOnlyList<LookupItemDto> AvailablePositions => SmartFilterCatalog.GetPositions(
         ReferenceData.Positions,
         Players,
-        CompetitionIds.Count > 0 || TeamIds.Count > 0 || Seasons.Count > 0 || Days.Count > 0);
+        PositionIds.Count == 0
+            && (CompetitionIds.Count > 0 || TeamIds.Count > 0 || Seasons.Count > 0 || Days.Count > 0));
 
     // ── Chip options and scope labels ────────────────────────────────────────
     private IReadOnlyList<ChipOption<int>> CompetitionChips => ScopeChipOptions.FromCompetitions(AvailableCompetitions);

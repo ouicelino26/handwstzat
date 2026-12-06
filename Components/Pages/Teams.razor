@@ -525,7 +525,13 @@
         // Logo era: the most recent season in scope, or the newest on record when the
         // scope spans everything — a crest belongs to a year, not to a set of years.
         Seasons.Count > 0 ? Seasons.Max(StringComparer.OrdinalIgnoreCase) : SeasonOptions.FirstOrDefault());
-    private IReadOnlyList<LookupItemDto> AvailablePositions => SmartFilterCatalog.GetPositions(ReferenceData.Positions, RosterPlayers, PositionIds.Count > 0 || TeamPlayers.Count > 0);
+    // Narrowed to the positions actually present in the roster — except while a position
+    // is selected, because the roster is then itself position-filtered and would offer
+    // only the selected chip, making a two-position scope unreachable.
+    private IReadOnlyList<LookupItemDto> AvailablePositions => SmartFilterCatalog.GetPositions(
+        ReferenceData.Positions,
+        RosterPlayers,
+        PositionIds.Count == 0 && TeamPlayers.Count > 0);
 
     private IReadOnlyList<MatchListItemDto> ScopedOptionMatches(IReadOnlyList<MatchListItemDto> matches) =>
         MatchFilterCatalog.ApplyScope(matches, Seasons, Days, Months).Matches;
