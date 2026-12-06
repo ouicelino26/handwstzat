@@ -122,13 +122,23 @@
                 @foreach (var tab in AllTabs)
                 {
                     var isActive = ActiveTab == tab;
+                    @* aria-controls is gated on isActive because only the selected panel is
+                       in the DOM, so only the selected tab may claim to control one.
+
+                       This comment belongs HERE, above the element, and never between two
+                       of its attributes: inside an attribute list the Razor compiler does
+                       not read a Razor comment as a comment, it emits the whole comment
+                       text as an attribute NAME.  The prerender tolerates that; the
+                       interactive circuit does not.  setAttribute threw
+                       InvalidCharacterError, the circuit died on its first render of this
+                       bar, and the page froze with no tab bar and no error anywhere.
+                       bUnit cannot see it: it renders to markup and never calls
+                       setAttribute, so only a real browser catches this. *@
                     <button type="button"
                             id="@TabId(tab)"
                             class="tab @(isActive ? "active" : string.Empty)"
                             role="tab"
                             aria-selected="@(isActive ? "true" : "false")"
-                            @* Only the selected panel is in the DOM, so only the selected
-                               tab may claim to control one. *@
                             aria-controls="@(isActive ? PanelId(tab) : null)"
                             @onclick="() => SetActiveTab(tab)">
                         @TabLabel(tab)
