@@ -999,12 +999,17 @@
         StateHasChanged();
         try
         {
-            // Scalar-only endpoint: pass single-value or null (wider scope) for multi-value
+            // api/Players takes the whole selection as CSV and applies it before it
+            // paginates. It used to be given one value per dimension or none, so two
+            // selected teams meant no team filter at all and a picker cut down to the
+            // first page of the full table. Same three dimensions as before, in the
+            // plural form — position and month are left out deliberately: narrowing the
+            // picker by them would hide a player the reader may want to export.
             var players = await PlayersClient.GetPlayersAsync(
-                competitionId: _scope.CompetitionIds.Count == 1 ? _scope.CompetitionIds[0] : null,
-                teamId:        _scope.TeamIds.Count == 1        ? _scope.TeamIds[0]        : null,
-                season:        _scope.Seasons.Count == 1        ? _scope.Seasons[0]        : null,
-                pageSize: 300,
+                pageSize: PlayersApiClient.MaxPageSize,
+                competitionIds: _scope.CompetitionIds,
+                teamIds:        _scope.TeamIds,
+                seasons:        _scope.Seasons,
                 cancellationToken: ct);
             _scope.AvailablePlayers = players.OrderBy(p => p.FullName).ToList();
         }
@@ -1023,7 +1028,10 @@
         StateHasChanged();
         try
         {
-            // Scalar-only endpoint: pass single-value or null (wider scope) for multi-value
+            // api/Matches does accept the plural CSV form, but MatchesApiClient.GetMatchesAsync
+            // does not expose it yet, so a multi-value dimension is widened to null here. That
+            // widening plus pageSize 300 can truncate the match picker — pre-existing, and
+            // out of this wave's scope; see the final fix report.
             var matches = await MatchesClient.GetMatchesAsync(
                 competitionId: _scope.CompetitionIds.Count == 1 ? _scope.CompetitionIds[0] : null,
                 teamId:        _scope.TeamIds.Count == 1        ? _scope.TeamIds[0]        : null,
