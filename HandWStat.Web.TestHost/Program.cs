@@ -48,8 +48,24 @@ builder.Services.AddSingleton<IUpdateArtifactDownloader>(sp =>
 builder.Services.AddSingleton<IAppUpdateService, AppUpdateService>();
 builder.Services.AddSingleton<IUpdateCheckCoordinator, UpdateCheckCoordinator>();
 
-// ── API clients ───────────────────────────────────────────────────────────────
-builder.Services.AddSingleton<IApiAuthService, ApiAuthService>();
+// ── Fixture mode (HANDWSTAT_VISUAL_FIXTURE=1) ─────────────────────────────────
+// When this variable is set, the host replaces the real API auth service and
+// analytics gateway with in-memory stubs so the page renders without real API
+// credentials. All other registrations remain unchanged.
+var fixtureMode = Environment.GetEnvironmentVariable("HANDWSTAT_VISUAL_FIXTURE") == "1";
+
+if (fixtureMode)
+{
+    builder.Services.AddSingleton<IApiAuthService, FixtureApiAuthService>();
+    builder.Services.AddSingleton<IAnalyticsGateway, FixtureAnalyticsGateway>();
+}
+else
+{
+    builder.Services.AddSingleton<IApiAuthService, ApiAuthService>();
+    builder.Services.AddSingleton<IAnalyticsGateway, V1AnalyticsGateway>();
+}
+
+// ── API clients (not used in fixture mode but needed for DI completeness) ─────
 builder.Services.AddSingleton<CompetitionsApiClient>();
 builder.Services.AddSingleton<TeamsApiClient>();
 builder.Services.AddSingleton<LookupsApiClient>();
@@ -59,8 +75,7 @@ builder.Services.AddSingleton<MatchEventsApiClient>();
 builder.Services.AddSingleton<StatsApiClient>();
 builder.Services.AddSingleton<ExportApiClient>();
 
-// ── Analytics ─────────────────────────────────────────────────────────────────
-builder.Services.AddSingleton<IAnalyticsGateway, V1AnalyticsGateway>();
+// ── Analytics (always real, except the gateway overridden above) ──────────────
 builder.Services.AddSingleton<ILeagueAnalyticsGateway, V2AnalyticsGateway>();
 builder.Services.AddSingleton<LeaguePlayerAnalyticsService>();
 
@@ -69,6 +84,7 @@ builder.Services.AddSingleton<ReferenceDataService>();
 builder.Services.AddSingleton<TeamOfTheDayService>();
 builder.Services.AddSingleton<DashboardSnapshotBuilder>();
 builder.Services.AddSingleton<StatsDashboardService>();
+builder.Services.AddSingleton<LegendsService>();
 builder.Services.AddSingleton<AnalysisScopeService>();
 builder.Services.AddSingleton<GlobalSearchService>();
 builder.Services.AddSingleton<CommandBarService>();
