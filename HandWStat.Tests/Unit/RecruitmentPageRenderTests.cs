@@ -59,6 +59,16 @@ namespace HandWStat.Tests.Unit;
 //    invariance where the page owns it — the cohort scores memoised on the model
 //    and the weight table, so a criterion change cannot move a score while a
 //    weight change must.
+//  - NoKSurvivesTheGuard_SearchTabStillRanksAndDisablesTheProfileCriterion: the
+//    Recherche view routed behind the k trace, which would make a cohort that does
+//    not segment unrankable even though the score needs no segmentation; and the
+//    profile criterion silently ignored in that state instead of disabled and
+//    explained.
+//  - CohortTooSmallToSegment_RanksFromTheScoringFloorUpAndNotBelowIt: both sides of
+//    RecruitmentSearch.MinCohortForSearch — a gate one player lower ranks a cohort
+//    whose min-max says more about its size than about its players, and a gate one
+//    player higher keeps the tab shut on a cohort that is perfectly scorable. Both
+//    off-by-ones were run against this test and each fails exactly one of its cases.
 //
 // What bUnit cannot settle, and what therefore still needs a browser (Task 14):
 //  - computed styles, real focus order and contrast, responsive breakpoints,
@@ -460,9 +470,127 @@ public sealed class RecruitmentPageRenderTests : BunitContext
                 .TextContent.Trim());
     }
 
+    [Fact]
+    public async Task Page_NoKSurvivesTheGuard_SearchTabStillRanksAndDisablesTheProfileCriterion()
+    {
+        Arrange(responses: Load(IdenticalWithOneOutlier(35)));
+
+        IRenderedComponent<Recruitment> cut = Render<Recruitment>();
+
+        // The k trace is this page's own proof that KSelection.K came back null over a
+        // cohort of 35: PageState reads NoValidClustering for nothing else.
+        cut.WaitForAssertion(() => AssertReading(cut, Reading.NoValidClustering), Settle);
+        Assert.Equal("35", Metric(cut, "Eligibles"));
+
+        await ClickAsync(cut, "nav[role=tablist] [role=tab]", index: 2);
+
+        // The k trace gives way to the ranking: the compatibility score is a weighted
+        // min-max over the cohort and needs no segmentation whatsoever, so trapping this
+        // panel behind a valid clustering left two of the three tabs dead on the cohorts
+        // the current season actually produces.
+        cut.WaitForAssertion(() => Assert.Single(All(cut, "section.recruitment-search")), Settle);
+        Assert.Empty(All(cut, "table.recruitment-k-trace"));
+        AssertTabWiring(cut, selected: 2);
+        Assert.Contains(
+            "35 joueuses passent les criteres",
+            cut.Find("p.recruitment-search__count").TextContent,
+            StringComparison.Ordinal);
+        Assert.Equal(
+            RecruitmentSearch.DefaultTopN,
+            All(cut, "article.recruitment-search__card").Count);
+
+        // The one criterion that needs the clustering is DISABLED and explained, never
+        // silently ignored: the select is disabled, it offers no profile to choose, and it
+        // points at the paragraph that says why.
+        IElement profile = cut.Find("select#recruitment-search-cluster");
+        Assert.True(profile.HasAttribute("disabled"));
+        Assert.Equal("recruitment-search-cluster-off", profile.GetAttribute("aria-describedby"));
+        Assert.Equal(
+            new[] { "Tous les profils" },
+            profile.QuerySelectorAll("option").Select(option => option.TextContent.Trim()));
+        Assert.Contains(
+            "critere est desactive",
+            cut.Find("p#recruitment-search-cluster-off").TextContent,
+            StringComparison.Ordinal);
+
+        // The other criteria keep working here, and so does §7.6: the outlier is the only
+        // player over 6 goals /60, and cutting the other 34 away leaves her score where it
+        // was — a score recomputed over the filtered subset would move it.
+        string outlier = ScoreOf(cut, "Player 35");
+        await cut.InvokeAsync(
+            () => cut.Find("input#recruitment-threshold-total_goals").Change("6"));
+        cut.WaitForAssertion(
+            () => Assert.Contains(
+                "1 joueuses passent les criteres",
+                cut.Find("p.recruitment-search__count").TextContent,
+                StringComparison.Ordinal),
+            Settle);
+        Assert.Equal(outlier, ScoreOf(cut, "Player 35"));
+
+        // And the k trace is still the Profils reading: the ranking did not replace it.
+        await ClickAsync(cut, "nav[role=tablist] [role=tab]", index: 0);
+        cut.WaitForAssertion(() => AssertReading(cut, Reading.NoValidClustering), Settle);
+    }
+
+    [Theory]
+    [InlineData(RecruitmentSearch.MinCohortForSearch - 1, false)]
+    [InlineData(RecruitmentSearch.MinCohortForSearch, true)]
+    public async Task Page_CohortTooSmallToSegment_RanksFromTheScoringFloorUpAndNotBelowIt(
+        int eligible, bool ranks)
+    {
+        Arrange(responses: Load(Eligible(eligible)));
+
+        IRenderedComponent<Recruitment> cut = Render<Recruitment>();
+
+        // Both cohorts are far under the clustering floor, so both read CohortTooSmall and
+        // the only difference between the two cases is the scoring floor.
+        cut.WaitForAssertion(() => AssertReading(cut, Reading.CohortTooSmall), Settle);
+
+        await ClickAsync(cut, "nav[role=tablist] [role=tab]", index: 2);
+        cut.WaitForAssertion(() => AssertTabWiring(cut, selected: 2), Settle);
+
+        if (ranks)
+        {
+            cut.WaitForAssertion(() => Assert.Single(All(cut, "section.recruitment-search")), Settle);
+            Assert.Contains(
+                $"{eligible} joueuses passent les criteres",
+                cut.Find("p.recruitment-search__count").TextContent,
+                StringComparison.Ordinal);
+
+            // The cohort card gave the panel up to the ranking.
+            Assert.DoesNotContain(
+                ", il en faut ",
+                cut.Find("div.recruitment-workspace__panel").TextContent,
+                StringComparison.Ordinal);
+        }
+        else
+        {
+            // One player short of the floor: a min-max over that handful of rows would
+            // rank the size of the cohort rather than the players, so the state card keeps
+            // the panel.
+            Assert.Empty(All(cut, "section.recruitment-search"));
+            Assert.Contains(
+                $"{eligible} joueuses eligibles sur {eligible}, il en faut ",
+                cut.Find("div.recruitment-workspace__panel").TextContent,
+                StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>Score of the first candidate of the Recherche ranking, as written.</summary>
     private static string TopScore(IRenderedComponent<Recruitment> cut) =>
         All(cut, "article.recruitment-search__card p.recruitment-search__score strong")[0]
+            .TextContent.Trim();
+
+    /// <summary>
+    /// Score of the Recherche candidate named <paramref name="playerName"/>, as written.
+    /// Read by name rather than by rank so that it still names the same player after a
+    /// criterion has changed the ranking around her.
+    /// </summary>
+    private static string ScoreOf(IRenderedComponent<Recruitment> cut, string playerName) =>
+        Assert.Single(
+            All(cut, "article.recruitment-search__card"),
+            card => card.QuerySelector("h4")!.TextContent.Trim() == playerName)
+            .QuerySelector("p.recruitment-search__score strong")!
             .TextContent.Trim();
 
     private static List<string> ScoreTexts(IRenderedComponent<Recruitment> cut) =>

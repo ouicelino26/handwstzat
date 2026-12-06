@@ -15,13 +15,17 @@
    claims an aria-controls, so the panel it names is always in the DOM.  The
    four degenerate cohort states render inside that same panel.
 
-   Similarite is the one exception to that last sentence: ranking distances
-   needs no segmentation, so the panel is rendered ahead of the state switch for
-   any cohort of at least RecruitmentSimilarity.MinCohortForSimilarity eligible
-   players — which covers the CohortTooSmall, InsufficientPlayingTime and
-   NoValidClustering readings whenever that floor is cleared.  NoData never
-   clears it, and the four pre-cohort readings (gating, the two loaders and the
-   API error) are decided above the tab bar and are untouched.
+   Similarite and Recherche are the two exceptions to that last sentence:
+   ranking cosine distances and min-maxing weighted criteria both need a cohort
+   and neither needs a segmentation, so each panel is rendered ahead of the state
+   switch for any cohort that clears its own floor — MinCohortForSimilarity and
+   MinCohortForSearch, which are the same number.  That covers the CohortTooSmall,
+   InsufficientPlayingTime and NoValidClustering readings whenever the floor is
+   cleared; NoData never clears it, since it is the reading of a population of
+   zero.  Each panel says itself which filter the missing clustering takes away —
+   "meme profil type" there, "profil type" here — and nothing else changes.  The
+   four pre-cohort readings (gating, the two loaders and the API error) are
+   decided above the tab bar and are untouched.
    ───────────────────────────────────────────────────────────────────────────── *@
 
 <div class="recruitment-workspace" data-workspace="recruitment">
@@ -151,6 +155,26 @@
                                                 Filters="@_similarityFilters"
                                                 FiltersChanged="SetSimilarityFilters" />
                 }
+                else if (ActiveTab == RecruitmentTab.Search && IsSearchScorable)
+                {
+                    @* Ahead of the state switch for the same reason, and it is the common
+                       case rather than a precaution: the compatibility score is a weighted
+                       min-max over the cohort, so it needs no clusters at all, and leaving
+                       this panel inside the Ready branch made two of the three tabs dead on
+                       a season whose matches carry no playing time.  Only the "profil type"
+                       criterion depends on the clustering, and the panel disables it and
+                       says why. *@
+                    <RecruitmentSearchPanel Model="@Model"
+                                            CohortScores="@SearchCohortScores"
+                                            PlayerDirectory="@PlayerDirectory"
+                                            HighlightTeamId="@HighlightTeamId"
+                                            HighlightTeamName="@HighlightTeamName"
+                                            Criteria="@_searchCriteria"
+                                            CriteriaChanged="SetSearchCriteria"
+                                            Weights="@SearchWeights"
+                                            WeightsChanged="SetSearchWeights"
+                                            SimilarityRequested="HandleSimilarityRequested" />
+                }
                 else
                 {
                     @switch (PageState)
@@ -278,52 +302,35 @@
                             break;
 
                         default:
-                            @* Ready.  The Similarite tab never reaches this switch: the branch
-                               above claims it for every cohort that clears
-                               RecruitmentSimilarity.MinCohortForSimilarity, and Ready sits above
-                               the higher clustering floor.  Only Profils and Recherche are left
-                               here, and Recherche is reached in the Ready reading alone. *@
-                            @switch (ActiveTab)
-                            {
-                                case RecruitmentTab.Profiles:
-                                    <RecruitmentClusterMap Model="@Model"
-                                                           PlayerDirectory="@PlayerDirectory"
-                                                           HighlightTeamId="@HighlightTeamId"
-                                                           HighlightTeamName="@HighlightTeamName"
-                                                           SelectedClusterId="@SelectedClusterId"
-                                                           SelectionCleared="ClearSelectedCluster" />
+                            @* Ready, and therefore the Profils body: the two branches above
+                               claim the other two tabs for every cohort that clears their
+                               shared floor, and a Ready cohort clears it with room to spare
+                               because Ready sits above the clustering floor, which is the
+                               higher of the two.  So Profils is the only tab that reaches
+                               this switch at all. *@
+                            <RecruitmentClusterMap Model="@Model"
+                                                   PlayerDirectory="@PlayerDirectory"
+                                                   HighlightTeamId="@HighlightTeamId"
+                                                   HighlightTeamName="@HighlightTeamName"
+                                                   SelectedClusterId="@SelectedClusterId"
+                                                   SelectionCleared="ClearSelectedCluster" />
 
-                                    @* Rendered unconditionally: the list is empty exactly when
-                                       the map above shows its state card, and an empty grid
-                                       shows nothing.  ProfileCards is memoised, so a render
-                                       that changed none of its three inputs rebuilds no card. *@
-                                    <div class="recruitment-profiles__cards">
-                                        @foreach (var card in ProfileCards)
-                                        {
-                                            <RecruitmentClusterCard @key="card.ClusterId"
-                                                                    Card="@card"
-                                                                    IsSelected="@(SelectedClusterId == card.ClusterId)"
-                                                                    HighlightTeamName="@HighlightTeamName"
-                                                                    HighlightTeamId="@HighlightTeamId"
-                                                                    SelectToggled="ToggleSelectedCluster"
-                                                                    SimilarityRequested="HandleSimilarityRequested" />
-                                        }
-                                    </div>
-                                    break;
-
-                                default:
-                                    <RecruitmentSearchPanel Model="@Model"
-                                                            CohortScores="@SearchCohortScores"
-                                                            PlayerDirectory="@PlayerDirectory"
-                                                            HighlightTeamId="@HighlightTeamId"
+                            @* Rendered unconditionally: the list is empty exactly when the
+                               map above shows its state card, and an empty grid shows
+                               nothing.  ProfileCards is memoised, so a render that changed
+                               none of its three inputs rebuilds no card. *@
+                            <div class="recruitment-profiles__cards">
+                                @foreach (var card in ProfileCards)
+                                {
+                                    <RecruitmentClusterCard @key="card.ClusterId"
+                                                            Card="@card"
+                                                            IsSelected="@(SelectedClusterId == card.ClusterId)"
                                                             HighlightTeamName="@HighlightTeamName"
-                                                            Criteria="@_searchCriteria"
-                                                            CriteriaChanged="SetSearchCriteria"
-                                                            Weights="@SearchWeights"
-                                                            WeightsChanged="SetSearchWeights"
+                                                            HighlightTeamId="@HighlightTeamId"
+                                                            SelectToggled="ToggleSelectedCluster"
                                                             SimilarityRequested="HandleSimilarityRequested" />
-                                    break;
-                            }
+                                }
+                            </div>
                             break;
                     }
                 }
@@ -471,6 +478,19 @@
         RecruitmentSearch.DefaultWeights(RecruitmentPopulation.Goalkeeper);
 
     private RecruitmentSearchCriteria _searchCriteria = RecruitmentSearchCriteria.None;
+
+    /// <summary>
+    /// True when the Recherche view has a cohort it can rank.  Like
+    /// <see cref="IsSimilaritySearchable"/> it does not look at <c>KSelection.K</c>: the
+    /// compatibility score is a weighted min-max over the eligible rows, so a cohort that
+    /// refuses to segment is still scorable, and losing the clustering costs this view its
+    /// "profil type" criterion and nothing else.  The floor is the cohort size below which
+    /// a min-max says more about the cohort than about the players
+    /// (<see cref="RecruitmentSearch.MinCohortForSearch"/>).
+    /// </summary>
+    private bool IsSearchScorable =>
+        Model is not null
+        && Model.Cohort.Eligible.Count >= RecruitmentSearch.MinCohortForSearch;
 
     /// <summary>
     /// Population the Recherche tab scores.  It is the LOADED cohort's, not the switch's:

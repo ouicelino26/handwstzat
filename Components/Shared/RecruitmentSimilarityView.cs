@@ -193,7 +193,7 @@ public static class RecruitmentSimilarity
 
         double[] target = vectors[referenceRow];
 
-        bool byProfile = sameProfile && IsClusteringUsable(model);
+        bool byProfile = sameProfile && model.HasUsableClustering;
         int referenceCluster = byProfile
             ? model.ClusterOfRow[referenceRow]
             : RecruitmentModelService.NoCluster;
@@ -336,7 +336,7 @@ public static class RecruitmentSimilarity
         int topN)
     {
         int eligible = model?.Cohort.Eligible.Count ?? 0;
-        bool profileFilterAvailable = model is not null && IsClusteringUsable(model);
+        bool profileFilterAvailable = model is not null && model.HasUsableClustering;
         SimilarityFilters effective = filters with
         {
             SameProfile = filters.SameProfile && profileFilterAvailable
@@ -462,15 +462,6 @@ public static class RecruitmentSimilarity
 
     // ── Internals ────────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// True when the model carries a clustering the profile filter can use: a selected k,
-    /// at least one profile, and a <c>ClusterOfRow</c> that lines up with the cohort.
-    /// </summary>
-    private static bool IsClusteringUsable(RecruitmentModel model) =>
-        model.KSelection.K is not null
-        && model.Profiles.Count > 0
-        && model.ClusterOfRow.Length == model.Cohort.Eligible.Count;
-
     private static int RowOf(IReadOnlyList<FeatureVector> rows, int playerId)
     {
         for (int row = 0; row < rows.Count; row++)
@@ -491,7 +482,7 @@ public static class RecruitmentSimilarity
     /// </summary>
     private static string? ProfileOfRow(RecruitmentModel model, int row)
     {
-        if (!IsClusteringUsable(model))
+        if (!model.HasUsableClustering)
         {
             return null;
         }

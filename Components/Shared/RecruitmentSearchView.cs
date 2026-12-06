@@ -166,8 +166,9 @@ public enum SearchPanelState
 {
     /// <summary>
     /// No model, an empty cohort, or no cohort score to rank.  The page renders the panel
-    /// only in its Ready state, which is none of those; this is the reading of a panel
-    /// whose parameters have not been filled yet.
+    /// only for a loaded cohort of at least <see cref="RecruitmentSearch.MinCohortForSearch"/>
+    /// eligible players, which is none of those; this is the reading of a panel whose
+    /// parameters have not been filled yet.
     /// </summary>
     NothingToScore,
 
@@ -219,6 +220,23 @@ public sealed record SearchPanelModel(
 
 public static class RecruitmentSearch
 {
+    /// <summary>
+    /// Eligible players a cohort must hold before the page opens this sub-tab on it.  The
+    /// scorer itself has no floor — <c>RecruitmentScoring.Score</c> ranks any non-empty
+    /// cohort and takes a 0.5 path on a constant column rather than dividing by a zero
+    /// range — but it min-maxes every feature over the cohort, so on two or three players
+    /// the best reading of a feature is 100 and the worst is 0 however small the gap
+    /// between them, and the ranking would describe the cohort's size more than the
+    /// players.  It is declared as
+    /// <see cref="RecruitmentSimilarity.MinCohortForSimilarity"/> rather than repeating its
+    /// value: both views rank on distances or on weights instead of on segmentation, both
+    /// are therefore offered on the cohorts that refuse to segment, and a single floor is
+    /// what keeps them from opening on different ones.  It stays far below
+    /// <c>RecruitmentModelService.MinCohortForClustering</c>, which is the clustering floor
+    /// and not a scoring one.
+    /// </summary>
+    public const int MinCohortForSearch = RecruitmentSimilarity.MinCohortForSimilarity;
+
     /// <summary>Candidates the panel asks for. The rest of the ranking stays one criterion away.</summary>
     public const int DefaultTopN = 12;
 
@@ -444,7 +462,7 @@ public static class RecruitmentSearch
             scoreOf[score.PlayerId] = score;
         }
 
-        bool byCluster = criteria.ClusterId is not null && IsClusteringUsable(model);
+        bool byCluster = criteria.ClusterId is not null && model.HasUsableClustering;
         string? position = Trimmed(criteria.PositionCode);
         HashSet<int>? teams = criteria.TeamIds is { Count: > 0 }
             ? new HashSet<int>(criteria.TeamIds)
@@ -527,7 +545,7 @@ public static class RecruitmentSearch
         int? cluster = criteria.ClusterId;
         if (cluster is { } id
             && (model is null
-                || !IsClusteringUsable(model)
+                || !model.HasUsableClustering
                 || !model.Profiles.Any(profile => profile.ClusterId == id)))
         {
             cluster = null;
@@ -600,7 +618,7 @@ public static class RecruitmentSearch
         RecruitmentPopulation population = model?.Cohort.Population ?? RecruitmentPopulation.Field;
         NormalizationMode mode = model?.Cohort.Mode ?? NormalizationMode.Per60;
         int eligible = model?.Cohort.Eligible.Count ?? 0;
-        bool clusterFilterAvailable = model is not null && IsClusteringUsable(model);
+        bool clusterFilterAvailable = model is not null && model.HasUsableClustering;
         RecruitmentSearchCriteria effective = Sanitize(criteria, model);
         IReadOnlyList<FeatureDefinition> weighted = WeightedFeatures(population, weights);
 
@@ -688,17 +706,6 @@ public static class RecruitmentSearch
         mode == NormalizationMode.Per60 ? "/60" : "/match";
 
     // ── Internals ────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// True when the model carries a clustering the cluster criterion can name: a selected
-    /// k, at least one profile, and a <c>ClusterOfRow</c> that lines up with the cohort.
-    /// Same rule as <c>RecruitmentSimilarity</c>'s own check, which is private to that
-    /// view.
-    /// </summary>
-    private static bool IsClusteringUsable(RecruitmentModel model) =>
-        model.KSelection.K is not null
-        && model.Profiles.Count > 0
-        && model.ClusterOfRow.Length == model.Cohort.Eligible.Count;
 
     /// <summary>Feature code → <c>FeatureVector.Raw</c> column index, for one population.</summary>
     private static IReadOnlyDictionary<string, int> IndexOf(RecruitmentPopulation population)
@@ -908,7 +915,7 @@ public static class RecruitmentSearch
     /// </summary>
     private static string? ProfileOfRow(RecruitmentModel model, int row)
     {
-        if (!IsClusteringUsable(model))
+        if (!model.HasUsableClustering)
         {
             return null;
         }
