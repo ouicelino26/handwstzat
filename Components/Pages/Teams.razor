@@ -20,6 +20,9 @@
                 <button type="button" class="filter-drawer__close" @onclick="CloseFilterDrawer">×</button>
             </header>
             <div class="filter-drawer__body">
+                @* Not a chip group: this picks the single team the page is a report on,
+                   not a scope dimension. "Tous" would blank the page rather than widen
+                   it, and the squad endpoints take one team. *@
                 <div class="filter-section">
                     <span class="filter-section__label">Équipe</span>
                     <select class="form-select" @bind="TeamId" @bind:after="OnScopeSelectionChangedAsync">
@@ -31,56 +34,52 @@
                     </select>
                 </div>
                 <div class="filter-section">
-                    <span class="filter-section__label">Compétition</span>
-                    <select class="form-select" @bind="CompetitionId" @bind:after="OnScopeSelectionChangedAsync">
-                        <option value="">Toutes</option>
-                        @foreach (var competition in AvailableCompetitions)
-                        {
-                            <option value="@competition.CompetitionId">@competition.CompetitionName</option>
-                        }
-                    </select>
+                    <MultiChipFilter TValue="int"
+                                     Label="Compétition"
+                                     Options="@CompetitionChips"
+                                     Selected="@CompetitionIds"
+                                     SelectedChanged="OnCompetitionsChangedAsync" />
                 </div>
                 <div class="filter-section">
-                    <span class="filter-section__label">Saison</span>
-                    <select class="form-select" @bind="Season" @bind:after="OnSeasonChangedAsync">
-                        <option value="">Toutes</option>
-                        @foreach (var season in SeasonOptions)
-                        {
-                            <option value="@season">@season</option>
-                        }
-                    </select>
+                    <MultiChipFilter TValue="string"
+                                     Label="Saison"
+                                     Options="@SeasonChips"
+                                     Selected="@Seasons"
+                                     Collapsible="false"
+                                     SelectedChanged="OnSeasonsChangedAsync" />
                 </div>
                 <div class="filter-section">
-                    <span class="filter-section__label">Mois</span>
-                    <select class="form-select" @bind="FilterMonthKey" @bind:after="OnMonthChangedAsync">
-                        <option value="">Tous</option>
-                        @foreach (var (key, label) in MonthOptions)
-                        {
-                            <option value="@key">@label</option>
-                        }
-                    </select>
+                    <MultiChipFilter TValue="string"
+                                     Label="Mois"
+                                     Options="@MonthChips"
+                                     Selected="@Months"
+                                     AllLabel="Tous"
+                                     SelectedChanged="OnMonthsChangedAsync" />
+                    @if (UndatedMatchesNote is not null)
+                    {
+                        @* A match with no date belongs to a season but to no month, so
+                           "all months of a season" is not the season. Say so, or the
+                           reader meets totals that do not reconcile. *@
+                        <p class="status-note-inline" role="status">@UndatedMatchesNote</p>
+                    }
                 </div>
                 <div class="filter-section">
-                    <span class="filter-section__label">Journée</span>
-                    <select class="form-select" @bind="Day" @bind:after="OnDayChangedAsync">
-                        <option value="">Toutes</option>
-                        @foreach (var day in DayOptions)
-                        {
-                            <option value="@day">@day</option>
-                        }
-                    </select>
+                    <MultiChipFilter TValue="string"
+                                     Label="Journée"
+                                     Options="@DayChips"
+                                     Selected="@Days"
+                                     SelectedChanged="OnDaysChangedAsync" />
                 </div>
                 @if (ActiveSection == "roster")
                 {
                     <div class="filter-section">
-                        <span class="filter-section__label">Poste effectif</span>
-                        <select class="form-select" @bind="PositionId" @bind:after="OnRosterScopeChangedAsync">
-                            <option value="">Tous</option>
-                            @foreach (var position in AvailablePositions)
-                            {
-                                <option value="@position.Id">@position.Name</option>
-                            }
-                        </select>
+                        <MultiChipFilter TValue="int"
+                                         Label="Poste effectif"
+                                         Options="@PositionChips"
+                                         Selected="@PositionIds"
+                                         AllLabel="Tous"
+                                         Collapsible="false"
+                                         SelectedChanged="OnPositionsChangedAsync" />
                     </div>
                 }
             </div>
@@ -147,7 +146,7 @@
                     }
                 </div>
                 <div class="team-profile__info">
-                    <div class="team-profile__code">@(CompetitionId.HasValue ? AvailableCompetitions.FirstOrDefault(c => c.CompetitionId == CompetitionId.Value)?.CompetitionName ?? "Toutes compétitions" : "Toutes compétitions") · @(Season ?? "Toutes saisons")</div>
+                    <div class="team-profile__code">@(CompetitionIds.Count > 0 ? CompetitionScopeLabel : "Toutes compétitions") · @(Seasons.Count > 0 ? SeasonScopeLabel : "Toutes saisons")</div>
                     <div class="team-profile__name">@TeamStats.TeamName</div>
                     <div class="team-profile__record">
                         <span class="badge badge--fort">@TeamStats.Wins V</span>
@@ -378,7 +377,7 @@
                                                     <div class="player-cell__avatar">
                                                         <span>@GetInitials(player.FullName)</span>
                                                     </div>
-                                                    <a href="@AnalyticsNavigationService.BuildPlayerUri(player.PlayerId, TeamId, Season, CompetitionId)"
+                                                    <a href="@AnalyticsNavigationService.BuildPlayerUri(player.PlayerId, TeamId, LinkSeason, LinkCompetitionId)"
                                                        class="player-cell__name roster-player-link">@player.FullName</a>
                                                 </div>
                                             </td>
@@ -425,8 +424,8 @@
                                     var _theirScore = _isOurHome ? (match.Team2Score ?? 0) : (match.Team1Score ?? 0);
                                     var _isWin = _scoreKnown && _ourScore > _theirScore;
                                     var _isLoss = _scoreKnown && _ourScore < _theirScore;
-                                    var _homeLogoUrl = TeamLogoAssetResolver.ResolveByName(ReferenceData.Teams, match.Team1Name, Season);
-                                    var _awayLogoUrl = TeamLogoAssetResolver.ResolveByName(ReferenceData.Teams, match.Team2Name, Season);
+                                    var _homeLogoUrl = TeamLogoAssetResolver.ResolveByName(ReferenceData.Teams, match.Team1Name, match.Season);
+                                    var _awayLogoUrl = TeamLogoAssetResolver.ResolveByName(ReferenceData.Teams, match.Team2Name, match.Season);
                                     <div class="result-card" @key="match.MatchId">
                                         <div class="result-card__header">
                                             <span>@(string.IsNullOrWhiteSpace(match.Day) ? "" : $"{match.Day} · ")@(match.CompetitionName ?? "Compétition")</span>
@@ -482,13 +481,15 @@
     private bool IsBusy { get; set; }
     private bool IsSelectedMatchLoading { get; set; }
     private string? ErrorMessage { get; set; }
+    // The page subject: one team, not a scope dimension.
     private int? TeamId { get; set; }
-    private int? CompetitionId { get; set; }
-    private int? PositionId { get; set; }
+    private List<int> CompetitionIds { get; set; } = [];
+    private List<int> PositionIds { get; set; } = [];
     private int? Year { get; set; }
-    private string? Season { get; set; }
-    private string? Day { get; set; }
-    private string? FilterMonthKey { get; set; }
+    private List<string> Seasons { get; set; } = [];
+    private List<string> Days { get; set; } = [];
+    private List<string> Months { get; set; } = [];
+    private readonly ScopeDebouncer _scopeDebouncer = new();
     private int? SelectedMatchId { get; set; }
     private long SelectedMatchLoadToken { get; set; }
     private string ActiveSection { get; set; } = "roster";
@@ -507,22 +508,55 @@
 
     private MatchListItemDto? SelectedMatch => TeamMatches.FirstOrDefault(match => match.MatchId == SelectedMatchId);
     private IReadOnlyList<string> SeasonOptions => MatchFilterCatalog.GetSeasons(ScopedMatches);
-    private IReadOnlyList<string> DayOptions => MatchFilterCatalog.GetDays(ScopedMatches, Season);
-    private IReadOnlyList<(string Key, string Label)> MonthOptions => MatchFilterCatalog.GetMonths(ScopedMatches, Season);
+    private IReadOnlyList<string> DayOptions => MatchFilterCatalog.GetDays(ScopedMatches, Seasons);
+    private IReadOnlyList<(string Key, string Label)> MonthOptions => MatchFilterCatalog.GetMonths(ScopedMatches, Seasons);
     private IReadOnlyList<CompetitionDto> AvailableCompetitions => SmartFilterCatalog.GetCompetitions(
         ReferenceData,
-        MatchFilterCatalog.ApplySeasonAndDay(CompetitionOptionMatches, Season, Day),
-        TeamId.HasValue || !string.IsNullOrWhiteSpace(Season) || !string.IsNullOrWhiteSpace(Day));
+        ScopedOptionMatches(CompetitionOptionMatches),
+        TeamId.HasValue || Seasons.Count > 0 || Days.Count > 0 || Months.Count > 0);
     private IReadOnlyList<TeamDto> AvailableTeams => SmartFilterCatalog.GetTeams(
         ReferenceData,
-        MatchFilterCatalog.ApplySeasonAndDay(TeamOptionMatches, Season, Day),
-        CompetitionId.HasValue || !string.IsNullOrWhiteSpace(Season) || !string.IsNullOrWhiteSpace(Day));
+        ScopedOptionMatches(TeamOptionMatches),
+        CompetitionIds.Count > 0 || Seasons.Count > 0 || Days.Count > 0 || Months.Count > 0);
     private string? SelectedTeamLogoUrl => TeamLogoAssetResolver.ResolveByTeam(
         TeamStats is null
             ? null
             : ReferenceData.Teams.FirstOrDefault(team => team.TeamId == TeamStats.TeamId),
-        Season);
-    private IReadOnlyList<LookupItemDto> AvailablePositions => SmartFilterCatalog.GetPositions(ReferenceData.Positions, RosterPlayers, PositionId.HasValue || TeamPlayers.Count > 0);
+        // Logo era: the most recent season in scope, or the newest on record when the
+        // scope spans everything — a crest belongs to a year, not to a set of years.
+        Seasons.Count > 0 ? Seasons.Max(StringComparer.OrdinalIgnoreCase) : SeasonOptions.FirstOrDefault());
+    private IReadOnlyList<LookupItemDto> AvailablePositions => SmartFilterCatalog.GetPositions(ReferenceData.Positions, RosterPlayers, PositionIds.Count > 0 || TeamPlayers.Count > 0);
+
+    private IReadOnlyList<MatchListItemDto> ScopedOptionMatches(IReadOnlyList<MatchListItemDto> matches) =>
+        MatchFilterCatalog.ApplyScope(matches, Seasons, Days, Months).Matches;
+
+    // ── Chip options and scope labels ────────────────────────────────────────
+    private IReadOnlyList<ChipOption<int>> CompetitionChips => ScopeChipOptions.FromCompetitions(AvailableCompetitions);
+    private IReadOnlyList<ChipOption<int>> PositionChips => ScopeChipOptions.FromLookups(AvailablePositions);
+    private IReadOnlyList<ChipOption<string>> SeasonChips => ScopeChipOptions.FromStrings(SeasonOptions);
+    private IReadOnlyList<ChipOption<string>> DayChips => ScopeChipOptions.FromStrings(DayOptions);
+    private IReadOnlyList<ChipOption<string>> MonthChips => ScopeChipOptions.FromMonths(MonthOptions);
+
+    private string CompetitionScopeLabel => ScopeChipOptions.Summarize(
+        ScopeChipOptions.NamesOf(CompetitionIds, CompetitionChips), "competitions");
+    private string SeasonScopeLabel => ScopeChipOptions.Summarize(Seasons, "saisons");
+    private string DayScopeLabel => ScopeChipOptions.Summarize(Days, "journees");
+
+    // Deep links out of this page carry one value per dimension; the target page reads
+    // one. Several selected values travel as no constraint, never as a wrong one.
+    private int? LinkCompetitionId => CompetitionIds.Count == 1 ? CompetitionIds[0] : null;
+    private string? LinkSeason => Seasons.Count == 1 ? Seasons[0] : null;
+
+    /// <summary>
+    /// Count of matches dropped from the current scope only because they carry no date,
+    /// recomputed with the scope so it always matches what the figures were built from.
+    /// </summary>
+    private int ExcludedUndatedCount =>
+        MatchFilterCatalog.ApplyScope(ScopedMatches, Seasons, Days, Months).ExcludedUndatedCount;
+
+    private string? UndatedMatchesNote =>
+        MatchFilterCatalog.DescribeExcludedUndated(ExcludedUndatedCount, Months);
+
     private IReadOnlyList<ScopeSummaryItem> TeamScopeItems =>
     [
         new(
@@ -530,13 +564,9 @@
             TeamId.HasValue
                 ? AvailableTeams.FirstOrDefault(item => item.TeamId == TeamId.Value)?.TeamName ?? "Selection"
                 : "Selectionner"),
-        new(
-            "Competition",
-            CompetitionId.HasValue
-                ? AvailableCompetitions.FirstOrDefault(item => item.CompetitionId == CompetitionId.Value)?.CompetitionName ?? "Selection"
-                : "Toutes"),
-        new("Saison", string.IsNullOrWhiteSpace(Season) ? "Toutes" : Season),
-        new("Journee", string.IsNullOrWhiteSpace(Day) ? "Toutes" : Day),
+        new("Competition", CompetitionScopeLabel),
+        new("Saison", SeasonScopeLabel),
+        new("Journee", DayScopeLabel),
         new("Onglet", ActiveSection == "roster" ? "Effectif" : "Matchs")
     ];
     private IReadOnlyList<ScopeSummaryItem> SelectedTeamScopeItems => TeamStats is null
@@ -601,9 +631,10 @@
         ReferenceData = await ReferenceDataService.GetReferenceDataAsync();
         ApplyGlobalScope();
         ScopeService.Changed += HandleGlobalScopeChanged;
-        // Task 13: read single selection; replace with multi-select picker.
+        // The page reports on one team. The query parameter names it; failing that the
+        // global team scope proposes its first team; failing that, the first on record.
         TeamId = TeamIdFromQuery
-            ?? (ScopeService.Current.TeamIds.Count == 1 ? (int?)ScopeService.Current.TeamIds[0] : null)
+            ?? (ScopeService.Current.TeamIds.Count > 0 ? (int?)ScopeService.Current.TeamIds[0] : null)
             ?? ReferenceData.Teams.FirstOrDefault()?.TeamId;
 
         if (TeamId.HasValue)
@@ -665,7 +696,7 @@
             ? $"<span class=\"team-performer-card__goals-share\">{_goalsShare.Value:F1}% éq.</span>"
             : "";
         var _playerHref = System.Net.WebUtility.HtmlEncode(
-            AnalyticsNavigationService.BuildPlayerUri(player.PlayerId, TeamId, Season, CompetitionId));
+            AnalyticsNavigationService.BuildPlayerUri(player.PlayerId, TeamId, LinkSeason, LinkCompetitionId));
 
         builder.OpenElement(0, "article");
         builder.AddAttribute(1, "class", cardClass);
@@ -706,11 +737,13 @@
 
     private async Task ResetAsync()
     {
-        CompetitionId = null;
-        PositionId = null;
+        CompetitionIds = [];
+        PositionIds = [];
         Year = null;
-        Season = null;
-        Day = null;
+        Seasons = [];
+        Days = [];
+        Months = [];
+        _explicitAllSeasons = false;
         RosterSearch = string.Empty;
         RosterSort = new TableSortState("goals", SortDirection.Desc);
         TeamId = ReferenceData.Teams.FirstOrDefault()?.TeamId;
@@ -719,30 +752,64 @@
         await LoadTeamAsync();
     }
 
-    private Task OnSeasonChangedAsync()
+    // ── Chip handlers ─────────────────────────────────────────────────────────
+    // An empty list means "no constraint", never "no result".
+
+    private Task OnCompetitionsChangedAsync(IReadOnlyList<int> values)
     {
-        FilterMonthKey = null;
+        CompetitionIds = [.. values];
         return OnScopeSelectionChangedAsync();
     }
 
-    private Task OnMonthChangedAsync()
+    private Task OnSeasonsChangedAsync(IReadOnlyList<string> values)
     {
-        Day = null;
+        Seasons = [.. values];
+        // Clearing the season chips is a deliberate "all seasons"; remember it so the
+        // opening default does not put the latest season back on the next load.
+        _explicitAllSeasons = values.Count == 0;
+        PruneTimeScope();
         return OnScopeSelectionChangedAsync();
     }
 
-    private Task OnDayChangedAsync()
+    private Task OnMonthsChangedAsync(IReadOnlyList<string> values)
     {
-        FilterMonthKey = null;
+        Months = [.. values];
         return OnScopeSelectionChangedAsync();
     }
 
-    private Task OnScopeSelectionChangedAsync()
+    private Task OnDaysChangedAsync(IReadOnlyList<string> values)
     {
-        _explicitAllSeasons = string.IsNullOrWhiteSpace(Season);
-        PublishGlobalScope();
-        return LoadTeamAsync();
+        Days = [.. values];
+        return OnScopeSelectionChangedAsync();
     }
+
+    private Task OnPositionsChangedAsync(IReadOnlyList<int> values)
+    {
+        PositionIds = [.. values];
+        return OnRosterScopeChangedAsync();
+    }
+
+    /// <summary>
+    /// Drops month and day selections the new season scope no longer offers. Silent on
+    /// purpose: keeping a month outside the chosen seasons would return nothing the reader
+    /// asked for. A dimension emptied this way is unconstrained, not empty.
+    ///
+    /// Month and day are no longer mutually exclusive: the old selects cleared one when
+    /// the other changed, because a single value each could only express one or the other.
+    /// Two lists can hold both, and the server ANDs them.
+    /// </summary>
+    private void PruneTimeScope()
+    {
+        Months = [.. MatchFilterCatalog.PruneToAvailable(Months, MonthOptions.Select(month => month.Key))];
+        Days = [.. MatchFilterCatalog.PruneToAvailable(Days, DayOptions)];
+    }
+
+    private Task OnScopeSelectionChangedAsync() =>
+        _scopeDebouncer.RunAsync(async token =>
+        {
+            PublishGlobalScope();
+            await LoadTeamAsync(cancellationToken: token);
+        });
 
     private Task SetActiveLens(string lens)
     {
@@ -750,15 +817,14 @@
         return InvokeAsync(StateHasChanged);
     }
 
-    private Task OnRosterScopeChangedAsync()
-    {
-        return LoadTeamAsync();
-    }
+    private Task OnRosterScopeChangedAsync() =>
+        _scopeDebouncer.RunAsync(token => LoadTeamAsync(cancellationToken: token));
 
     public void Dispose()
     {
         ScopeService.Changed -= HandleGlobalScopeChanged;
         CommandBarService.Clear();
+        _scopeDebouncer.Dispose();
     }
 
     private void HandleGlobalScopeChanged()
@@ -777,11 +843,18 @@
 
     private void ApplyGlobalScope()
     {
-        // Task 13: replace with multi-select pickers; for now read the single selected value.
-        CompetitionId = ScopeService.Current.CompetitionIds.Count == 1 ? ScopeService.Current.CompetitionIds[0] : null;
-        TeamId        = ScopeService.Current.TeamIds.Count == 1        ? ScopeService.Current.TeamIds[0]        : TeamId;
-        Season        = ScopeService.Current.Seasons.Count == 1        ? ScopeService.Current.Seasons[0]        : null;
-        Day           = ScopeService.Current.Days.Count == 1           ? ScopeService.Current.Days[0]           : null;
+        CompetitionIds = [.. ScopeService.Current.CompetitionIds];
+        PositionIds    = [.. ScopeService.Current.PositionIds];
+        Seasons        = [.. ScopeService.Current.Seasons];
+        Days           = [.. ScopeService.Current.Days];
+        Months         = [.. ScopeService.Current.Months];
+
+        // The subject team follows the scope when it names one, and otherwise stays put:
+        // a page that reports on one team cannot show "no team".
+        if (ScopeService.Current.TeamIds.Count > 0)
+        {
+            TeamId = ScopeService.Current.TeamIds[0];
+        }
     }
 
     private void PublishGlobalScope()
@@ -790,14 +863,14 @@
         try
         {
             ScopeService.Update(new AnalysisScopeSnapshot(
-                CompetitionId.HasValue ? [CompetitionId.Value] : [],
-                CompetitionId.HasValue ? [AvailableCompetitions.FirstOrDefault(c => c.CompetitionId == CompetitionId.Value)?.CompetitionName ?? ""] : [],
+                [.. CompetitionIds],
+                [.. ScopeChipOptions.NamesOf(CompetitionIds, CompetitionChips)],
                 TeamId.HasValue ? [TeamId.Value] : [],
                 TeamId.HasValue ? [AvailableTeams.FirstOrDefault(t => t.TeamId == TeamId.Value)?.TeamName ?? ""] : [],
-                [],             // PositionIds — not propagated through global scope
-                Season is not null ? [Season] : [],
-                Day is not null ? [Day] : [],
-                []));           // Months — not propagated through global scope
+                [.. PositionIds],
+                [.. Seasons],
+                [.. Days],
+                [.. Months]));
         }
         finally
         {
@@ -817,7 +890,7 @@
         return InvokeAsync(StateHasChanged);
     }
 
-    private async Task LoadTeamAsync(bool manageBusyState = true)
+    private async Task LoadTeamAsync(bool manageBusyState = true, CancellationToken cancellationToken = default)
     {
         if (!TeamId.HasValue)
         {
@@ -841,93 +914,85 @@
             }
             ErrorMessage = null;
 
-            var (monthFrom, monthTo) = MatchFilterCatalog.ParseMonthKey(FilterMonthKey);
-
+            // Months travel as the Months dimension, not as a derived From/To window: a
+            // single-key window cannot express two checked months, and the API honours
+            // the plural form on every scope endpoint.
             var summaryOptions = new StatsQueryOptionsDto
             {
-                CompetitionId = CompetitionId,
+                CompetitionIds = [.. CompetitionIds],
                 Year = Year,
-                Season = Season,
-                Day = Day,
-                From = monthFrom,
-                To = monthTo
+                Seasons = [.. Seasons],
+                Days = [.. Days],
+                Months = [.. Months]
             };
 
             var rosterOptions = new StatsQueryOptionsDto
             {
-                CompetitionId = CompetitionId,
-                PositionId = PositionId,
+                CompetitionIds = [.. CompetitionIds],
+                PositionIds = [.. PositionIds],
                 Year = Year,
-                Season = Season,
-                Day = Day,
-                From = monthFrom,
-                To = monthTo
+                Seasons = [.. Seasons],
+                Days = [.. Days],
+                Months = [.. Months]
             };
 
-            var teamTask = StatsApiClient.GetTeamStatsAsync(TeamId.Value, summaryOptions);
-            var playersTask = StatsApiClient.GetTeamPlayersAsync(TeamId.Value, summaryOptions);
-            var rosterTask = StatsApiClient.GetTeamPlayersAsync(TeamId.Value, rosterOptions);
-            var competitionScopeTask = MatchesApiClient.GetAllMatchesAsync(
-                teamId: TeamId,
-                year: Year);
-            var teamScopeTask = MatchesApiClient.GetAllMatchesAsync(
-                competitionId: CompetitionId,
-                year: Year);
-            var matchesTask = MatchesApiClient.GetAllMatchesAsync(
-                competitionId: CompetitionId,
-                teamId: TeamId,
-                year: Year);
+            var teamTask = StatsApiClient.GetTeamStatsAsync(TeamId.Value, summaryOptions, cancellationToken);
+            var playersTask = StatsApiClient.GetTeamPlayersAsync(TeamId.Value, summaryOptions, cancellationToken);
+            var rosterTask = StatsApiClient.GetTeamPlayersAsync(TeamId.Value, rosterOptions, cancellationToken);
+            // api/Matches accepts one teamId and one competitionId only, so a multi-value
+            // competition scope is narrowed client-side over a single unconstrained fetch.
+            var allMatchesTask = MatchesApiClient.GetAllMatchesAsync(
+                year: Year,
+                cancellationToken: cancellationToken);
 
-            await Task.WhenAll(teamTask, playersTask, rosterTask, competitionScopeTask, teamScopeTask, matchesTask);
+            await Task.WhenAll(teamTask, playersTask, rosterTask, allMatchesTask);
 
             TeamStats = teamTask.Result;
             TeamPlayers = playersTask.Result;
             RosterPlayers = rosterTask.Result;
-            CompetitionOptionMatches = competitionScopeTask.Result;
-            TeamOptionMatches = teamScopeTask.Result;
-            ScopedMatches = matchesTask.Result.OrderByDescending(match => match.Date).ToList();
 
-            var filtersAdjusted = false;
+            var allMatches = allMatchesTask.Result;
+            CompetitionOptionMatches = MatchFilterCatalog.FilterByTeams(allMatches, TeamId.HasValue ? [TeamId.Value] : []);
+            TeamOptionMatches = MatchFilterCatalog.FilterByCompetitions(allMatches, CompetitionIds);
+            ScopedMatches = MatchFilterCatalog
+                .FilterByTeams(TeamOptionMatches, TeamId.HasValue ? [TeamId.Value] : [])
+                .OrderByDescending(match => match.Date)
+                .ToList();
 
-            if (CompetitionId.HasValue && AvailableCompetitions.All(item => item.CompetitionId != CompetitionId.Value))
+            var competitionsPruned = CompetitionIds
+                .Where(id => AvailableCompetitions.Any(item => item.CompetitionId == id))
+                .ToList();
+            var subjectTeamGone = TeamId.HasValue && AvailableTeams.All(item => item.TeamId != TeamId.Value);
+
+            if (competitionsPruned.Count != CompetitionIds.Count || subjectTeamGone)
             {
-                CompetitionId = null;
-                filtersAdjusted = true;
-            }
-
-            if (TeamId.HasValue && AvailableTeams.All(item => item.TeamId != TeamId.Value))
-            {
-                TeamId = null;
-                filtersAdjusted = true;
-            }
-
-            if (filtersAdjusted)
-            {
-                await LoadTeamAsync(manageBusyState: false);
+                CompetitionIds = competitionsPruned;
+                if (subjectTeamGone)
+                {
+                    TeamId = null;
+                }
+                await LoadTeamAsync(manageBusyState: false, cancellationToken);
                 return;
             }
 
-            if (!string.IsNullOrWhiteSpace(Season) && !SeasonOptions.Contains(Season, StringComparer.OrdinalIgnoreCase))
-            {
-                Season = null;
-            }
+            Seasons = [.. MatchFilterCatalog.PruneToAvailable(Seasons, SeasonOptions)];
 
-            if (!_initialLoadDone && !_explicitAllSeasons && string.IsNullOrWhiteSpace(Season) && SeasonOptions.Count > 0)
+            // The page opens on the most recent season, but clearing the season chips is
+            // honoured and stays honoured: the default is an opening position, not a floor.
+            if (!_initialLoadDone && !_explicitAllSeasons && Seasons.Count == 0 && SeasonOptions.Count > 0)
             {
                 _initialLoadDone = true;
-                Season = SeasonOptions[0];
-                await LoadTeamAsync(manageBusyState: false);
+                Seasons = [SeasonOptions[0]];
+                await LoadTeamAsync(manageBusyState: false, cancellationToken);
                 return;
             }
 
             _initialLoadDone = true;
 
-            if (!string.IsNullOrWhiteSpace(Day) && !DayOptions.Contains(Day, StringComparer.OrdinalIgnoreCase))
-            {
-                Day = null;
-            }
+            PruneTimeScope();
 
-            TeamMatches = MatchFilterCatalog.ApplySeasonAndDay(ScopedMatches, Season, Day)
+            TeamMatches = MatchFilterCatalog.ApplyScope(ScopedMatches, Seasons, Days, Months)
+                .Matches
                 .OrderByDescending(match => match.Date)
                 .ToList();
             SelectedMatchId = null;
@@ -936,13 +1001,17 @@
             IsSelectedMatchLoading = false;
             CommandBarService.UpdateCount(TeamPlayers.Count > 0 ? (int?)TeamPlayers.Count : null, "joueuses");
         }
+        catch (OperationCanceledException)
+        {
+            // A newer scope selection superseded this load; it owns the page state now.
+        }
         catch (Exception ex)
         {
             ErrorMessage = ex.Message;
         }
         finally
         {
-            if (manageBusyState)
+            if (manageBusyState && !cancellationToken.IsCancellationRequested)
             {
                 await BusyUiHelper.ExitAsync(() => IsBusy = false, () => InvokeAsync(StateHasChanged), loadStartedAt);
             }
