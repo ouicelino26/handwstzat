@@ -55,6 +55,10 @@ namespace HandWStat.Tests.Unit;
 //    ordinary reading of the current season, not an edge case.
 //  - Ready_SimilarityButtonSeedsTheReference: the Profils tab's hand-off lost,
 //    i.e. a jump that selects the tab but arrives with no reference player.
+//  - Ready_SearchTabRanksTheCohortAndRescoresOnlyOnAWeightChange: the §7.6
+//    invariance where the page owns it — the cohort scores memoised on the model
+//    and the weight table, so a criterion change cannot move a score while a
+//    weight change must.
 //
 // What bUnit cannot settle, and what therefore still needs a browser (Task 14):
 //  - computed styles, real focus order and contrast, responsive breakpoints,
@@ -402,6 +406,70 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         cut.WaitForAssertion(() => AssertReading(cut, Reading.NoValidClustering), Settle);
     }
 
+    // ── Recherche: the criteria, the weights and the §7.6 invariance ─────────
+
+    [Fact]
+    public async Task Page_Ready_SearchTabRanksTheCohortAndRescoresOnlyOnAWeightChange()
+    {
+        Arrange(responses: Load(Eligible(60)));
+
+        IRenderedComponent<Recruitment> cut = Render<Recruitment>();
+        cut.WaitForAssertion(() => AssertReading(cut, Reading.Ready), Settle);
+
+        await ClickAsync(cut, "nav[role=tablist] [role=tab]", index: 2);
+        cut.WaitForAssertion(() => Assert.Single(All(cut, "section.recruitment-search")), Settle);
+        AssertTabWiring(cut, selected: 2);
+
+        // The Task 13 placeholder is gone, and the real ranking is on screen: the sixty
+        // eligible players pass with no criterion set, and the panel shows its top twelve.
+        Assert.DoesNotContain("tache 13", cut.Markup, StringComparison.Ordinal);
+        Assert.Equal(
+            RecruitmentSearch.DefaultTopN,
+            All(cut, "article.recruitment-search__card").Count);
+        Assert.Contains(
+            "60 joueuses passent les criteres",
+            cut.Find("p.recruitment-search__count").TextContent,
+            StringComparison.Ordinal);
+
+        string topScore = TopScore(cut);
+        var allScores = ScoreTexts(cut);
+
+        // §7.6 through the page: a criterion that cuts the cohort must not move a score.
+        // TOTAL_GOALS is a /60 count of roughly 2 to 13 here, so 6 removes a real share of
+        // the cohort — and the best candidate, who stays, keeps her exact score.
+        await cut.InvokeAsync(
+            () => cut.Find("input#recruitment-threshold-total_goals").Change("6"));
+        cut.WaitForAssertion(
+            () => Assert.DoesNotContain(
+                "60 joueuses passent les criteres",
+                cut.Find("p.recruitment-search__count").TextContent,
+                StringComparison.Ordinal),
+            Settle);
+
+        Assert.NotEmpty(All(cut, "article.recruitment-search__card"));
+        Assert.Equal(topScore, TopScore(cut));
+
+        // A weight change is the one thing that does rescore: the share next to the slider
+        // moves, and so do the scores.
+        await cut.InvokeAsync(
+            () => cut.Find("input#recruitment-weight-total_goals").Change("0.5"));
+        cut.WaitForAssertion(() => Assert.NotEqual(allScores, ScoreTexts(cut)), Settle);
+        Assert.Equal(
+            RecruitmentSearch.ShareText(0.5 / (0.90 + 0.25)),
+            All(cut, "li.recruitment-weights__row span.recruitment-weights__share")[^2]
+                .TextContent.Trim());
+    }
+
+    /// <summary>Score of the first candidate of the Recherche ranking, as written.</summary>
+    private static string TopScore(IRenderedComponent<Recruitment> cut) =>
+        All(cut, "article.recruitment-search__card p.recruitment-search__score strong")[0]
+            .TextContent.Trim();
+
+    private static List<string> ScoreTexts(IRenderedComponent<Recruitment> cut) =>
+        All(cut, "article.recruitment-search__card p.recruitment-search__score strong")
+            .Select(score => score.TextContent.Trim())
+            .ToList();
+
     [Fact]
     public async Task Page_Ready_HighlightingAProfileFromItsCardFiltersThePlot()
     {
@@ -472,7 +540,11 @@ public sealed class RecruitmentPageRenderTests : BunitContext
                     text.Contains("Basculer en /match", StringComparison.Ordinal),
                 Reading.CohortTooSmall => text.Contains(", il en faut ", StringComparison.Ordinal),
                 Reading.NoValidClustering => All(cut, "table.recruitment-k-trace").Count > 0,
-                _ => All(cut, "div.recruitment-profiles__cards, section.studio-state[data-state=neutral]").Count > 0
+
+                // Ready is read off the Profils body, which is the tab the page opens on.
+                // A test that has moved the selection asserts on the selected sub-tab
+                // itself rather than through this marker.
+                _ => All(cut, "div.recruitment-profiles__cards").Count > 0
             })
             .ToList();
 

@@ -9,7 +9,7 @@
    Shell of the recruitment module: gating, cohort bar, three-tab bar and the
    eight states of the brief.  The Profils body is the cluster map and the
    profile cards below; Similarite is RecruitmentSimilarityPanel; Recherche is
-   Task 13 and still carries a placeholder.
+   RecruitmentSearchPanel.
 
    The tab bar appears only once a cohort exists, and only the selected tab
    claims an aria-controls, so the panel it names is always in the DOM.  The
@@ -281,8 +281,8 @@
                             @* Ready.  The Similarite tab never reaches this switch: the branch
                                above claims it for every cohort that clears
                                RecruitmentSimilarity.MinCohortForSimilarity, and Ready sits above
-                               the higher clustering floor.  Only Profils and Task 13's Recherche
-                               placeholder are left here. *@
+                               the higher clustering floor.  Only Profils and Recherche are left
+                               here, and Recherche is reached in the Ready reading alone. *@
                             @switch (ActiveTab)
                             {
                                 case RecruitmentTab.Profiles:
@@ -312,11 +312,16 @@
                                     break;
 
                                 default:
-                                    <StateCard Kicker="Sous-onglet Recherche"
-                                               Title="@($"{EligibleCount} joueuses scorables")"
-                                               Message="La barre de criteres, le classement par score de compatibilite et son detail arrivent avec la tache 13."
-                                               Tone="neutral"
-                                               CssClass="recruitment-workspace__state" />
+                                    <RecruitmentSearchPanel Model="@Model"
+                                                            CohortScores="@SearchCohortScores"
+                                                            PlayerDirectory="@PlayerDirectory"
+                                                            HighlightTeamId="@HighlightTeamId"
+                                                            HighlightTeamName="@HighlightTeamName"
+                                                            Criteria="@_searchCriteria"
+                                                            CriteriaChanged="SetSearchCriteria"
+                                                            Weights="@SearchWeights"
+                                                            WeightsChanged="SetSearchWeights"
+                                                            SimilarityRequested="HandleSimilarityRequested" />
                                     break;
                             }
                             break;
@@ -437,15 +442,98 @@
     private void SetSimilarityFilters(SimilarityFilters filters) => _similarityFilters = filters;
 
     /// <summary>
-    /// The Profils tab's similarity button: the base stores the seed and selects the
-    /// Similarite tab, and the choice made in that tab is released so the player just
-    /// asked for is the reference that arrives there.
+    /// The similarity button of a Profils card and of a Recherche candidate: the base
+    /// stores the seed and selects the Similarite tab, and the choice made in that tab is
+    /// released so the player just asked for is the reference that arrives there.
     /// </summary>
     private void HandleSimilarityRequested(int playerId)
     {
         _similarityReferenceChosen = false;
         _similarityReferenceChoice = null;
         RequestSimilarity(playerId);
+    }
+
+    // ── Recherche: the criteria, the weights and the cohort scores ────────────
+    // All three live here for the same reason the Similarite state does: the page owns
+    // what its sub-tabs render, and the panel inherits nothing and injects nothing
+    // (Ruling 10-B).
+
+    /// <summary>
+    /// One weight table per population, because a table of field codes cannot score
+    /// goalkeepers — <c>RecruitmentScoring.Score</c> rejects a weight key the population
+    /// does not define — and because a coach who tuned one population should find her
+    /// table again after looking at the other.
+    /// </summary>
+    private IReadOnlyDictionary<string, double> _fieldWeights =
+        RecruitmentSearch.DefaultWeights(RecruitmentPopulation.Field);
+
+    private IReadOnlyDictionary<string, double> _goalkeeperWeights =
+        RecruitmentSearch.DefaultWeights(RecruitmentPopulation.Goalkeeper);
+
+    private RecruitmentSearchCriteria _searchCriteria = RecruitmentSearchCriteria.None;
+
+    /// <summary>
+    /// Population the Recherche tab scores.  It is the LOADED cohort's, not the switch's:
+    /// the two differ for the length of a load, and scoring a cohort with the other
+    /// population's weight codes is what <c>RecruitmentScoring.Score</c> throws on.
+    /// </summary>
+    private RecruitmentPopulation SearchPopulation => Model?.Cohort.Population ?? Population;
+
+    /// <summary>The weight table of the population currently loaded.</summary>
+    private IReadOnlyDictionary<string, double> SearchWeights =>
+        SearchPopulation == RecruitmentPopulation.Goalkeeper ? _goalkeeperWeights : _fieldWeights;
+
+    // What the cohort scores were computed from.  This pair is the whole §7.6 guarantee at
+    // the page level: the scores depend on the model and the weight table and on nothing
+    // else, so changing a criterion cannot reach RecruitmentScoring.Score at all and no
+    // player's score moves because another player was filtered out.
+    private IReadOnlyList<ScoreBreakdown> _cohortScores = [];
+    private RecruitmentModel? _scoresFromModel;
+    private IReadOnlyDictionary<string, double>? _scoresFromWeights;
+    private bool _scoresBuilt;
+
+    /// <summary>
+    /// Compatibility scores of the whole eligible cohort, memoised on the model and the
+    /// weight table.  Empty while no model is loaded.
+    /// </summary>
+    private IReadOnlyList<ScoreBreakdown> SearchCohortScores
+    {
+        get
+        {
+            IReadOnlyDictionary<string, double> weights = SearchWeights;
+
+            if (_scoresBuilt
+                && ReferenceEquals(Model, _scoresFromModel)
+                && ReferenceEquals(weights, _scoresFromWeights))
+            {
+                return _cohortScores;
+            }
+
+            _scoresFromModel = Model;
+            _scoresFromWeights = weights;
+            _scoresBuilt = true;
+            _cohortScores = Model is null ? [] : RecruitmentSearch.ScoreCohort(Model, weights);
+
+            return _cohortScores;
+        }
+    }
+
+    private void SetSearchCriteria(RecruitmentSearchCriteria criteria) => _searchCriteria = criteria;
+
+    /// <summary>
+    /// Stores the edited table against the population it belongs to, which is also what
+    /// makes the next read of <see cref="SearchCohortScores"/> rescore the cohort.
+    /// </summary>
+    private void SetSearchWeights(IReadOnlyDictionary<string, double> weights)
+    {
+        if (SearchPopulation == RecruitmentPopulation.Goalkeeper)
+        {
+            _goalkeeperWeights = weights;
+        }
+        else
+        {
+            _fieldWeights = weights;
+        }
     }
 
     private bool IsScopeUnstableError =>
