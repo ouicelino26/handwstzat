@@ -184,6 +184,33 @@ public sealed class RecruitmentPageRenderTests : BunitContext
     // ── API error ────────────────────────────────────────────────────────────
 
     [Fact]
+    public void Page_HttpTimeout_ShowsAnErrorInsteadOfHangingOnTheLoader()
+    {
+        // Why this matters: measured against the production API, the league-wide cohort
+        // load needs ~43 s (10.8 s for the players list + 31.8 s for the compare of 1521
+        // ids), so on an unfiltered scope the client's timeout is reached routinely, not
+        // exceptionally. An HttpClient timeout surfaces as OperationCanceledException,
+        // the same type a superseded load raises, and nothing covered what the page does
+        // with it. The failure mode being excluded is a silent one: Model left null with
+        // no error set, which PageState would render as InitialLoad — a loader that never
+        // resolves and reports nothing anywhere.
+        ScriptedHandler handler = Arrange(timeoutOnCall: 1);
+
+        IRenderedComponent<Recruitment> cut = Render<Recruitment>();
+
+        // Must land on the error reading, NOT InitialLoad.
+        cut.WaitForAssertion(() => AssertReading(cut, Reading.ApiError), Settle);
+
+        // ApiClientBase:86 discriminates the client's own timeout from caller
+        // cancellation and rethrows it as ApiRequestException/API_TIMEOUT, so the page's
+        // existing error path owns it and the user gets a card with a retry.
+        IElement card = cut.Find("section.studio-state[data-state=error]");
+        Assert.Contains("Impossible de charger la cohorte", card.TextContent, StringComparison.Ordinal);
+
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact]
     public async Task Page_ApiFailure_ShowsAnErrorCardWithAWorkingRetry()
     {
         ScriptedHandler handler = Arrange(responses:
@@ -741,9 +768,10 @@ public sealed class RecruitmentPageRenderTests : BunitContext
     private ScriptedHandler Arrange(
         bool authenticated = true,
         int holdFromCall = int.MaxValue,
-        IEnumerable<HttpResponseMessage>? responses = null)
+        IEnumerable<HttpResponseMessage>? responses = null,
+        int timeoutOnCall = int.MaxValue)
     {
-        var handler = new ScriptedHandler(responses ?? [], holdFromCall);
+        var handler = new ScriptedHandler(responses ?? [], holdFromCall, timeoutOnCall);
         var http = new HttpClient(handler) { BaseAddress = new Uri("http://test/") };
         var auth = new SessionStub(authenticated);
         var scope = new AnalysisScopeService();
@@ -895,13 +923,18 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         private readonly Queue<HttpResponseMessage> _responses;
         private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly int _holdFromCall;
+        private readonly int _timeoutOnCall;
         private readonly object _sync = new();
         private int _calls;
 
-        public ScriptedHandler(IEnumerable<HttpResponseMessage> responses, int holdFromCall)
+        public ScriptedHandler(
+            IEnumerable<HttpResponseMessage> responses,
+            int holdFromCall,
+            int timeoutOnCall = int.MaxValue)
         {
             _responses = new Queue<HttpResponseMessage>(responses);
             _holdFromCall = holdFromCall;
+            _timeoutOnCall = timeoutOnCall;
         }
 
         public int Calls => Volatile.Read(ref _calls);
@@ -912,6 +945,20 @@ public sealed class RecruitmentPageRenderTests : BunitContext
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             int call = Interlocked.Increment(ref _calls);
+
+            if (call >= _timeoutOnCall)
+            {
+                // What HttpClient itself throws when its Timeout elapses: a
+                // TaskCanceledException wrapping a TimeoutException, raised WITHOUT the
+                // caller's token being cancelled. That distinction is the whole point —
+                // a load cancelled by its own token is a supersession and must stay
+                // silent, while this one is a failure the user has to be told about.
+                await Task.Yield();
+                throw new TaskCanceledException(
+                    "The request was canceled due to the configured HttpClient.Timeout",
+                    new TimeoutException());
+            }
+
             if (call >= _holdFromCall)
             {
                 await _released.Task.WaitAsync(cancellationToken);
