@@ -674,6 +674,8 @@ else
     private int? Year { get; set; }
     private List<string> Seasons { get; set; } = [];
     private List<string> Days { get; set; } = [];
+    // Mirrored from the shared scope and never edited here: this page has no month group.
+    private List<string> Months { get; set; } = [];
     private readonly ScopeDebouncer _scopeDebouncer = new();
     private string ActiveLens { get; set; } = AudienceLens.Analyst;
     private string ActiveComparisonSection { get; set; } = "summary";
@@ -867,6 +869,10 @@ else
         PositionIds    = [.. ScopeService.Current.PositionIds];
         Seasons        = [.. ScopeService.Current.Seasons];
         Days           = [.. ScopeService.Current.Days];
+        // Read-only on this page: there is no month chip group here, but the comparison
+        // endpoint honours the dimension, so a month chosen on Players, Teams or the role
+        // benchmark has to reach it rather than be dropped on arrival.
+        Months         = [.. ScopeService.Current.Months];
     }
 
     // C4 — Parse comma-separated ?playerIds=X,Y,Z query param into pending deep-link IDs.
@@ -1167,7 +1173,8 @@ else
                 PositionIds = [.. PositionIds],
                 Year = Year,
                 Seasons = [.. Seasons],
-                Days = [.. Days]
+                Days = [.. Days],
+                Months = [.. Months]
             }.WithScalarShorthand();
 
             Response = await StatsApiClient.ComparePlayersAsync(request, cancellationToken);
