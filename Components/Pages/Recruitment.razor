@@ -8,13 +8,20 @@
 @* ─────────────────────────────────────────────────────────────────────────────
    Shell of the recruitment module: gating, cohort bar, three-tab bar and the
    eight states of the brief.  The Profils body is the cluster map and the
-   profile cards below; Similarite and Recherche are Tasks 12 and 13 and still
-   carry a placeholder.
+   profile cards below; Similarite is RecruitmentSimilarityPanel; Recherche is
+   Task 13 and still carries a placeholder.
 
    The tab bar appears only once a cohort exists, and only the selected tab
    claims an aria-controls, so the panel it names is always in the DOM.  The
-   four degenerate cohort states render inside that same panel, because none of
-   the three views can show anything without a cohort.
+   four degenerate cohort states render inside that same panel.
+
+   Similarite is the one exception to that last sentence: ranking distances
+   needs no segmentation, so the panel is rendered ahead of the state switch for
+   any cohort of at least RecruitmentSimilarity.MinCohortForSimilarity eligible
+   players — which covers the CohortTooSmall, InsufficientPlayingTime and
+   NoValidClustering readings whenever that floor is cleared.  NoData never
+   clears it, and the four pre-cohort readings (gating, the two loaders and the
+   API error) are decided above the tab bar and are untouched.
    ───────────────────────────────────────────────────────────────────────────── *@
 
 <div class="recruitment-workspace" data-workspace="recruitment">
@@ -129,177 +136,191 @@
                  role="tabpanel"
                  id="@PanelId(ActiveTab)"
                  aria-labelledby="@TabId(ActiveTab)">
-                @switch (PageState)
+                @if (ActiveTab == RecruitmentTab.Similarity && IsSimilaritySearchable)
                 {
-                    case RecruitmentPageState.NoData:
-                        <StateCard Kicker="Aucune donnee"
-                                   Title="@NoDataTitle"
-                                   Message="Elargissez le perimetre : retirez la journee, puis la saison, ou changez de competition. Le filtre equipe ne joue aucun role ici, il ne reduit pas la cohorte."
-                                   Tone="empty"
-                                   CssClass="recruitment-workspace__state" />
-                        break;
+                    @* Ahead of the state switch on purpose: the Similarite view needs
+                       distances, not clusters, so three of the four degenerate cohort
+                       readings below do not stop it.  The panel says itself which filter
+                       the missing clustering takes away. *@
+                    <RecruitmentSimilarityPanel Model="@Model"
+                                                PlayerDirectory="@PlayerDirectory"
+                                                HighlightTeamId="@HighlightTeamId"
+                                                HighlightTeamName="@HighlightTeamName"
+                                                ReferencePlayerId="@SimilarityReferencePlayerId"
+                                                ReferencePlayerIdChanged="SetSimilarityReference"
+                                                Filters="@_similarityFilters"
+                                                FiltersChanged="SetSimilarityFilters" />
+                }
+                else
+                {
+                    @switch (PageState)
+                    {
+                        case RecruitmentPageState.NoData:
+                            <StateCard Kicker="Aucune donnee"
+                                       Title="@NoDataTitle"
+                                       Message="Elargissez le perimetre : retirez la journee, puis la saison, ou changez de competition. Le filtre equipe ne joue aucun role ici, il ne reduit pas la cohorte."
+                                       Tone="empty"
+                                       CssClass="recruitment-workspace__state" />
+                            break;
 
-                    case RecruitmentPageState.InsufficientPlayingTime:
-                        <StateCard Kicker="Temps de jeu insuffisant"
-                                   Title="@($"Le mode /60 ne retient que {EligibleCount} joueuses sur {PopulationCount}")"
-                                   Tone="warning"
-                                   CssClass="recruitment-workspace__state">
-                            <ChildContent>
-                                <p>
-                                    Le mode /60 rapporte chaque statistique au temps de jeu, donc il
-                                    exige des matchs chronometres : au moins 0,9 de couverture pour
-                                    chaque joueuse. Mesuree sur l'ensemble de la population, la
-                                    couverture de ce perimetre vaut @CoverageText, et
-                                    @ExcludedCount joueuses sur @PopulationCount sont ecartees par
-                                    les regles de temps de jeu.
-                                </p>
-                                <p>
-                                    En mode /match, qui ne depend d'aucun chronometrage,
-                                    @AlternateModeEligibleCount joueuses seraient eligibles, soit au
-                                    moins les @MinCohortForClustering necessaires pour segmenter. La
-                                    bascule reste votre decision : elle n'est jamais automatique.
-                                </p>
-                                @if (ExclusionBreakdown.Count > 0)
-                                {
-                                    <ul class="recruitment-reason-list">
-                                        @foreach (var group in ExclusionBreakdown)
-                                        {
-                                            <li><span>@group.Label</span><strong>@group.Count</strong></li>
-                                        }
-                                    </ul>
-                                }
-                            </ChildContent>
-                            <Actions>
-                                <button type="button"
-                                        class="primary-button"
-                                        disabled="@IsBusy"
-                                        @onclick="() => SetModeAsync(NormalizationMode.PerMatch)">
-                                    Basculer en /match
-                                </button>
-                            </Actions>
-                        </StateCard>
-                        break;
-
-                    case RecruitmentPageState.CohortTooSmall:
-                        <StateCard Kicker="Cohorte trop petite"
-                                   Title="@($"{EligibleCount} joueuses eligibles sur {PopulationCount}, il en faut {MinCohortForClustering}")"
-                                   Tone="warning"
-                                   CssClass="recruitment-workspace__state">
-                            <ChildContent>
-                                <p>
-                                    Sous @MinCohortForClustering eligibles, la segmentation n'est pas
-                                    tentee : c'est le plancher fixe par le cahier des charges, en
-                                    dessous duquel les groupes deviennent trop petits pour qu'un
-                                    staff puisse s'y appuyer.
-                                </p>
-                                <p>
-                                    Couverture temps du perimetre : @CoverageText. Normalisation
-                                    @ModeText, prereglage @PresetText.
-                                    @if (Preset == EligibilityPreset.Strict)
+                        case RecruitmentPageState.InsufficientPlayingTime:
+                            <StateCard Kicker="Temps de jeu insuffisant"
+                                       Title="@($"Le mode /60 ne retient que {EligibleCount} joueuses sur {PopulationCount}")"
+                                       Tone="warning"
+                                       CssClass="recruitment-workspace__state">
+                                <ChildContent>
+                                    <p>
+                                        Le mode /60 rapporte chaque statistique au temps de jeu, donc il
+                                        exige des matchs chronometres : au moins 0,9 de couverture pour
+                                        chaque joueuse. Mesuree sur l'ensemble de la population, la
+                                        couverture de ce perimetre vaut @CoverageText, et
+                                        @ExcludedCount joueuses sur @PopulationCount sont ecartees par
+                                        les regles de temps de jeu.
+                                    </p>
+                                    <p>
+                                        En mode /match, qui ne depend d'aucun chronometrage,
+                                        @AlternateModeEligibleCount joueuses seraient eligibles, soit au
+                                        moins les @MinCohortForClustering necessaires pour segmenter. La
+                                        bascule reste votre decision : elle n'est jamais automatique.
+                                    </p>
+                                    @if (ExclusionBreakdown.Count > 0)
                                     {
-                                        <span>Le prereglage Large abaisse les seuils d'eligibilite et elargit la cohorte.</span>
+                                        <ul class="recruitment-reason-list">
+                                            @foreach (var group in ExclusionBreakdown)
+                                            {
+                                                <li><span>@group.Label</span><strong>@group.Count</strong></li>
+                                            }
+                                        </ul>
                                     }
-                                    else
-                                    {
-                                        <span>Elargir le perimetre, en retirant la journee puis la saison, est le levier le plus direct.</span>
-                                    }
-                                </p>
-                                @if (ExclusionBreakdown.Count > 0)
-                                {
-                                    <ul class="recruitment-reason-list">
-                                        @foreach (var group in ExclusionBreakdown)
-                                        {
-                                            <li><span>@group.Label</span><strong>@group.Count</strong></li>
-                                        }
-                                    </ul>
-                                }
-                            </ChildContent>
-                        </StateCard>
-                        break;
+                                </ChildContent>
+                                <Actions>
+                                    <button type="button"
+                                            class="primary-button"
+                                            disabled="@IsBusy"
+                                            @onclick="() => SetModeAsync(NormalizationMode.PerMatch)">
+                                        Basculer en /match
+                                    </button>
+                                </Actions>
+                            </StateCard>
+                            break;
 
-                    case RecruitmentPageState.NoValidClustering:
-                        <StateCard Kicker="Aucun clustering valide"
-                                   Title="@($"Les {EligibleCount} joueuses eligibles ne se segmentent pas proprement")"
-                                   Tone="warning"
-                                   CssClass="recruitment-workspace__state">
-                            <ChildContent>
-                                <p>
-                                    Chaque nombre de clusters de 3 a 8 a ete essaye, et chacun produit
-                                    au moins un cluster de moins de 3 membres ou de moins de 3 % de la
-                                    cohorte. Le garde-fou les rejette tous, et il n'est jamais leve :
-                                    cette cohorte est trop desequilibree pour etre segmentee.
-                                </p>
-                                <table class="recruitment-k-trace">
-                                    <caption>Verdict par nombre de clusters</caption>
-                                    <thead>
-                                        <tr>
-                                            <th scope="col">k</th>
-                                            <th scope="col">Silhouette</th>
-                                            <th scope="col">Motif de rejet</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @foreach (var candidate in Model!.KSelection.Trace)
+                        case RecruitmentPageState.CohortTooSmall:
+                            <StateCard Kicker="Cohorte trop petite"
+                                       Title="@($"{EligibleCount} joueuses eligibles sur {PopulationCount}, il en faut {MinCohortForClustering}")"
+                                       Tone="warning"
+                                       CssClass="recruitment-workspace__state">
+                                <ChildContent>
+                                    <p>
+                                        Sous @MinCohortForClustering eligibles, la segmentation n'est pas
+                                        tentee : c'est le plancher fixe par le cahier des charges, en
+                                        dessous duquel les groupes deviennent trop petits pour qu'un
+                                        staff puisse s'y appuyer.
+                                    </p>
+                                    <p>
+                                        Couverture temps du perimetre : @CoverageText. Normalisation
+                                        @ModeText, prereglage @PresetText.
+                                        @if (Preset == EligibilityPreset.Strict)
                                         {
+                                            <span>Le prereglage Large abaisse les seuils d'eligibilite et elargit la cohorte.</span>
+                                        }
+                                        else
+                                        {
+                                            <span>Elargir le perimetre, en retirant la journee puis la saison, est le levier le plus direct.</span>
+                                        }
+                                    </p>
+                                    @if (ExclusionBreakdown.Count > 0)
+                                    {
+                                        <ul class="recruitment-reason-list">
+                                            @foreach (var group in ExclusionBreakdown)
+                                            {
+                                                <li><span>@group.Label</span><strong>@group.Count</strong></li>
+                                            }
+                                        </ul>
+                                    }
+                                </ChildContent>
+                            </StateCard>
+                            break;
+
+                        case RecruitmentPageState.NoValidClustering:
+                            <StateCard Kicker="Aucun clustering valide"
+                                       Title="@($"Les {EligibleCount} joueuses eligibles ne se segmentent pas proprement")"
+                                       Tone="warning"
+                                       CssClass="recruitment-workspace__state">
+                                <ChildContent>
+                                    <p>
+                                        Chaque nombre de clusters de 3 a 8 a ete essaye, et chacun produit
+                                        au moins un cluster de moins de 3 membres ou de moins de 3 % de la
+                                        cohorte. Le garde-fou les rejette tous, et il n'est jamais leve :
+                                        cette cohorte est trop desequilibree pour etre segmentee.
+                                    </p>
+                                    <table class="recruitment-k-trace">
+                                        <caption>Verdict par nombre de clusters</caption>
+                                        <thead>
                                             <tr>
-                                                <th scope="row">@candidate.K</th>
-                                                <td>@candidate.Silhouette.ToString("0.###")</td>
-                                                <td>@(candidate.RejectionReason ?? "Retenu")</td>
+                                                <th scope="col">k</th>
+                                                <th scope="col">Silhouette</th>
+                                                <th scope="col">Motif de rejet</th>
                                             </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var candidate in Model!.KSelection.Trace)
+                                            {
+                                                <tr>
+                                                    <th scope="row">@candidate.K</th>
+                                                    <td>@candidate.Silhouette.ToString("0.###")</td>
+                                                    <td>@(candidate.RejectionReason ?? "Retenu")</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </ChildContent>
+                            </StateCard>
+                            break;
+
+                        default:
+                            @* Ready.  The Similarite tab never reaches this switch: the branch
+                               above claims it for every cohort that clears
+                               RecruitmentSimilarity.MinCohortForSimilarity, and Ready sits above
+                               the higher clustering floor.  Only Profils and Task 13's Recherche
+                               placeholder are left here. *@
+                            @switch (ActiveTab)
+                            {
+                                case RecruitmentTab.Profiles:
+                                    <RecruitmentClusterMap Model="@Model"
+                                                           PlayerDirectory="@PlayerDirectory"
+                                                           HighlightTeamId="@HighlightTeamId"
+                                                           HighlightTeamName="@HighlightTeamName"
+                                                           SelectedClusterId="@SelectedClusterId"
+                                                           SelectionCleared="ClearSelectedCluster" />
+
+                                    @* Rendered unconditionally: the list is empty exactly when
+                                       the map above shows its state card, and an empty grid
+                                       shows nothing.  ProfileCards is memoised, so a render
+                                       that changed none of its three inputs rebuilds no card. *@
+                                    <div class="recruitment-profiles__cards">
+                                        @foreach (var card in ProfileCards)
+                                        {
+                                            <RecruitmentClusterCard @key="card.ClusterId"
+                                                                    Card="@card"
+                                                                    IsSelected="@(SelectedClusterId == card.ClusterId)"
+                                                                    HighlightTeamName="@HighlightTeamName"
+                                                                    HighlightTeamId="@HighlightTeamId"
+                                                                    SelectToggled="ToggleSelectedCluster"
+                                                                    SimilarityRequested="HandleSimilarityRequested" />
                                         }
-                                    </tbody>
-                                </table>
-                            </ChildContent>
-                        </StateCard>
-                        break;
+                                    </div>
+                                    break;
 
-                    default:
-                        @* Ready. Tasks 12 and 13 replace the two remaining placeholders. *@
-                        @switch (ActiveTab)
-                        {
-                            case RecruitmentTab.Profiles:
-                                <RecruitmentClusterMap Model="@Model"
-                                                       PlayerDirectory="@PlayerDirectory"
-                                                       HighlightTeamId="@HighlightTeamId"
-                                                       HighlightTeamName="@HighlightTeamName"
-                                                       SelectedClusterId="@SelectedClusterId"
-                                                       SelectionCleared="ClearSelectedCluster" />
-
-                                @* Rendered unconditionally: the list is empty exactly when
-                                   the map above shows its state card, and an empty grid
-                                   shows nothing.  ProfileCards is memoised, so a render
-                                   that changed none of its three inputs rebuilds no card. *@
-                                <div class="recruitment-profiles__cards">
-                                    @foreach (var card in ProfileCards)
-                                    {
-                                        <RecruitmentClusterCard @key="card.ClusterId"
-                                                                Card="@card"
-                                                                IsSelected="@(SelectedClusterId == card.ClusterId)"
-                                                                HighlightTeamName="@HighlightTeamName"
-                                                                HighlightTeamId="@HighlightTeamId"
-                                                                SelectToggled="ToggleSelectedCluster"
-                                                                SimilarityRequested="RequestSimilarity" />
-                                    }
-                                </div>
-                                break;
-
-                            case RecruitmentTab.Similarity:
-                                <StateCard Kicker="Sous-onglet Similarite"
-                                           Title="@($"{EligibleCount} joueuses dans l'index de similarite")"
-                                           Message="La joueuse de reference, la liste des voisines et le radar superpose arrivent avec la tache 12."
-                                           Tone="neutral"
-                                           CssClass="recruitment-workspace__state" />
-                                break;
-
-                            default:
-                                <StateCard Kicker="Sous-onglet Recherche"
-                                           Title="@($"{EligibleCount} joueuses scorables")"
-                                           Message="La barre de criteres, le classement par score de compatibilite et son detail arrivent avec la tache 13."
-                                           Tone="neutral"
-                                           CssClass="recruitment-workspace__state" />
-                                break;
-                        }
-                        break;
+                                default:
+                                    <StateCard Kicker="Sous-onglet Recherche"
+                                               Title="@($"{EligibleCount} joueuses scorables")"
+                                               Message="La barre de criteres, le classement par score de compatibilite et son detail arrivent avec la tache 13."
+                                               Tone="neutral"
+                                               CssClass="recruitment-workspace__state" />
+                                    break;
+                            }
+                            break;
+                    }
                 }
             </div>
         }
@@ -371,6 +392,61 @@
         _selectedClusterId = SelectedClusterId == clusterId ? null : clusterId;
 
     private void ClearSelectedCluster() => _selectedClusterId = null;
+
+    // ── Similarite: the reference player and the three filters ────────────────
+    // Both belong to one sub-tab, and both live here rather than in the panel for the
+    // same reason SelectedClusterId does: the page owns the state its sub-tabs render,
+    // and the panel inherits nothing and injects nothing (Ruling 10-B).
+
+    /// <summary>
+    /// True when the Similarite view has something to rank.  It does not look at
+    /// <c>KSelection.K</c>: a cohort that refuses to segment still has distances, and
+    /// losing the clustering costs that view its "meme profil" filter and nothing else.
+    /// </summary>
+    private bool IsSimilaritySearchable =>
+        Model is not null
+        && Model.Cohort.Eligible.Count >= RecruitmentSimilarity.MinCohortForSimilarity;
+
+    /// <summary>
+    /// Set once the Similarite tab's own picker has been used, so that a later request
+    /// from the Profils tab can hand the seed back the lead.
+    /// </summary>
+    private bool _similarityReferenceChosen;
+
+    private int? _similarityReferenceChoice;
+
+    private SimilarityFilters _similarityFilters = SimilarityFilters.None;
+
+    /// <summary>
+    /// Reference player of the Similarite tab: the player the Profils tab last asked a
+    /// search for (<see cref="RecruitmentBase.SimilaritySeedPlayerId"/>), until this tab's
+    /// own picker chooses another one — including choosing none, which is why the choice
+    /// is a flag and a value rather than a nullable that would fall back to the seed.
+    /// A player who is not in the loaded cohort is reported by the panel as "no
+    /// reference"; this page does not second-guess the id it was given.
+    /// </summary>
+    private int? SimilarityReferencePlayerId =>
+        _similarityReferenceChosen ? _similarityReferenceChoice : SimilaritySeedPlayerId;
+
+    private void SetSimilarityReference(int? playerId)
+    {
+        _similarityReferenceChosen = true;
+        _similarityReferenceChoice = playerId;
+    }
+
+    private void SetSimilarityFilters(SimilarityFilters filters) => _similarityFilters = filters;
+
+    /// <summary>
+    /// The Profils tab's similarity button: the base stores the seed and selects the
+    /// Similarite tab, and the choice made in that tab is released so the player just
+    /// asked for is the reference that arrives there.
+    /// </summary>
+    private void HandleSimilarityRequested(int playerId)
+    {
+        _similarityReferenceChosen = false;
+        _similarityReferenceChoice = null;
+        RequestSimilarity(playerId);
+    }
 
     private bool IsScopeUnstableError =>
         string.Equals(ErrorTechnicalCode, "RECRUITMENT_SCOPE_UNSTABLE", StringComparison.Ordinal);

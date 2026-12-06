@@ -739,6 +739,343 @@
     outline-offset: 2px;
 }
 
+/* ── Similarite sub-tab ────────────────────────────────────────────────────── */
+/* RecruitmentSimilarityPanel is a child component with no stylesheet of its own,
+   so its rules live here under ::deep, like the map and the cards above. */
+
+.recruitment-workspace ::deep .recruitment-similarity {
+    display: grid;
+    gap: clamp(0.8rem, 1.5vw, 1.1rem);
+    min-width: 0;
+    padding: clamp(1rem, 1.8vw, 1.4rem);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__head {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__head h3 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: clamp(1.05rem, 2vw, 1.4rem);
+    line-height: 1.12;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__note,
+.recruitment-workspace ::deep .recruitment-similarity__hint {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.74rem;
+    line-height: 1.55;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__note strong {
+    color: var(--text);
+}
+
+/* The missing-clustering explanation is a reading of the cohort, not a failure, so it
+   borrows the warning tone and not the error one. */
+.recruitment-workspace ::deep .recruitment-similarity__notice {
+    margin: 0;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--warning-400);
+    border-radius: var(--radius-sm);
+    background: var(--warning-soft);
+    color: var(--text-body);
+    font-size: 0.76rem;
+    line-height: 1.55;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__notice strong {
+    color: var(--text);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__empty {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    line-height: 1.55;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__empty strong {
+    color: var(--text);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__controls {
+    display: grid;
+    grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+    padding: 0.8rem 0;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__picker {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__picker label {
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__select {
+    width: 100%;
+    min-width: 0;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-xs);
+    background: var(--surface-raised);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: 0.8rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__select:focus-visible {
+    outline: 2px solid var(--court-400);
+    outline-offset: 2px;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__filters legend {
+    padding: 0;
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--text-body);
+    font-size: 0.78rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__filter input:focus-visible {
+    outline: 2px solid var(--court-400);
+    outline-offset: 2px;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__count {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__top {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: clamp(0.7rem, 1.4vw, 1rem);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__card {
+    display: grid;
+    gap: 0.55rem;
+    height: 100%;
+    min-width: 0;
+    padding: 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-soft);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__card.is-followed {
+    border-color: var(--court-400);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__card-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__rank {
+    display: inline-grid;
+    place-items: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 50%;
+    background: var(--surface-soft);
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 0.9rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__identity {
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__identity h4 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 0.98rem;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__meta {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__index {
+    display: grid;
+    gap: 0.1rem;
+    margin: 0;
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__index strong {
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__index-label {
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__gaps {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__gaps li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 3.6rem;
+    align-items: baseline;
+    gap: 0.4rem;
+    font-size: 0.74rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__gap-label {
+    color: var(--text-body);
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__gap-delta {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__gap-delta.is-negative {
+    color: var(--warning-400);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.4rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__action {
+    font-size: 0.72rem;
+    padding: 0.3rem 0.6rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__action:focus-visible {
+    outline: 2px solid var(--court-400);
+    outline-offset: 2px;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__more > summary {
+    cursor: pointer;
+    color: var(--text);
+    font-size: 0.76rem;
+    font-weight: 700;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__more > summary:focus-visible {
+    outline: 2px solid var(--court-400);
+    outline-offset: 2px;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__table {
+    width: 100%;
+    margin-top: 0.6rem;
+    border-collapse: collapse;
+    font-size: 0.74rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__table caption {
+    margin-bottom: 0.4rem;
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    text-align: left;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__table th,
+.recruitment-workspace ::deep .recruitment-similarity__table td {
+    padding: 0.35rem 0.5rem;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__table thead th {
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__table tbody th {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__table tbody tr.is-followed {
+    box-shadow: inset 2px 0 0 0 var(--court-400);
+}
+
 /* ── Responsive ────────────────────────────────────────────────────────────── */
 
 @media (max-width: 900px) {
@@ -756,6 +1093,10 @@
     }
 
     .recruitment-profiles__cards {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .recruitment-workspace ::deep .recruitment-similarity__controls {
         grid-template-columns: minmax(0, 1fr);
     }
 }
@@ -804,6 +1145,18 @@
     .recruitment-workspace ::deep .recruitment-card__player {
         grid-template-columns: minmax(0, 1fr);
         gap: 0.2rem;
+    }
+
+    .recruitment-workspace ::deep .recruitment-similarity {
+        padding: 0.9rem;
+    }
+
+    .recruitment-workspace ::deep .recruitment-similarity__top {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .recruitment-workspace ::deep .recruitment-similarity__table {
+        font-size: 0.7rem;
     }
 }
 
