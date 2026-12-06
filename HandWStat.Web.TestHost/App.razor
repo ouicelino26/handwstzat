@@ -14,22 +14,11 @@
 <body>
     <div class="status-bar-safe-area"></div>
 
-    <div id="app">
-        <div class="studio-boot">
-            <div class="studio-boot__mark" aria-hidden="true">
-                <svg viewBox="0 0 64 64">
-                    <path d="M8 45 19 18l13 27 13-27 11 27"></path>
-                    <path d="M7 51h50"></path>
-                    <circle cx="32" cy="11" r="4"></circle>
-                </svg>
-            </div>
-            <div>
-                <strong>HandWStat Studio</strong>
-                <span>Initialisation du poste de performance</span>
-            </div>
-            <div class="studio-boot__progress"><span></span></div>
-        </div>
-    </div>
+    @* No #app boot splash here, unlike wwwroot/index.html.  In MAUI that div IS the root
+       component selector, so Blazor replaces it the moment the app starts.  This host
+       renders Routes as a sibling instead, so a copy of the splash would never be
+       replaced: it would stay above the app forever, ~500 px of dead content that pushes
+       the real page down and clips every screenshot. *@
 
     <div id="blazor-error-ui" data-nosnippet>
         Le studio a rencontre une erreur.

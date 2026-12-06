@@ -44,6 +44,20 @@
                     Exclude="..\HandWStat.Tests\**;..\HandWStat.Web.TestHost\**;..\.claude\**" />
   </ItemGroup>
 
+  <!-- ── Scoped CSS (*.razor.css) from HandWStat ───────────────────────────────
+       The Razor SDK's default ScopedCssInput glob is relative to this project, so
+       without this item NONE of the 32 component stylesheets reach the bundle:
+       App.razor requests HandWStat.Web.TestHost.styles.css, the build never emits
+       it, and every component renders with its scoped rules missing while the
+       global wwwroot/app.css still applies — a silently half-styled page.
+       The Link must mirror the RazorComponent Link above so the SDK pairs each
+       stylesheet with its component and stamps the matching b-* scope. -->
+  <ItemGroup>
+    <ScopedCssInput Include="..\Components\**\*.razor.css"
+                    Link="Components\%(RecursiveDir)%(Filename)%(Extension)"
+                    Exclude="..\HandWStat.Tests\**;..\HandWStat.Web.TestHost\**;..\.claude\**" />
+  </ItemGroup>
+
   <!-- ── Static assets from HandWStat wwwroot (shared verbatim) ────────────── -->
   <ItemGroup>
     <Content Include="..\wwwroot\**"
