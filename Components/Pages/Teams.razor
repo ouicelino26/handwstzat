@@ -25,7 +25,7 @@
                    it, and the squad endpoints take one team. *@
                 <div class="filter-section">
                     <span class="filter-section__label">Équipe</span>
-                    <select class="form-select" @bind="TeamId" @bind:after="OnScopeSelectionChangedAsync">
+                    <select class="form-select" @bind="TeamId" @bind:after="OnSubjectTeamChangedAsync">
                         <option value="">Sélectionner une équipe…</option>
                         @foreach (var team in AvailableTeams)
                         {
@@ -756,7 +756,10 @@
         RosterSort = new TableSortState("goals", SortDirection.Desc);
         TeamId = ReferenceData.Teams.FirstOrDefault()?.TeamId;
         ActiveSection = "roster";
-        PublishGlobalScope();
+        // "Réinitialiser" clears every dimension, the team one included — it must not
+        // narrow the shared scope to whichever club happens to come first on record.
+        // The page still needs a subject team on screen, which is what TeamId above is.
+        PublishGlobalScope(teams: ([], []));
         await LoadTeamAsync();
     }
 
@@ -819,6 +822,17 @@
             await LoadTeamAsync(cancellationToken: token);
         });
 
+    /// <summary>
+    /// The one place the team dimension is this page's to publish: the reader just picked
+    /// a team in the subject select, so narrowing the shared scope to it is the intent.
+    /// </summary>
+    private Task OnSubjectTeamChangedAsync() =>
+        _scopeDebouncer.RunAsync(async token =>
+        {
+            PublishGlobalScope(teams: SubjectTeamScope());
+            await LoadTeamAsync(cancellationToken: token);
+        });
+
     private Task SetActiveLens(string lens)
     {
         ActiveLens = lens;
@@ -858,33 +872,52 @@
         Months         = [.. ScopeService.Current.Months];
 
         // The subject team follows the scope when it names one, and otherwise stays put:
-        // a page that reports on one team cannot show "no team".
+        // a page that reports on one team cannot show "no team". When the scope names
+        // several, the first becomes the subject and the others are left alone — reading
+        // one value out never writes the narrowing back, see PublishGlobalScope.
         if (ScopeService.Current.TeamIds.Count > 0)
         {
             TeamId = ScopeService.Current.TeamIds[0];
         }
     }
 
-    private void PublishGlobalScope()
+    /// <summary>
+    /// Publishes this page's dimensions to the shared scope.
+    ///
+    /// The team dimension is the exception. <see cref="TeamId"/> is the single team this
+    /// page reports on, not a scope selection: it is seeded from the query string or from
+    /// the first team on record, and it can only ever hold one value. Publishing it on
+    /// every chip change would rewrite a multi-team scope chosen elsewhere down to one
+    /// club — change the season here after selecting Metz and Brest on Players and Brest
+    /// would silently disappear. So <paramref name="teams"/> is left null, meaning
+    /// "forward the shared selection untouched", except where the reader acted on the
+    /// team dimension itself.
+    /// </summary>
+    private void PublishGlobalScope(
+        (IReadOnlyList<int> Ids, IReadOnlyList<string> Names)? teams = null)
     {
         _publishingScope = true;
         try
         {
-            ScopeService.Update(new AnalysisScopeSnapshot(
-                [.. CompetitionIds],
-                [.. ScopeChipOptions.NamesOf(CompetitionIds, CompetitionChips)],
-                TeamId.HasValue ? [TeamId.Value] : [],
-                TeamId.HasValue ? [AvailableTeams.FirstOrDefault(t => t.TeamId == TeamId.Value)?.TeamName ?? ""] : [],
-                [.. PositionIds],
-                [.. Seasons],
-                [.. Days],
-                [.. Months]));
+            ScopeService.PublishOwned(
+                competitions: (CompetitionIds, ScopeChipOptions.NamesOf(CompetitionIds, CompetitionChips)),
+                teams:        teams,
+                positionIds:  PositionIds,
+                seasons:      Seasons,
+                days:         Days,
+                months:       Months);
         }
         finally
         {
             _publishingScope = false;
         }
     }
+
+    /// <summary>The subject team, in the shape the shared scope expects.</summary>
+    private (IReadOnlyList<int> Ids, IReadOnlyList<string> Names) SubjectTeamScope() =>
+        TeamId.HasValue
+            ? ([TeamId.Value], [AvailableTeams.FirstOrDefault(team => team.TeamId == TeamId.Value)?.TeamName ?? ""])
+            : ([], []);
 
     private Task OnRosterSearchChanged(ChangeEventArgs args)
     {

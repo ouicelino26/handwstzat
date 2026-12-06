@@ -504,6 +504,45 @@ public class MultiSelectFilterTests
     }
 
     [Fact]
+    public void PublishOwned_SubjectTeamPageChangingAnotherDimension_KeepsEveryTeam()
+    {
+        // Teams reports on one team, so its subject select can only hold one value. It
+        // must not publish that value as the team dimension on every chip change, or
+        // changing the season there would cut Metz + Brest down to Metz — the Teams half
+        // of this is PublishGlobalScope leaving `teams` null.
+        var service = new AnalysisScopeService();
+        service.Update(new AnalysisScopeSnapshot(
+            [], [], [5, 9], ["METZ", "BREST"], [], ["2025-2026"], [], []));
+
+        service.PublishOwned(
+            competitions: ([], []),
+            positionIds:  [],
+            seasons:      ["2024-2025"],
+            days:         [],
+            months:       []);
+
+        Assert.Equal([5, 9], service.Current.TeamIds);
+        Assert.Equal(["METZ", "BREST"], service.Current.TeamNames);
+        Assert.Equal(["2024-2025"], service.Current.Seasons);
+    }
+
+    [Fact]
+    public void PublishOwned_SubjectTeamPickedByTheReader_NarrowsToThatTeam()
+    {
+        // The other half: picking a team in the subject select is an act on the team
+        // dimension, so it is published and the scope narrows — that one is intended.
+        var service = new AnalysisScopeService();
+        service.Update(new AnalysisScopeSnapshot(
+            [], [], [5, 9], ["METZ", "BREST"], [], ["2025-2026"], [], []));
+
+        service.PublishOwned(teams: ([9], ["BREST"]));
+
+        Assert.Equal([9], service.Current.TeamIds);
+        Assert.Equal(["BREST"], service.Current.TeamNames);
+        Assert.Equal(["2025-2026"], service.Current.Seasons);
+    }
+
+    [Fact]
     public void PublishOwned_NotifiesSubscribers()
     {
         var service = new AnalysisScopeService();
