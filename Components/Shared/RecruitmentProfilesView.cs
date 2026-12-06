@@ -199,7 +199,7 @@ public static class RecruitmentProfilesView
 
     /// <summary>
     /// True when the model carries a clustering this view can draw.  The page already
-    /// routes a null <c>KSelection.K</c> to its own NoValidClustering state before any
+    /// routes a null <c>KSelection.K</c> to its own NoValidClustering state before this
     /// sub-tab renders, so in normal operation this only guards against a model whose
     /// parallel arrays disagree, or whose axis scores belong to the other population —
     /// readings that would otherwise be an index-out-of-range, or a missing axis shown

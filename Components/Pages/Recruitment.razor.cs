@@ -14,8 +14,9 @@ namespace HandWStat.Components.Pages;
 // RecruitmentBase — shared state for the three recruitment sub-tabs.
 //
 // This is the shell only: it owns the cohort switches, the loading/empty/error
-// states and the sub-tab selection.  The bodies of Profils, Similarite and
-// Recherche are Tasks 11, 12 and 13: components under Components/Shared that
+// states and the sub-tab selection.  The bodies of Profils and Similarite are
+// RecruitmentClusterMap/RecruitmentClusterCard and RecruitmentSimilarityPanel;
+// Recherche is Task 13.  All of them are components under Components/Shared that
 // inherit nothing from here and inject no service, and that the page feeds from
 // the protected members below.  Those members are therefore a contract — one
 // load, owned by this page, read by every sub-tab through its parameters.
@@ -33,7 +34,7 @@ namespace HandWStat.Components.Pages;
 // render path starts one, so a re-render costs nothing.
 // ──────────────────────────────────────────────────────────────────────────────
 
-/// <summary>The three views of §7.7. Their bodies are Tasks 11, 12 and 13.</summary>
+/// <summary>The three views of §7.7. The body of <see cref="Search"/> is Task 13.</summary>
 public enum RecruitmentTab
 {
     Profiles,
@@ -149,8 +150,9 @@ public class RecruitmentBase : ComponentBase, IDisposable
     /// <summary>
     /// Player the Profils tab asked a similarity search for, set by
     /// <see cref="RequestSimilarity"/> together with the jump to the Similarite tab.  It
-    /// is the hand-off point for Task 12's reference player; nothing reads it yet, so
-    /// today the jump arrives on that tab's placeholder.
+    /// is the hand-off point for that tab's reference player: the page reads it in
+    /// <c>SimilarityReferencePlayerId</c> (Recruitment.razor), which prefers it over the
+    /// Similarite tab's own picker until that picker is used again.
     /// </summary>
     protected int? SimilaritySeedPlayerId { get; private set; }
 
@@ -446,9 +448,34 @@ public class RecruitmentBase : ComponentBase, IDisposable
             ExclusionBreakdown = SummariseExclusions(model.Cohort.Excluded);
             PlayerDirectory = BuildPlayerDirectory(rows);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            // Superseded or disposed: the load that cancelled this one owns the state.
+            // Our own token fired: this load was superseded or the page was disposed, and
+            // the load that cancelled it owns the state.  Staying silent is correct.
+        }
+        catch (OperationCanceledException ex)
+        {
+            // Our token did NOT fire, so nobody superseded this load — the cancellation
+            // came from inside the HttpClient, i.e. its timeout elapsed.  Treating that as
+            // a supersession is what produced an endless loader: Model stayed null, no
+            // error was set, and PageState fell through to InitialLoad with no load in
+            // flight and no way out.  On an unfiltered scope the API needs more time than
+            // the shipped timeout allows, so this is the common failure, not a rare one.
+            if (IsCurrent())
+            {
+                ClearCohort();
+                ErrorMessage =
+                    "Le chargement de la cohorte a depasse le delai d'attente. "
+                    + "Reduisez le perimetre d'analyse (competition, saison ou journee) "
+                    + "puis reessayez.";
+                ErrorTechnicalCode = "RECRUITMENT_LOAD_TIMEOUT";
+                Logger.LogWarning(
+                    ex,
+                    "Recruitment model load timed out for {Population}/{Mode}/{Preset}.",
+                    Population,
+                    Mode,
+                    Preset);
+            }
         }
         catch (ApiRequestException ex)
         {

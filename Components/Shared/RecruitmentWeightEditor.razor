@@ -1,0 +1,165 @@
+@using System.Globalization
+@using HandWStat.Models.Recruitment
+
+@* ─────────────────────────────────────────────────────────────────────────────
+   Weight editor of the Recherche sub-tab: one slider per weighted criterion,
+   the share each one carries, and a reset to the population's default table.
+
+   Parameter-driven, per Ruling 10-B: this component inherits nothing, injects
+   nothing and loads nothing.  The page owns the two weight tables — one per
+   population — and this editor only raises the edited copy.
+
+   Only the RATIOS between the sliders matter: RecruitmentSearch.ScoreCohort
+   renormalizes the table to 1 before scoring, so the raw total is free to be
+   0.90 (the thesis field table) or anything else without capping a score.
+   The share shown next to each slider is that normalized weight, so it is the
+   number the score actually used.
+
+   Accessibility:
+    - a fieldset with a legend, and every slider is an <input type="range"> with
+      its own <label for>, its value written next to it as text;
+    - the reset button is disabled only when the table already IS the default,
+      so it never looks available while doing nothing.
+   ───────────────────────────────────────────────────────────────────────────── *@
+
+<fieldset class="recruitment-weights">
+    <legend>Ponderation des criteres</legend>
+
+    <p class="recruitment-weights__note" id="@_hintId">
+        Chaque curseur dit l'importance que vous donnez a un indicateur. Seuls les rapports
+        entre eux comptent : les poids sont ramenes a un total de 100 % avant le calcul.
+        @PresetNote
+    </p>
+
+    @if (Features.Count == 0)
+    {
+        <p class="recruitment-weights__empty">
+            Aucun critere pondere pour cette population.
+        </p>
+    }
+    else
+    {
+        <ul class="recruitment-weights__list">
+            @foreach (FeatureDefinition feature in Features)
+            {
+                string code = feature.Code;
+                <li class="recruitment-weights__row">
+                    <label for="@SliderId(code)">@feature.Label</label>
+                    <input type="range"
+                           id="@SliderId(code)"
+                           class="recruitment-weights__slider"
+                           min="0"
+                           max="@MaxText"
+                           step="@StepText"
+                           value="@ValueText(code)"
+                           aria-describedby="@_hintId"
+                           @onchange="args => OnWeightChangedAsync(code, args)" />
+                    <span class="recruitment-weights__share">@Share(code)</span>
+                </li>
+            }
+        </ul>
+
+        <div class="recruitment-weights__actions">
+            <button type="button"
+                    class="ghost-button"
+                    disabled="@IsDefault"
+                    @onclick="ResetAsync">
+                Reinitialiser la ponderation
+            </button>
+            @if (IsDefault)
+            {
+                <span class="recruitment-weights__state">Ponderation par defaut</span>
+            }
+            else
+            {
+                <span class="recruitment-weights__state">Ponderation modifiee</span>
+            }
+        </div>
+    }
+</fieldset>
+
+@code {
+    /// <summary>
+    /// Population the table belongs to.  It selects both the features that carry a weight
+    /// and the default table a reset restores, so the editor of one population can never
+    /// hand the other population's codes to the scorer.
+    /// </summary>
+    [Parameter] public RecruitmentPopulation Population { get; set; } = RecruitmentPopulation.Field;
+
+    /// <summary>
+    /// The raw weight table, owned by the page.  Raw, not normalized: it is the table a
+    /// reset compares against and the one the sliders show.
+    /// </summary>
+    [Parameter] public IReadOnlyDictionary<string, double> Weights { get; set; } =
+        RecruitmentSearch.DefaultWeights(RecruitmentPopulation.Field);
+
+    /// <summary>Raised with the whole edited table whenever a slider moves or the reset is pressed.</summary>
+    [Parameter] public EventCallback<IReadOnlyDictionary<string, double>> WeightsChanged { get; set; }
+
+    // Stable per-instance id, so aria-describedby points at this editor's own hint even
+    // when two editors are on screen.
+    private readonly string _hintId = $"recruitment-weights-hint-{Guid.NewGuid():N}";
+
+    /// <summary>
+    /// The weighted criteria in feature-set order — never in the table's enumeration order,
+    /// so the rows do not move between two renders.
+    /// </summary>
+    private IReadOnlyList<FeatureDefinition> Features =>
+        RecruitmentSearch.WeightedFeatures(Population, Weights);
+
+    private bool IsDefault => RecruitmentSearch.IsDefaultWeights(Population, Weights);
+
+    /// <summary>
+    /// Where the default table comes from.  The field table is a thesis result; the
+    /// goalkeeper one is an experimental preset the author proposed and the user accepted,
+    /// and saying so is the difference between a published finding and a starting point.
+    /// </summary>
+    private string PresetNote => Population == RecruitmentPopulation.Goalkeeper
+        ? "La ponderation par defaut des gardiennes est un prereglage experimental, pas un resultat de these."
+        : "La ponderation par defaut reprend la table du memoire (§7.6).";
+
+    private static readonly string MaxText =
+        RecruitmentSearch.MaxWeight.ToString(CultureInfo.InvariantCulture);
+
+    private static readonly string StepText =
+        RecruitmentSearch.WeightStep.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The slider's own value, written invariantly because an HTML range input parses its
+    /// value with a decimal point whatever the machine's culture.
+    /// </summary>
+    private string ValueText(string code) =>
+        Weights.TryGetValue(code, out double weight)
+            ? weight.ToString(CultureInfo.InvariantCulture)
+            : "0";
+
+    private string Share(string code) =>
+        RecruitmentSearch.ShareText(RecruitmentSearch.NormalizedShare(Weights, code));
+
+    private static string SliderId(string code) =>
+        $"recruitment-weight-{code.ToLowerInvariant()}";
+
+    /// <summary>
+    /// Parsed invariantly, for the same reason the value is written invariantly.  A value
+    /// that does not parse leaves the table untouched rather than resetting that criterion
+    /// to zero, and the slider's own bounds are repeated here because the parsed number
+    /// comes from the browser and <c>WithWeight</c> rejects a negative one.
+    /// </summary>
+    private Task OnWeightChangedAsync(string code, ChangeEventArgs args)
+    {
+        string raw = args.Value?.ToString() ?? string.Empty;
+        if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed)
+            || !double.IsFinite(parsed))
+        {
+            return Task.CompletedTask;
+        }
+
+        double weight = Math.Clamp(parsed, 0.0, RecruitmentSearch.MaxWeight);
+        return EmitAsync(RecruitmentSearch.WithWeight(Weights, code, weight));
+    }
+
+    private Task ResetAsync() => EmitAsync(RecruitmentSearch.DefaultWeights(Population));
+
+    private Task EmitAsync(IReadOnlyDictionary<string, double> weights) =>
+        WeightsChanged.HasDelegate ? WeightsChanged.InvokeAsync(weights) : Task.CompletedTask;
+}

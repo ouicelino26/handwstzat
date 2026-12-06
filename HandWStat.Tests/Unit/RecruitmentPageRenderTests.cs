@@ -2,6 +2,7 @@ using System.Net;
 using AngleSharp.Dom;
 using Bunit;
 using HandWStat.Components.Pages;
+using HandWStat.Components.Shared;
 using HandWStat.Configuration;
 using HandWStat.Models.Contracts;
 using HandWStat.Models.Recruitment;
@@ -49,6 +50,25 @@ namespace HandWStat.Tests.Unit;
 //    name its tab.
 //  - Ready_CardButtonHighlights: the cards and the plot losing their link, which
 //    is what makes the 5 px markers usable without being controls.
+//  - NoValidClustering_SimilarityTab: the Similarite view routed behind the k
+//    trace, which would make a cohort that does not segment unsearchable — the
+//    ordinary reading of the current season, not an edge case.
+//  - Ready_SimilarityButtonSeedsTheReference: the Profils tab's hand-off lost,
+//    i.e. a jump that selects the tab but arrives with no reference player.
+//  - Ready_SearchTabRanksTheCohortAndRescoresOnlyOnAWeightChange: the §7.6
+//    invariance where the page owns it — the cohort scores memoised on the model
+//    and the weight table, so a criterion change cannot move a score while a
+//    weight change must.
+//  - NoKSurvivesTheGuard_SearchTabStillRanksAndDisablesTheProfileCriterion: the
+//    Recherche view routed behind the k trace, which would make a cohort that does
+//    not segment unrankable even though the score needs no segmentation; and the
+//    profile criterion silently ignored in that state instead of disabled and
+//    explained.
+//  - CohortTooSmallToSegment_RanksFromTheScoringFloorUpAndNotBelowIt: both sides of
+//    RecruitmentSearch.MinCohortForSearch — a gate one player lower ranks a cohort
+//    whose min-max says more about its size than about its players, and a gate one
+//    player higher keeps the tab shut on a cohort that is perfectly scorable. Both
+//    off-by-ones were run against this test and each fails exactly one of its cases.
 //
 // What bUnit cannot settle, and what therefore still needs a browser (Task 14):
 //  - computed styles, real focus order and contrast, responsive breakpoints,
@@ -322,12 +342,261 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         // Moving the selection moves the panel with it.
         await ClickAsync(cut, "nav[role=tablist] [role=tab]", index: 1);
         cut.WaitForAssertion(() => AssertTabWiring(cut, selected: 1), Settle);
+        Assert.Single(All(cut, "section.recruitment-similarity"));
         Assert.Contains(
-            "La joueuse de reference, la liste des voisines",
+            "Choisissez une joueuse de reference",
             cut.Find("div.recruitment-workspace__panel").TextContent,
             StringComparison.Ordinal);
         Assert.Empty(All(cut, "svg.recruitment-map__plot"));
     }
+
+    // ── Similarite: the hand-off, and the cohort that does not segment ───────
+
+    [Fact]
+    public async Task Page_Ready_SimilarityButtonOnACardSeedsTheReferencePlayer()
+    {
+        Arrange(responses: Load(Eligible(60)));
+
+        IRenderedComponent<Recruitment> cut = Render<Recruitment>();
+        cut.WaitForAssertion(() => AssertReading(cut, Reading.Ready), Settle);
+
+        const string selector =
+            "article.recruitment-card button[aria-label^=\"Lancer la recherche de similarite pour \"]";
+        const string prefix = "Lancer la recherche de similarite pour ";
+        string asked = All(cut, selector)[0].GetAttribute("aria-label")![prefix.Length..];
+        Assert.StartsWith("Player ", asked, StringComparison.Ordinal);
+
+        await ClickAsync(cut, selector);
+
+        // The jump selects the tab AND carries the player: a hand-off that only moved the
+        // selection would land on the "choose a reference" copy.
+        cut.WaitForAssertion(() => AssertTabWiring(cut, selected: 1), Settle);
+        Assert.Equal(
+            $"Joueuses proches de {asked}",
+            cut.Find("section.recruitment-similarity h3").TextContent.Trim());
+        Assert.Equal(
+            RecruitmentSimilarity.HighlightCount,
+            All(cut, "article.recruitment-similarity__card").Count);
+    }
+
+    [Fact]
+    public async Task Page_NoKSurvivesTheGuard_SimilarityTabStillSearchesWithoutTheProfileFilter()
+    {
+        Arrange(responses: Load(IdenticalWithOneOutlier(35)));
+
+        IRenderedComponent<Recruitment> cut = Render<Recruitment>();
+        cut.WaitForAssertion(() => AssertReading(cut, Reading.NoValidClustering), Settle);
+
+        await ClickAsync(cut, "nav[role=tablist] [role=tab]", index: 1);
+
+        // The k trace gives way to the search: ranking distances needs no segmentation,
+        // and playing-time coverage makes this the ordinary reading of the current season.
+        cut.WaitForAssertion(() => Assert.Single(All(cut, "section.recruitment-similarity")), Settle);
+        Assert.Empty(All(cut, "table.recruitment-k-trace"));
+
+        // One filter is gone, and the page says which and why.
+        IElement profileFilter = All(cut, "section.recruitment-similarity input[type=checkbox]")[0];
+        Assert.True(profileFilter.HasAttribute("disabled"));
+        Assert.Contains(
+            "Meme profil type",
+            cut.Find("p.recruitment-similarity__notice").TextContent,
+            StringComparison.Ordinal);
+
+        // The 35 eligible players are all pickable, and picking one searches.
+        Assert.Equal(36, All(cut, "select.recruitment-similarity__select option").Count);
+        await cut.InvokeAsync(() => cut.Find("select.recruitment-similarity__select").Change("1"));
+        cut.WaitForAssertion(
+            () => Assert.Equal(
+                RecruitmentSimilarity.HighlightCount,
+                All(cut, "article.recruitment-similarity__card").Count),
+            Settle);
+
+        // The k trace is still the Profils reading: the search did not replace it.
+        await ClickAsync(cut, "nav[role=tablist] [role=tab]", index: 0);
+        cut.WaitForAssertion(() => AssertReading(cut, Reading.NoValidClustering), Settle);
+    }
+
+    // ── Recherche: the criteria, the weights and the §7.6 invariance ─────────
+
+    [Fact]
+    public async Task Page_Ready_SearchTabRanksTheCohortAndRescoresOnlyOnAWeightChange()
+    {
+        Arrange(responses: Load(Eligible(60)));
+
+        IRenderedComponent<Recruitment> cut = Render<Recruitment>();
+        cut.WaitForAssertion(() => AssertReading(cut, Reading.Ready), Settle);
+
+        await ClickAsync(cut, "nav[role=tablist] [role=tab]", index: 2);
+        cut.WaitForAssertion(() => Assert.Single(All(cut, "section.recruitment-search")), Settle);
+        AssertTabWiring(cut, selected: 2);
+
+        // The Task 13 placeholder is gone, and the real ranking is on screen: the sixty
+        // eligible players pass with no criterion set, and the panel shows its top twelve.
+        Assert.DoesNotContain("tache 13", cut.Markup, StringComparison.Ordinal);
+        Assert.Equal(
+            RecruitmentSearch.DefaultTopN,
+            All(cut, "article.recruitment-search__card").Count);
+        Assert.Contains(
+            "60 joueuses passent les criteres",
+            cut.Find("p.recruitment-search__count").TextContent,
+            StringComparison.Ordinal);
+
+        string topScore = TopScore(cut);
+        var allScores = ScoreTexts(cut);
+
+        // §7.6 through the page: a criterion that cuts the cohort must not move a score.
+        // TOTAL_GOALS is a /60 count of roughly 2 to 13 here, so 6 removes a real share of
+        // the cohort — and the best candidate, who stays, keeps her exact score.
+        await cut.InvokeAsync(
+            () => cut.Find("input#recruitment-threshold-total_goals").Change("6"));
+        cut.WaitForAssertion(
+            () => Assert.DoesNotContain(
+                "60 joueuses passent les criteres",
+                cut.Find("p.recruitment-search__count").TextContent,
+                StringComparison.Ordinal),
+            Settle);
+
+        Assert.NotEmpty(All(cut, "article.recruitment-search__card"));
+        Assert.Equal(topScore, TopScore(cut));
+
+        // A weight change is the one thing that does rescore: the share next to the slider
+        // moves, and so do the scores.
+        await cut.InvokeAsync(
+            () => cut.Find("input#recruitment-weight-total_goals").Change("0.5"));
+        cut.WaitForAssertion(() => Assert.NotEqual(allScores, ScoreTexts(cut)), Settle);
+        Assert.Equal(
+            RecruitmentSearch.ShareText(0.5 / (0.90 + 0.25)),
+            All(cut, "li.recruitment-weights__row span.recruitment-weights__share")[^2]
+                .TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task Page_NoKSurvivesTheGuard_SearchTabStillRanksAndDisablesTheProfileCriterion()
+    {
+        Arrange(responses: Load(IdenticalWithOneOutlier(35)));
+
+        IRenderedComponent<Recruitment> cut = Render<Recruitment>();
+
+        // The k trace is this page's own proof that KSelection.K came back null over a
+        // cohort of 35: PageState reads NoValidClustering for nothing else.
+        cut.WaitForAssertion(() => AssertReading(cut, Reading.NoValidClustering), Settle);
+        Assert.Equal("35", Metric(cut, "Eligibles"));
+
+        await ClickAsync(cut, "nav[role=tablist] [role=tab]", index: 2);
+
+        // The k trace gives way to the ranking: the compatibility score is a weighted
+        // min-max over the cohort and needs no segmentation whatsoever, so trapping this
+        // panel behind a valid clustering left two of the three tabs dead on the cohorts
+        // the current season actually produces.
+        cut.WaitForAssertion(() => Assert.Single(All(cut, "section.recruitment-search")), Settle);
+        Assert.Empty(All(cut, "table.recruitment-k-trace"));
+        AssertTabWiring(cut, selected: 2);
+        Assert.Contains(
+            "35 joueuses passent les criteres",
+            cut.Find("p.recruitment-search__count").TextContent,
+            StringComparison.Ordinal);
+        Assert.Equal(
+            RecruitmentSearch.DefaultTopN,
+            All(cut, "article.recruitment-search__card").Count);
+
+        // The one criterion that needs the clustering is DISABLED and explained, never
+        // silently ignored: the select is disabled, it offers no profile to choose, and it
+        // points at the paragraph that says why.
+        IElement profile = cut.Find("select#recruitment-search-cluster");
+        Assert.True(profile.HasAttribute("disabled"));
+        Assert.Equal("recruitment-search-cluster-off", profile.GetAttribute("aria-describedby"));
+        Assert.Equal(
+            new[] { "Tous les profils" },
+            profile.QuerySelectorAll("option").Select(option => option.TextContent.Trim()));
+        Assert.Contains(
+            "critere est desactive",
+            cut.Find("p#recruitment-search-cluster-off").TextContent,
+            StringComparison.Ordinal);
+
+        // The other criteria keep working here, and so does §7.6: the outlier is the only
+        // player over 6 goals /60, and cutting the other 34 away leaves her score where it
+        // was — a score recomputed over the filtered subset would move it.
+        string outlier = ScoreOf(cut, "Player 35");
+        await cut.InvokeAsync(
+            () => cut.Find("input#recruitment-threshold-total_goals").Change("6"));
+        cut.WaitForAssertion(
+            () => Assert.Contains(
+                "1 joueuses passent les criteres",
+                cut.Find("p.recruitment-search__count").TextContent,
+                StringComparison.Ordinal),
+            Settle);
+        Assert.Equal(outlier, ScoreOf(cut, "Player 35"));
+
+        // And the k trace is still the Profils reading: the ranking did not replace it.
+        await ClickAsync(cut, "nav[role=tablist] [role=tab]", index: 0);
+        cut.WaitForAssertion(() => AssertReading(cut, Reading.NoValidClustering), Settle);
+    }
+
+    [Theory]
+    [InlineData(RecruitmentSearch.MinCohortForSearch - 1, false)]
+    [InlineData(RecruitmentSearch.MinCohortForSearch, true)]
+    public async Task Page_CohortTooSmallToSegment_RanksFromTheScoringFloorUpAndNotBelowIt(
+        int eligible, bool ranks)
+    {
+        Arrange(responses: Load(Eligible(eligible)));
+
+        IRenderedComponent<Recruitment> cut = Render<Recruitment>();
+
+        // Both cohorts are far under the clustering floor, so both read CohortTooSmall and
+        // the only difference between the two cases is the scoring floor.
+        cut.WaitForAssertion(() => AssertReading(cut, Reading.CohortTooSmall), Settle);
+
+        await ClickAsync(cut, "nav[role=tablist] [role=tab]", index: 2);
+        cut.WaitForAssertion(() => AssertTabWiring(cut, selected: 2), Settle);
+
+        if (ranks)
+        {
+            cut.WaitForAssertion(() => Assert.Single(All(cut, "section.recruitment-search")), Settle);
+            Assert.Contains(
+                $"{eligible} joueuses passent les criteres",
+                cut.Find("p.recruitment-search__count").TextContent,
+                StringComparison.Ordinal);
+
+            // The cohort card gave the panel up to the ranking.
+            Assert.DoesNotContain(
+                ", il en faut ",
+                cut.Find("div.recruitment-workspace__panel").TextContent,
+                StringComparison.Ordinal);
+        }
+        else
+        {
+            // One player short of the floor: a min-max over that handful of rows would
+            // rank the size of the cohort rather than the players, so the state card keeps
+            // the panel.
+            Assert.Empty(All(cut, "section.recruitment-search"));
+            Assert.Contains(
+                $"{eligible} joueuses eligibles sur {eligible}, il en faut ",
+                cut.Find("div.recruitment-workspace__panel").TextContent,
+                StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>Score of the first candidate of the Recherche ranking, as written.</summary>
+    private static string TopScore(IRenderedComponent<Recruitment> cut) =>
+        All(cut, "article.recruitment-search__card p.recruitment-search__score strong")[0]
+            .TextContent.Trim();
+
+    /// <summary>
+    /// Score of the Recherche candidate named <paramref name="playerName"/>, as written.
+    /// Read by name rather than by rank so that it still names the same player after a
+    /// criterion has changed the ranking around her.
+    /// </summary>
+    private static string ScoreOf(IRenderedComponent<Recruitment> cut, string playerName) =>
+        Assert.Single(
+            All(cut, "article.recruitment-search__card"),
+            card => card.QuerySelector("h4")!.TextContent.Trim() == playerName)
+            .QuerySelector("p.recruitment-search__score strong")!
+            .TextContent.Trim();
+
+    private static List<string> ScoreTexts(IRenderedComponent<Recruitment> cut) =>
+        All(cut, "article.recruitment-search__card p.recruitment-search__score strong")
+            .Select(score => score.TextContent.Trim())
+            .ToList();
 
     [Fact]
     public async Task Page_Ready_HighlightingAProfileFromItsCardFiltersThePlot()
@@ -399,7 +668,11 @@ public sealed class RecruitmentPageRenderTests : BunitContext
                     text.Contains("Basculer en /match", StringComparison.Ordinal),
                 Reading.CohortTooSmall => text.Contains(", il en faut ", StringComparison.Ordinal),
                 Reading.NoValidClustering => All(cut, "table.recruitment-k-trace").Count > 0,
-                _ => All(cut, "div.recruitment-profiles__cards, section.studio-state[data-state=neutral]").Count > 0
+
+                // Ready is read off the Profils body, which is the tab the page opens on.
+                // A test that has moved the selection asserts on the selected sub-tab
+                // itself rather than through this marker.
+                _ => All(cut, "div.recruitment-profiles__cards").Count > 0
             })
             .ToList();
 
@@ -537,6 +810,32 @@ public sealed class RecruitmentPageRenderTests : BunitContext
                 return player;
             })
             .ToList();
+
+    /// <summary>
+    /// <see cref="Identical"/> with the last player made an outlier on every feature, so
+    /// the cohort holds exactly two distinct points: no k of 3..8 can fill its clusters,
+    /// and every one of them is rejected.  Unlike <see cref="Identical"/>, the standardised
+    /// vectors are NOT all zero — the outlier moves the mean and gives each feature a
+    /// spread — so cosine distances are defined and the similarity search has something to
+    /// rank.  That is the difference this fixture exists for.
+    /// </summary>
+    private static List<PlayerGlobalStatsDto> IdenticalWithOneOutlier(int count)
+    {
+        List<PlayerGlobalStatsDto> players = Identical(count);
+
+        PlayerGlobalStatsDto outlier = players[^1];
+        outlier.GoalCount = 120;
+        outlier.PenaltyGoalCount = 40;
+        outlier.TotalGoals = 160;
+        outlier.AssistCount = 1;
+        outlier.InterceptionCount = 90;
+        outlier.TurnoverCount = 1;
+        outlier.SanctionCount = 0;
+        outlier.OpenShotAttempts = 200;
+        outlier.ShotAttempts = 240;
+
+        return players;
+    }
 
     private static PlayerGlobalStatsDto Field(int id, int group) => new()
     {

@@ -1,0 +1,401 @@
+@using System.Globalization
+@using HandWStat.Models.Contracts
+@using HandWStat.Models.Recruitment
+
+@* ─────────────────────────────────────────────────────────────────────────────
+   Similarite sub-tab: a reference player, three filters, and the cohort ranked
+   by statistical resemblance to her.
+
+   Parameter-driven, per Ruling 10-B: this component inherits nothing, injects
+   nothing and loads nothing.  The page owns the one model load, the reference
+   player and the filters; everything shown here comes from
+   RecruitmentSimilarity, which is where the logic is tested.
+
+   What the percentage is, and what it is not: it is an index derived from the
+   cosine distance between two standardised feature vectors, on a [0, 100] scale.
+   Every place it appears is labelled "indice de similarite statistique".  It
+   measures resemblance of recorded production and predicts no sporting outcome,
+   so it is never presented as a chance of succeeding anywhere.
+
+   Accessibility:
+    - This section's heading is an h3: the page's h1 is the scene heading and the
+      h2 is the cohort bar's scope heading (RecruitmentCohortBar.razor:24), which
+      the page renders in every authenticated state, so the panel runs
+      h1 -> h2 -> h3 -> h4 with no skipped level.
+    - The filters are ordinary checkboxes with their own labels, and the profile
+      filter carries aria-describedby to the paragraph that says why it is off
+      when the cohort has no clustering.
+    - The result reading — the neighbour count, or the sentence that explains an
+      empty one — is a role="status", so it is a live region and not a paragraph
+      that a filter change rewrites silently.
+    - Player and team names come from the API and are never trusted: each is
+      written as element content or as an attribute value, so Razor's encoder
+      handles it, and none is ever injected as markup.
+   ───────────────────────────────────────────────────────────────────────────── *@
+
+@if (Panel.State == SimilarityPanelState.CohortTooSmall)
+{
+    <StateCard Kicker="Similarite indisponible"
+               Title="@TooSmallTitle"
+               Message="Sous ce plancher, classer les joueuses les unes par rapport aux autres n'apprend rien. Elargissez le perimetre, changez de normalisation ou passez au prereglage Large."
+               Tone="empty"
+               CssClass="recruitment-workspace__state" />
+}
+else
+{
+    <section class="recruitment-similarity" aria-labelledby="recruitment-similarity-heading">
+        <header class="recruitment-similarity__head">
+            <p class="section-kicker">Joueuses proches</p>
+            <h3 id="recruitment-similarity-heading">@Heading</h3>
+            <p class="recruitment-similarity__note">
+                L'indice de similarite statistique compare les profils standardises des
+                @Panel.EligibleCount joueuses eligibles. Il mesure une ressemblance entre
+                productions enregistrees, et ne prevoit aucun resultat sportif.
+            </p>
+        </header>
+
+        <div class="recruitment-similarity__controls">
+            <div class="recruitment-similarity__picker">
+                <label for="recruitment-similarity-reference">Joueuse de reference</label>
+                <select id="recruitment-similarity-reference"
+                        class="recruitment-similarity__select"
+                        @onchange="OnReferenceChangedAsync">
+                    <option value="" selected="@(Panel.Reference is null)">Choisir une joueuse</option>
+                    @foreach (SimilarityPlayer player in Panel.Selectable)
+                    {
+                        <option value="@player.PlayerId"
+                                selected="@(Panel.Reference?.PlayerId == player.PlayerId)">
+                            @OptionLabel(player)
+                        </option>
+                    }
+                </select>
+            </div>
+
+            <fieldset class="recruitment-similarity__filters">
+                <legend>Restreindre les candidates</legend>
+
+                <label class="recruitment-similarity__filter">
+                    <input type="checkbox"
+                           checked="@Panel.EffectiveFilters.SameProfile"
+                           disabled="@(!Panel.IsProfileFilterAvailable)"
+                           aria-describedby="@(Panel.IsProfileFilterAvailable ? null : "recruitment-similarity-profile-off")"
+                           @onchange="OnSameProfileChangedAsync" />
+                    <span>Meme profil type</span>
+                </label>
+
+                <label class="recruitment-similarity__filter">
+                    <input type="checkbox"
+                           checked="@Panel.EffectiveFilters.SamePosition"
+                           @onchange="OnSamePositionChangedAsync" />
+                    <span>Meme poste</span>
+                </label>
+
+                <label class="recruitment-similarity__filter">
+                    <input type="checkbox"
+                           checked="@Panel.EffectiveFilters.ExcludeSameTeam"
+                           @onchange="OnExcludeSameTeamChangedAsync" />
+                    <span>Exclure les coequipieres</span>
+                </label>
+            </fieldset>
+        </div>
+
+        @* Playing-time coverage is 99.5 % for season 2024-2025 but 4.1 % for 2025-2026, so
+           a cohort with no valid k is the ordinary reading of the current season and not an
+           edge case.  Only this one filter goes away with the clustering: the distances the
+           search ranks on do not depend on it. *@
+        @if (!Panel.IsProfileFilterAvailable)
+        {
+            <p class="recruitment-similarity__notice" id="recruitment-similarity-profile-off">
+                Cette cohorte ne porte aucun profil type exploitable, donc le filtre
+                <strong>Meme profil type</strong> est desactive. La recherche de joueuses
+                proches continue : elle compare des distances entre profils standardises,
+                qui n'ont pas besoin d'une segmentation.
+            </p>
+        }
+
+        @if (Panel.State == SimilarityPanelState.NoReference)
+        {
+            <p class="recruitment-similarity__empty" role="status">
+                Choisissez une joueuse de reference dans la liste ci-dessus, ou lancez une
+                similarite depuis une carte de profil de l'onglet Profils.
+            </p>
+        }
+        else if (Panel.State == SimilarityPanelState.NoNeighbor)
+        {
+            <p class="recruitment-similarity__empty" role="status">
+                Aucune candidate ne passe les filtres retenus pour
+                <strong>@Panel.Reference!.Name</strong>. Retirez un filtre pour elargir la
+                recherche.
+            </p>
+        }
+        else
+        {
+            <p class="recruitment-similarity__count" role="status">@CountText</p>
+
+            <ol class="recruitment-similarity__top">
+                @foreach (SimilarityNeighborRow row in Panel.Highlighted)
+                {
+                    <li>
+                        <article class="recruitment-similarity__card @(row.Player.IsHighlightTeam ? "is-followed" : string.Empty)">
+                            <header class="recruitment-similarity__card-head">
+                                <span class="recruitment-similarity__rank" aria-hidden="true">@row.Rank</span>
+                                <div class="recruitment-similarity__identity">
+                                    <h4>@row.Player.Name</h4>
+                                    <p class="recruitment-similarity__meta">
+                                        @TeamOf(row.Player) &middot; @PositionOf(row.Player) &middot; @ProfileOf(row)
+                                    </p>
+                                </div>
+                            </header>
+
+                            <p class="recruitment-similarity__index">
+                                <strong>@RecruitmentSimilarity.Index(row.SimilarityIndex)</strong>
+                                <span class="recruitment-similarity__index-label">
+                                    indice de similarite statistique
+                                </span>
+                            </p>
+
+                            @if (row.TopDifferences.Count > 0)
+                            {
+                                <p class="recruitment-similarity__hint">
+                                    Principaux ecarts, en ecarts-types de la cohorte. Un signe +
+                                    signifie au-dessus de @Panel.Reference!.Name sur cet indicateur.
+                                </p>
+                                <ul class="recruitment-similarity__gaps">
+                                    @foreach (SimilarityDifference gap in row.TopDifferences)
+                                    {
+                                        <li>
+                                            <span class="recruitment-similarity__gap-label">@gap.Label</span>
+                                            <strong class="recruitment-similarity__gap-delta @(gap.Delta < 0 ? "is-negative" : string.Empty)">
+                                                @RecruitmentSimilarity.Gap(gap.Delta)
+                                            </strong>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+
+                            <div class="recruitment-similarity__actions">
+                                <a class="ghost-button recruitment-similarity__action"
+                                   aria-label="@DetailLabel(row.Player)"
+                                   href="@DetailHref(row.Player)">Detail</a>
+                                <button type="button"
+                                        class="ghost-button recruitment-similarity__action"
+                                        aria-label="@ReferenceLabel(row.Player)"
+                                        @onclick="() => EmitReferenceAsync(row.Player.PlayerId)">
+                                    Prendre comme reference
+                                </button>
+                            </div>
+                        </article>
+                    </li>
+                }
+            </ol>
+
+            @if (Panel.Others.Count > 0)
+            {
+                <details class="recruitment-similarity__more">
+                    <summary>Explorer les @Panel.Others.Count joueuses suivantes</summary>
+                    <table class="recruitment-similarity__table">
+                        <caption>
+                            Suite du classement, par indice de similarite statistique decroissant.
+                        </caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Rang</th>
+                                <th scope="col">Joueuse</th>
+                                <th scope="col">Equipe</th>
+                                <th scope="col">Poste</th>
+                                <th scope="col">Profil type</th>
+                                <th scope="col">Indice</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (SimilarityNeighborRow row in Panel.Others)
+                            {
+                                <tr class="@(row.Player.IsHighlightTeam ? "is-followed" : string.Empty)">
+                                    <th scope="row">@row.Rank</th>
+                                    <td>@row.Player.Name</td>
+                                    <td>@TeamOf(row.Player)</td>
+                                    <td>@PositionOf(row.Player)</td>
+                                    <td>@ProfileOf(row)</td>
+                                    <td>@RecruitmentSimilarity.Index(row.SimilarityIndex)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </details>
+            }
+        }
+
+        @if (FollowedCount > 0)
+        {
+            <p class="recruitment-similarity__note">
+                @FollowedCount joueuses de <strong>@FollowedTeamLabel</strong> figurent dans ce
+                classement et portent un lisere. L'equipe suivie ne reduit pas la cohorte.
+            </p>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Trained model, owned and loaded by the page.  Null, or a cohort under
+    /// <c>RecruitmentSimilarity.MinCohortForSimilarity</c>, renders the state card above.
+    /// A null <c>KSelection.K</c> does NOT: the search works without a clustering.
+    /// </summary>
+    [Parameter] public RecruitmentModel? Model { get; set; }
+
+    /// <summary>
+    /// Identity of the cohort rows, keyed by PlayerId.  Names and teams are read here, and
+    /// so are the position and the team the two identity filters compare on.
+    /// </summary>
+    [Parameter] public IReadOnlyDictionary<int, PlayerGlobalStatsDto> PlayerDirectory { get; set; } =
+        RecruitmentProfilesView.EmptyDirectory;
+
+    /// <summary>Team selected in the global scope. It marks players; it never filters them.</summary>
+    [Parameter] public int? HighlightTeamId { get; set; }
+
+    /// <summary>
+    /// Name of that team when the scope has one.  Label only: the note below is gated on
+    /// the marked players actually being in the ranking, never on this name, because the
+    /// scope can carry a team id whose name it could not resolve.
+    /// </summary>
+    [Parameter] public string? HighlightTeamName { get; set; }
+
+    /// <summary>
+    /// Reference player, owned by the page — which seeds it from the Profils tab's
+    /// similarity button.  Null is "none chosen".
+    /// </summary>
+    [Parameter] public int? ReferencePlayerId { get; set; }
+
+    /// <summary>Raised when the user picks another reference; the page owns the choice.</summary>
+    [Parameter] public EventCallback<int?> ReferencePlayerIdChanged { get; set; }
+
+    /// <summary>The three filters, owned by the page.</summary>
+    [Parameter] public SimilarityFilters Filters { get; set; } = SimilarityFilters.None;
+
+    /// <summary>Raised with the whole filter set whenever one of the three is toggled.</summary>
+    [Parameter] public EventCallback<SimilarityFilters> FiltersChanged { get; set; }
+
+    private SimilarityPanelModel Panel { get; set; } = RecruitmentSimilarity.BuildPanel(
+        null, null, null, SimilarityFilters.None, null, RecruitmentSimilarity.DefaultTopN);
+
+    // What Panel was built from.  BuildPanel ranks the whole cohort and computes the z
+    // gaps of every neighbour it returns, so it is kept until one of its inputs actually
+    // changes; a re-render that moved none of them rebuilds nothing.
+    private RecruitmentModel? _builtFromModel;
+    private IReadOnlyDictionary<int, PlayerGlobalStatsDto>? _builtFromDirectory;
+    private int? _builtFromHighlightTeamId;
+    private int? _builtFromReference;
+    private SimilarityFilters? _builtFromFilters;
+
+    protected override void OnParametersSet()
+    {
+        if (_builtFromFilters is not null
+            && ReferenceEquals(Model, _builtFromModel)
+            && ReferenceEquals(PlayerDirectory, _builtFromDirectory)
+            && _builtFromHighlightTeamId == HighlightTeamId
+            && _builtFromReference == ReferencePlayerId
+            && _builtFromFilters == Filters)
+        {
+            return;
+        }
+
+        _builtFromModel = Model;
+        _builtFromDirectory = PlayerDirectory;
+        _builtFromHighlightTeamId = HighlightTeamId;
+        _builtFromReference = ReferencePlayerId;
+        _builtFromFilters = Filters;
+
+        Panel = RecruitmentSimilarity.BuildPanel(
+            Model,
+            PlayerDirectory,
+            ReferencePlayerId,
+            Filters,
+            HighlightTeamId,
+            RecruitmentSimilarity.DefaultTopN);
+    }
+
+    private string TooSmallTitle =>
+        $"{Panel.EligibleCount} joueuses eligibles, il en faut {RecruitmentSimilarity.MinCohortForSimilarity}";
+
+    private string Heading => Panel.Reference is { } reference
+        ? $"Joueuses proches de {reference.Name}"
+        : "Rechercher les joueuses proches d'une reference";
+
+    private string CountText =>
+        $"{Panel.Highlighted.Count + Panel.Others.Count} joueuses classees, "
+        + $"dont {Panel.Highlighted.Count} mises en avant.";
+
+    /// <summary>
+    /// Players of the followed team in the ranking.  Counted from the marked rows
+    /// themselves, which come from <c>HighlightTeamId</c>, so the note below never depends
+    /// on a team name the scope may not have resolved.
+    /// </summary>
+    private int FollowedCount =>
+        Panel.Highlighted.Count(row => row.Player.IsHighlightTeam)
+        + Panel.Others.Count(row => row.Player.IsHighlightTeam);
+
+    private string FollowedTeamLabel =>
+        string.IsNullOrWhiteSpace(HighlightTeamName) ? "l'equipe suivie" : HighlightTeamName!;
+
+    private static string TeamOf(SimilarityPlayer player) =>
+        string.IsNullOrWhiteSpace(player.TeamName) ? "Equipe non renseignee" : player.TeamName!;
+
+    private static string PositionOf(SimilarityPlayer player) =>
+        string.IsNullOrWhiteSpace(player.PositionName) ? "Poste non renseigne" : player.PositionName!;
+
+    private static string ProfileOf(SimilarityNeighborRow row) =>
+        string.IsNullOrWhiteSpace(row.ProfileName) ? "Aucun profil type" : row.ProfileName!;
+
+    private static string OptionLabel(SimilarityPlayer player) =>
+        string.IsNullOrWhiteSpace(player.TeamName)
+            ? player.Name
+            : $"{player.Name} — {player.TeamName}";
+
+    private static string DetailHref(SimilarityPlayer player) =>
+        $"/players?playerId={player.PlayerId}";
+
+    // Both accessible names START with the control's visible text, so naming the player
+    // tells three otherwise identical "Detail" links apart without breaking WCAG 2.5.3
+    // (Label in Name) for anyone driving the page by voice.
+    private static string DetailLabel(SimilarityPlayer player) =>
+        $"Detail de {player.Name}";
+
+    private static string ReferenceLabel(SimilarityPlayer player) =>
+        $"Prendre comme reference : {player.Name}";
+
+    /// <summary>
+    /// Parsed invariantly because the option values are written from an int with no
+    /// grouping, and the empty option carries the empty string — which reads as "no
+    /// reference" and not as 0.
+    /// </summary>
+    private Task OnReferenceChangedAsync(ChangeEventArgs args)
+    {
+        string raw = args.Value?.ToString() ?? string.Empty;
+        int? playerId = int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+            ? parsed
+            : null;
+
+        return EmitReferenceAsync(playerId);
+    }
+
+    private Task EmitReferenceAsync(int? playerId) =>
+        ReferencePlayerIdChanged.HasDelegate
+            ? ReferencePlayerIdChanged.InvokeAsync(playerId)
+            : Task.CompletedTask;
+
+    // The three toggles emit from EffectiveFilters, not from the requested Filters, so the
+    // set that goes back to the page is the one the checkboxes show: a profile filter that
+    // was dropped for the lack of a clustering stays dropped instead of coming back on the
+    // next unrelated toggle.
+    private Task OnSameProfileChangedAsync(ChangeEventArgs args) =>
+        EmitFiltersAsync(Panel.EffectiveFilters with { SameProfile = args.Value is true });
+
+    private Task OnSamePositionChangedAsync(ChangeEventArgs args) =>
+        EmitFiltersAsync(Panel.EffectiveFilters with { SamePosition = args.Value is true });
+
+    private Task OnExcludeSameTeamChangedAsync(ChangeEventArgs args) =>
+        EmitFiltersAsync(Panel.EffectiveFilters with { ExcludeSameTeam = args.Value is true });
+
+    private Task EmitFiltersAsync(SimilarityFilters filters) =>
+        FiltersChanged.HasDelegate ? FiltersChanged.InvokeAsync(filters) : Task.CompletedTask;
+}

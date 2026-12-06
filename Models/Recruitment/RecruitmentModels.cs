@@ -14,7 +14,10 @@ namespace HandWStat.Models.Recruitment;
 //    total weight), while clustering ignores them (§6.5 of the spec).
 //    StandardScaler.Fit receives only the clustered feature codes.
 //  - RecruitmentModel.Profiles is empty when KSelection.K is null — this is the
-//    legitimate "no valid clustering" state; KNN similarity still works.
+//    legitimate "no valid clustering" state; KNN similarity and the weighted
+//    compatibility score both still work, since neither reads a cluster.
+//    RecruitmentModel.HasUsableClustering is the single predicate for "may a
+//    caller name a group", which is what that state takes away.
 //  - RecruitmentCohort.TimeCoverage is double? under the same rule: null when the
 //    population has no played match to divide by (an empty population always), so a
 //    UI renders "n/a" and not "0 % de couverture temporelle". The per-row
@@ -84,4 +87,27 @@ public sealed record RecruitmentModel(
     ScaledMatrix Scaled,
     KSelection KSelection,
     IReadOnlyList<ClusterProfile> Profiles,
-    int[] ClusterOfRow);
+    int[] ClusterOfRow)
+{
+    /// <summary>
+    /// True when this model carries a clustering a caller can name a group with: a selected
+    /// <c>KSelection.K</c>, at least one profile, and a <c>ClusterOfRow</c> that lines up
+    /// with the eligible rows it indexes.
+    /// <para>
+    /// It lives on the model rather than in a view because both the Similarite and the
+    /// Recherche sub-tabs gate one filter on it — "meme profil type" and the profile
+    /// criterion — and two copies of the predicate would drift. Every other part of those
+    /// two views works without it: ranking cosine distances and min-maxing weighted
+    /// features need no segmentation.
+    /// </para>
+    /// <para>
+    /// A false reading is legitimate, not an error: with playing-time coverage at 4.1 % for
+    /// season 2025-2026 a cohort that does not segment is the ordinary reading of the
+    /// current season.
+    /// </para>
+    /// </summary>
+    public bool HasUsableClustering =>
+        KSelection.K is not null
+        && Profiles.Count > 0
+        && ClusterOfRow.Length == Cohort.Eligible.Count;
+}

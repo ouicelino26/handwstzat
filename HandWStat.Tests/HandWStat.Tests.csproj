@@ -116,6 +116,8 @@
     <Compile Include="..\Services\Recruitment\RecruitmentModelService.cs" Link="Services\Recruitment\RecruitmentModelService.cs" />
     <Compile Include="..\Components\Shared\RecruitmentPlotAxes.cs" Link="Components\Shared\RecruitmentPlotAxes.cs" />
     <Compile Include="..\Components\Shared\RecruitmentProfilesView.cs" Link="Components\Shared\RecruitmentProfilesView.cs" />
+    <Compile Include="..\Components\Shared\RecruitmentSimilarityView.cs" Link="Components\Shared\RecruitmentSimilarityView.cs" />
+    <Compile Include="..\Components\Shared\RecruitmentSearchView.cs" Link="Components\Shared\RecruitmentSearchView.cs" />
     <Compile Include="..\Components\Shared\RecruitmentCohortFormat.cs" Link="Components\Shared\RecruitmentCohortFormat.cs" />
     <Compile Include="..\Components\Shared\BusyUiHelper.cs" Link="Components\Shared\BusyUiHelper.cs" />
     <Compile Include="..\Components\Pages\Recruitment.razor.cs" Link="Components\Pages\Recruitment.razor.cs" />
@@ -147,7 +149,14 @@
     <RazorComponent Include="..\Components\Shared\RecruitmentCohortBar.razor" Link="Components\Shared\RecruitmentCohortBar.razor" />
     <RazorComponent Include="..\Components\Shared\RecruitmentClusterMap.razor" Link="Components\Shared\RecruitmentClusterMap.razor" />
     <RazorComponent Include="..\Components\Shared\RecruitmentClusterCard.razor" Link="Components\Shared\RecruitmentClusterCard.razor" />
+
+    <!-- Task 12: the Similarite sub-tab. -->
+    <RazorComponent Include="..\Components\Shared\RecruitmentSimilarityPanel.razor" Link="Components\Shared\RecruitmentSimilarityPanel.razor" />
     <RazorComponent Include="..\Components\Shared\MultiChipFilter.razor" Link="Components\Shared\MultiChipFilter.razor" />
+
+    <!-- Task 13: the Recherche sub-tab and its weight editor. -->
+    <RazorComponent Include="..\Components\Shared\RecruitmentSearchPanel.razor" Link="Components\Shared\RecruitmentSearchPanel.razor" />
+    <RazorComponent Include="..\Components\Shared\RecruitmentWeightEditor.razor" Link="Components\Shared\RecruitmentWeightEditor.razor" />
     <RazorComponent Include="..\Components\Pages\Recruitment.razor" Link="Components\Pages\Recruitment.razor" />
   </ItemGroup>
 

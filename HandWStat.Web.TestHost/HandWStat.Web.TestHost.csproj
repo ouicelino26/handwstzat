@@ -44,9 +44,19 @@
                     Exclude="..\HandWStat.Tests\**;..\HandWStat.Web.TestHost\**;..\.claude\**" />
   </ItemGroup>
 
-  <!-- ── Scoped CSS isolation files (keeps component styles working in preview) -->
+  <!-- ── Scoped CSS (*.razor.css) from HandWStat ───────────────────────────────
+       The Razor SDK's default ScopedCssInput glob is relative to this project, so
+       without this item NONE of the 32 component stylesheets reach the bundle:
+       App.razor requests HandWStat.Web.TestHost.styles.css, the build never emits
+       it, and every component renders with its scoped rules missing while the
+       global wwwroot/app.css still applies — a silently half-styled page.
+       The Link must mirror the RazorComponent Link above so the SDK pairs each
+       stylesheet with its component and stamps the matching b-* scope.
+
+       Merge note: the filters effort had written this as ScopedCssFiles, which is
+       not an SDK item name and therefore did nothing. ScopedCssInput is correct. -->
   <ItemGroup>
-    <ScopedCssFiles Include="..\Components\**\*.razor.css"
+    <ScopedCssInput Include="..\Components\**\*.razor.css"
                     Link="Components\%(RecursiveDir)%(Filename)%(Extension)"
                     Exclude="..\HandWStat.Tests\**;..\HandWStat.Web.TestHost\**;..\.claude\**" />
   </ItemGroup>
