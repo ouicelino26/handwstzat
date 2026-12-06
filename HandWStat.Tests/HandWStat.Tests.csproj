@@ -102,6 +102,7 @@
     <Compile Include="..\Services\Analytics\MatchAnalyticsBuilder.cs" Link="Services\Analytics\MatchAnalyticsBuilder.cs" />
     <Compile Include="..\Services\Analytics\BackendQualityHelper.cs" Link="Services\Analytics\BackendQualityHelper.cs" />
     <Compile Include="..\Models\Analytics\ChipFilterModel.cs" Link="Models\Analytics\ChipFilterModel.cs" />
+    <Compile Include="..\Models\Analytics\ScopeChipOptions.cs" Link="Models\Analytics\ScopeChipOptions.cs" />
     <Compile Include="..\Models\Recruitment\RecruitmentModels.cs" Link="Models\Recruitment\RecruitmentModels.cs" />
     <Compile Include="..\Services\Recruitment\RecruitmentFeatureSet.cs" Link="Services\Recruitment\RecruitmentFeatureSet.cs" />
     <Compile Include="..\Services\Recruitment\StandardScaler.cs" Link="Services\Recruitment\StandardScaler.cs" />

@@ -415,49 +415,157 @@ public class MultiSelectFilterTests
 
     // ── Task 13a: the shared scope survives a page that lacks the dimension ──
 
+    private static AnalysisScopeSnapshot FullScope() => new(
+        [1], ["LBE"], [5], ["ALBI"], [3], ["2025-2026"], ["J4"], ["2026-01", "2026-02"]);
+
     [Fact]
-    public void GlobalScope_PageWithoutMonths_PassesAnExistingMonthSelectionThrough()
+    public void PublishOwned_PageWithoutMonths_PassesAnExistingMonthSelectionThrough()
     {
-        // Players and Teams own the month dimension; Matches, Compare and the dashboard
-        // have no month group. Those three publish the whole snapshot on every scope
-        // change, so for a dimension they do not own they must forward what is already
-        // there. Publishing [] instead would wipe a month selection the moment the reader
-        // touched any filter on another page — with nothing on screen to explain it.
+        // Players, Teams and PositionProfiles own the month dimension; Matches, Compare
+        // and the dashboard have no month group. A page publishes the whole snapshot on
+        // every scope change, so for a dimension it does not own it must forward what is
+        // already there — otherwise a month selection is wiped the moment the reader
+        // touches any filter on another page, with nothing on screen to explain it.
+        //
+        // The forwarding is PublishOwned's: the caller names only what it owns, so this
+        // asserts the helper's behaviour rather than re-implementing it here.
         var service = new AnalysisScopeService();
+        service.Update(FullScope());
 
-        // A month-owning page publishes two months.
-        service.Update(new AnalysisScopeSnapshot(
-            [1], ["LBE"], [5], ["ALBI"], [3], ["2025-2026"], [], ["2026-01", "2026-02"]));
-
-        // A page without a month group now changes the season. It owns competition, team,
-        // season and day, and forwards position and month from the current snapshot.
-        var current = service.Current;
-        service.Update(new AnalysisScopeSnapshot(
-            [1], ["LBE"], [5], ["ALBI"],
-            [.. current.PositionIds],
-            ["2024-2025"],
-            [],
-            [.. current.Months]));
+        // A page without a month or position group changes the season.
+        service.PublishOwned(
+            competitions: ([1], ["LBE"]),
+            teams:        ([5], ["ALBI"]),
+            seasons:      ["2024-2025"],
+            days:         []);
 
         Assert.Equal(["2026-01", "2026-02"], service.Current.Months);
         Assert.Equal([3], service.Current.PositionIds);
         Assert.Equal(["2024-2025"], service.Current.Seasons);
+        Assert.Empty(service.Current.Days);
+    }
+
+    [Fact]
+    public void WithOwned_OmittingEveryDimension_ChangesNothing()
+    {
+        var before = FullScope();
+
+        var after = before.WithOwned();
+
+        Assert.Equal(before.CompetitionIds, after.CompetitionIds);
+        Assert.Equal(before.CompetitionNames, after.CompetitionNames);
+        Assert.Equal(before.TeamIds, after.TeamIds);
+        Assert.Equal(before.TeamNames, after.TeamNames);
+        Assert.Equal(before.PositionIds, after.PositionIds);
+        Assert.Equal(before.Seasons, after.Seasons);
+        Assert.Equal(before.Days, after.Days);
+        Assert.Equal(before.Months, after.Months);
+    }
+
+    [Fact]
+    public void WithOwned_OwnedAndEmpty_ClearsThatDimensionOnly()
+    {
+        // Empty is not the same as omitted: an owning page with no chip selected means
+        // "no constraint on this dimension", and that has to reach the shared scope.
+        var after = FullScope().WithOwned(months: [], positionIds: []);
+
+        Assert.Empty(after.Months);
+        Assert.Empty(after.PositionIds);
+        Assert.Equal(["2025-2026"], after.Seasons);
+        Assert.Equal(["J4"], after.Days);
+        Assert.Equal([1], after.CompetitionIds);
+        Assert.Equal([5], after.TeamIds);
+    }
+
+    [Fact]
+    public void WithOwned_IdsAndNamesTravelTogether()
+    {
+        var after = FullScope().WithOwned(
+            competitions: ([7, 9], ["N1F", "Coupe"]),
+            teams:        ([], []));
+
+        Assert.Equal([7, 9], after.CompetitionIds);
+        Assert.Equal(["N1F", "Coupe"], after.CompetitionNames);
+        Assert.Empty(after.TeamIds);
+        Assert.Empty(after.TeamNames);
+    }
+
+    [Fact]
+    public void WithOwned_CopiesTheListsItIsGiven()
+    {
+        // The pages hold mutable lists and rebind them on every chip change; a snapshot
+        // that aliased them would not be a snapshot.
+        var seasons = new List<string> { "2024-2025" };
+
+        var after = FullScope().WithOwned(seasons: seasons);
+        seasons.Add("2023-2024");
+
+        Assert.Equal(["2024-2025"], after.Seasons);
+    }
+
+    [Fact]
+    public void PublishOwned_NotifiesSubscribers()
+    {
+        var service = new AnalysisScopeService();
+        var notifications = 0;
+        service.Changed += () => notifications++;
+
+        service.PublishOwned(seasons: ["2025-2026"]);
+
+        Assert.Equal(1, notifications);
+        Assert.Equal(["2025-2026"], service.Current.Seasons);
     }
 
     [Fact]
     public void GlobalScope_PublishingEmptyForAnUnownedDimensionErasesIt()
     {
-        // The failure the passthrough prevents, pinned so the shape cannot come back:
-        // the same publication with [] for the dimensions the page does not own.
+        // The failure PublishOwned prevents, pinned so the shape cannot come back: the
+        // raw constructor forces a value for every dimension, and [] for one the page
+        // does not own silently drops a selection made elsewhere.
         var service = new AnalysisScopeService();
-        service.Update(new AnalysisScopeSnapshot(
-            [1], ["LBE"], [5], ["ALBI"], [3], ["2025-2026"], [], ["2026-01", "2026-02"]));
+        service.Update(FullScope());
 
         service.Update(new AnalysisScopeSnapshot(
             [1], ["LBE"], [5], ["ALBI"], [], ["2024-2025"], [], []));
 
         Assert.Empty(service.Current.Months);
         Assert.Empty(service.Current.PositionIds);
+    }
+
+    // ── ScopeChipOptions.NamesOf ─────────────────────────────────────────────
+
+    [Fact]
+    public void NamesOf_ResolvesLabelsInSelectionOrder()
+    {
+        IReadOnlyList<ChipOption<int>> options =
+            [new(1, "LBE"), new(2, "N1F"), new(3, "Coupe")];
+
+        // Selection order, not option order: the ribbon reads back what the user clicked.
+        Assert.Equal(["Coupe", "LBE"], ScopeChipOptions.NamesOf([3, 1], options));
+    }
+
+    [Fact]
+    public void NamesOf_UnknownId_FallsBackToHashId()
+    {
+        // A pruned option must not turn into a blank chip in the scope ribbon.
+        IReadOnlyList<ChipOption<int>> options = [new(1, "LBE")];
+
+        Assert.Equal(["LBE", "#42"], ScopeChipOptions.NamesOf([1, 42], options));
+    }
+
+    [Fact]
+    public void NamesOf_EmptySelection_IsEmpty()
+    {
+        IReadOnlyList<ChipOption<int>> options = [new(1, "LBE")];
+
+        Assert.Empty(ScopeChipOptions.NamesOf([], options));
+    }
+
+    [Fact]
+    public void NamesOf_NoOptionsLoadedYet_StillNamesEverySelectedId()
+    {
+        // Reference data can arrive after the first publication; the ids must survive it.
+        Assert.Equal(["#4", "#8"], ScopeChipOptions.NamesOf([4, 8], []));
     }
 
     // ── Task 12: ChipFilterModel pure logic ──────────────────────────────────

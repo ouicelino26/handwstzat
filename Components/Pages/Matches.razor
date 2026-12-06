@@ -1326,17 +1326,13 @@ else
         _publishingScope = true;
         try
         {
-            // Position and month are passed through untouched: this page owns neither, and
-            // publishing an empty list would erase a selection made on a page that does.
-            ScopeService.Update(new AnalysisScopeSnapshot(
-                [.. CompetitionIds],
-                [.. ScopeChipOptions.NamesOf(CompetitionIds, CompetitionChips)],
-                [.. TeamIds],
-                [.. ScopeChipOptions.NamesOf(TeamIds, TeamChips)],
-                [.. ScopeService.Current.PositionIds],
-                [.. Seasons],
-                [.. Days],
-                [.. ScopeService.Current.Months]));
+            // Position and month are omitted on purpose: this page has neither group, so
+            // PublishOwned forwards whatever a page that has them selected.
+            ScopeService.PublishOwned(
+                competitions: (CompetitionIds, ScopeChipOptions.NamesOf(CompetitionIds, CompetitionChips)),
+                teams:        (TeamIds, ScopeChipOptions.NamesOf(TeamIds, TeamChips)),
+                seasons:      Seasons,
+                days:         Days);
         }
         finally
         {

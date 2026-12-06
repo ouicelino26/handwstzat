@@ -387,21 +387,21 @@ public class HomeBase : ComponentBase, IDisposable
         _publishingScope = true;
         try
         {
-            // Position and month are passed through untouched: the dashboard has neither
-            // group, and publishing an empty list would erase a selection made on a page
-            // that does. Filters.Months is not the source here — nothing on this page
-            // populates it, so it would publish empty and wipe the real selection.
-            ScopeService.Update(new AnalysisScopeSnapshot(
-                [..Filters.CompetitionIds],
-                [..Filters.CompetitionIds.Select(id =>
-                    AvailableCompetitions.FirstOrDefault(c => c.CompetitionId == id)?.CompetitionName ?? "")],
-                [..Filters.TeamIds],
-                [..Filters.TeamIds.Select(id =>
-                    AvailableTeams.FirstOrDefault(t => t.TeamId == id)?.TeamName ?? "")],
-                [..ScopeService.Current.PositionIds],
-                [..Filters.Seasons],
-                [..Filters.Days],
-                [..ScopeService.Current.Months]));
+            // Position and month are omitted on purpose: the dashboard has neither group,
+            // so PublishOwned forwards whatever a page that has them selected.
+            // Filters.Months is not a source here — nothing on this page populates it, so
+            // owning it would publish empty and wipe the real selection.
+            ScopeService.PublishOwned(
+                competitions: (
+                    Filters.CompetitionIds,
+                    [..Filters.CompetitionIds.Select(id =>
+                        AvailableCompetitions.FirstOrDefault(c => c.CompetitionId == id)?.CompetitionName ?? "")]),
+                teams: (
+                    Filters.TeamIds,
+                    [..Filters.TeamIds.Select(id =>
+                        AvailableTeams.FirstOrDefault(t => t.TeamId == id)?.TeamName ?? "")]),
+                seasons: Filters.Seasons,
+                days:    Filters.Days);
         }
         finally
         {

@@ -2355,15 +2355,14 @@ else
         _publishingScope = true;
         try
         {
-            ScopeService.Update(new AnalysisScopeSnapshot(
-                [.. CompetitionIds],
-                [.. ScopeChipOptions.NamesOf(CompetitionIds, CompetitionChips)],
-                [.. TeamIds],
-                [.. ScopeChipOptions.NamesOf(TeamIds, TeamChips)],
-                [.. PositionIds],
-                [.. Seasons],
-                [.. Days],
-                [.. Months]));
+            // This page carries all six groups, so it owns all six dimensions.
+            ScopeService.PublishOwned(
+                competitions: (CompetitionIds, ScopeChipOptions.NamesOf(CompetitionIds, CompetitionChips)),
+                teams:        (TeamIds, ScopeChipOptions.NamesOf(TeamIds, TeamChips)),
+                positionIds:  PositionIds,
+                seasons:      Seasons,
+                days:         Days,
+                months:       Months);
         }
         finally
         {
