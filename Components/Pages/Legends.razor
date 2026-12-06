@@ -100,7 +100,10 @@ else if (Snapshot is not null)
                         @if (legend.DominanceRatio > 0)
                         {
                             var legendCategoryNoun = board.Categories[legend.Category].Label.ToLowerInvariant();
-                            var legendDominance = legend.DominanceRatio.ToString("0.#", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) + "×";
+                            @* Ambient culture, like every other number shown here. Pinning fr-FR
+                               made this the only value on the page not following the device, so it
+                               read "11,1×" beside "66.7 % réussite" on a non-French device. *@
+                            var legendDominance = legend.DominanceRatio.ToString("0.#") + "×";
 
                             <p class="legend-the-one__dominance">
                                 <span class="legend-the-one__dominance-ratio">@legendDominance</span>
