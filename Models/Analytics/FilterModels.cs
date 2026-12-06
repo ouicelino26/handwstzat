@@ -7,6 +7,11 @@ public sealed class DashboardFilterState
     // ── Plural dimensions (multi-select) ──────────────────────────────────────
     public List<int> CompetitionIds { get; set; } = [];
     public List<int> TeamIds { get; set; } = [];
+    // Not a bug: nothing writes PositionIds or Months. The dashboard has no position or
+    // month chip group, and adding one is a UI addition rather than part of the
+    // multi-select migration, so it is left to a product decision. They are forwarded to
+    // the API if ever populated; until then the dashboard publishes neither dimension and
+    // forwards the shared selection untouched (see Home.razor.cs PublishGlobalScope).
     public List<int> PositionIds { get; set; } = [];
     public List<string> Seasons { get; set; } = [];
     public List<string> Days { get; set; } = [];
