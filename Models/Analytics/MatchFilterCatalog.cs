@@ -86,24 +86,6 @@ public static partial class MatchFilterCatalog
         string? season = null)
         => GetMonths(matches, (IReadOnlyList<string>)(string.IsNullOrWhiteSpace(season) ? [] : [season!]));
 
-    // ── ParseMonthKey ─────────────────────────────────────────────────────────
-    // NOTE: This helper derives a last-day-of-month upper bound, which is incorrect
-    // for datetime values that carry a time component (a 20:30 match on the 31st
-    // falls outside "31 Jan at 00:00"). The API solved this with an exclusive next-month
-    // bound. It is also now unused by the pages: Players and Teams went multi-month and
-    // send the Months dimension instead, because one month key cannot express two checked
-    // months. Left in place rather than fixed — a corrected version has no caller.
-
-    public static (DateTime? From, DateTime? To) ParseMonthKey(string? key)
-    {
-        if (string.IsNullOrWhiteSpace(key)) return (null, null);
-        var parts = key.Split('-');
-        if (parts.Length != 2 || !int.TryParse(parts[0], out var year) || !int.TryParse(parts[1], out var month))
-            return (null, null);
-        var from = new DateTime(year, month, 1);
-        return (from, from.AddMonths(1).AddDays(-1));
-    }
-
     // ── ApplyScope ────────────────────────────────────────────────────────────
 
     /// <summary>
