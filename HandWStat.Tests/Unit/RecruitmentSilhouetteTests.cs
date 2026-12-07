@@ -303,14 +303,57 @@ public sealed class RecruitmentSilhouetteTests
         KSelection r2 = SilhouetteSelector.SelectK(xReversed);
 
         Assert.Equal(r1.K, r2.K);
-        Assert.Equal(r1.Silhouette, r2.Silhouette, precision: 10);
+        AssertSameScore(r1.Silhouette, r2.Silhouette);
         Assert.Equal(r1.Trace.Count, r2.Trace.Count);
         for (int i = 0; i < r1.Trace.Count; i++)
         {
             Assert.Equal(r1.Trace[i].K, r2.Trace[i].K);
-            Assert.Equal(r1.Trace[i].Silhouette, r2.Trace[i].Silhouette, precision: 10);
+            AssertSameScore(r1.Trace[i].Silhouette, r2.Trace[i].Silhouette);
             Assert.Equal(r1.Trace[i].RejectionReason, r2.Trace[i].RejectionReason);
         }
+    }
+
+    /// <summary>
+    /// Two silhouettes agree, including on being absent.  Compared through null
+    /// rather than coalesced to 0.0, so "never scored" on one side and "scored 0.0"
+    /// on the other is a disagreement rather than a match.
+    /// </summary>
+    private static void AssertSameScore(double? expected, double? actual)
+    {
+        Assert.Equal(expected.HasValue, actual.HasValue);
+        if (expected.HasValue)
+        {
+            Assert.Equal(expected.Value, actual!.Value, precision: 10);
+        }
+    }
+
+    [Fact]
+    public void SelectK_RejectedCandidates_CarryNoScoreRatherThanZero()
+    {
+        // 31 rows in one tight blob plus one far outlier: every k in [3, 8] leaves a
+        // cluster under MinClusterMembers, so the guard rejects all of them and no
+        // silhouette is ever computed.
+        double[][] x =
+        [
+            .. Enumerable.Range(0, 31).Select(i => new double[] { i * 0.001, 0.0 }),
+            [500.0, 500.0],
+        ];
+
+        KSelection selection = SilhouetteSelector.SelectK(x);
+
+        Assert.Null(selection.K);
+        Assert.Null(selection.Silhouette);
+        Assert.NotEmpty(selection.Trace);
+
+        // The k-trace table renders this column. A 0 there would read as a measured
+        // score, and MeanSilhouette can legitimately return exactly 0.0 for a
+        // single-cluster partition, so the two cases are indistinguishable once the
+        // null is coalesced.
+        Assert.All(selection.Trace, candidate =>
+        {
+            Assert.NotNull(candidate.RejectionReason);
+            Assert.Null(candidate.Silhouette);
+        });
     }
 
     /// <summary>

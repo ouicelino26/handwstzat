@@ -301,7 +301,7 @@
                                             {
                                                 <tr>
                                                     <th scope="row">@candidate.K</th>
-                                                    <td>@candidate.Silhouette.ToString("0.###")</td>
+                                                    <td>@(candidate.Silhouette?.ToString("0.###") ?? "n/a")</td>
                                                     <td>@(candidate.RejectionReason ?? "Retenu")</td>
                                                 </tr>
                                             }

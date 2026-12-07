@@ -783,11 +783,11 @@ public sealed class RecruitmentModelService : IDisposable
         {
             trace.Add(new KCandidate(
                 k,
-                0.0,
+                null, // no k was attempted, so none has a score
                 $"k={k}: cohort has {cohortSize} eligible player(s) < MinCohortForClustering={MinCohortForClustering}"));
         }
 
-        return new KSelection(null, 0.0, trace.AsReadOnly());
+        return new KSelection(null, null, trace.AsReadOnly());
     }
 
     private static int[] Unassigned(int count)

@@ -55,9 +55,14 @@ public sealed record ScaledMatrix(
 
 public sealed record ClusterAssignment(int[] Labels, double[][] Centroids, double Inertia);
 
-public sealed record KCandidate(int K, double Silhouette, string? RejectionReason);
+// Silhouette is null when the score was never computed: a k rejected by the
+// member/share guard is not a k that scored zero. A legitimately computed
+// silhouette CAN be exactly 0.0 (a single-cluster partition), so a double here
+// made the k-trace table conflate "not measured" with "measured at zero".
+public sealed record KCandidate(int K, double? Silhouette, string? RejectionReason);
 
-public sealed record KSelection(int? K, double Silhouette, IReadOnlyList<KCandidate> Trace);
+// Silhouette is null exactly when K is null: no k survived, so nothing scored.
+public sealed record KSelection(int? K, double? Silhouette, IReadOnlyList<KCandidate> Trace);
 
 public sealed record ClusterProfile(
     int ClusterId,

@@ -181,18 +181,21 @@ public static class SilhouetteSelector
             // Guard: reject if any cluster (including empty ones) is degenerate.
             string? reason = CheckGuard(sizes, k, n);
 
-            double silhouette = reason is null
+            // null, not 0.0: a k the guard rejected was never scored, and
+            // MeanSilhouette can legitimately return 0.0 for a single-cluster
+            // partition, so 0.0 would be indistinguishable from a real result.
+            double? silhouette = reason is null
                 ? MeanSilhouette(x, ca.Labels)
-                : 0.0;
+                : null;
 
             trace.Add(new KCandidate(k, silhouette, reason));
         }
 
         IReadOnlyList<KCandidate> readonlyTrace = trace.AsReadOnly();
         int? bestK = ChooseBestK(readonlyTrace);
-        double returnedSilhouette = bestK.HasValue
+        double? returnedSilhouette = bestK.HasValue
             ? readonlyTrace.First(c => c.K == bestK.Value).Silhouette
-            : 0.0;
+            : null;
         return new KSelection(bestK, returnedSilhouette, readonlyTrace);
     }
 
@@ -212,9 +215,11 @@ public static class SilhouetteSelector
         foreach (KCandidate c in trace)
         {
             if (c.RejectionReason is not null) continue;
-            if (c.Silhouette > bestSilhouette)
+            // An accepted candidate always carries a score; the pattern keeps the
+            // comparison honest rather than letting a null compare as 0.
+            if (c.Silhouette is { } score && score > bestSilhouette)
             {
-                bestSilhouette = c.Silhouette;
+                bestSilhouette = score;
                 bestK          = c.K;
             }
         }
