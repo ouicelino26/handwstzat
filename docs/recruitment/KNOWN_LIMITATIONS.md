@@ -154,18 +154,67 @@ pendant `IsBusy`. Point de durcissement.
 
 ---
 
-## Ce qui n'a jamais été vu rendu dans un vrai navigateur
+### L10 — Deux `<h1>` sur la page Scouting
 
-Par honnêteté : la validation visuelle a porté sur la page Scouting nominale.
-Les états suivants sont couverts par des tests de rendu bUnit mais **n'ont pas
-été observés dans un navigateur réel** :
+`MainLayout.razor` rend `<h1>@CurrentPageTitle</h1>` et `Recruitment.razor` rend
+son propre `<h1>Scouting</h1>` : un vrai navigateur en voit donc **deux**, alors
+que la page d'accueil n'en a qu'un. Mesuré au navigateur, pas déduit.
+
+**Non corrigé, et volontairement.** Le sélecteur qui met en forme ce titre est
+`.studio-scene-heading h1` dans `wwwroot/app.css` — **6 règles, dont 3 en media
+query**. Rétrograder la balise en `<h2>` casserait la mise en forme sans toucher
+à ce fichier, qui porte des modifications non commitées de l'auteur. Et le motif
+est partagé avec `PositionProfiles.razor` : c'est une convention du code, pas un
+défaut propre à cette fonctionnalité. Le corriger est un travail de design
+system, pas de recrutement.
+
+**Noté aussi** : les onglets inactifs n'ont pas d'`aria-controls`, parce que seul
+le panneau actif existe dans le DOM. Pointer vers un identifiant inexistant
+serait pire ; l'omission est le choix honnête.
+
+---
+
+## Validation navigateur réelle — ce qui a été vu, et ce qui ne l'a pas été
+
+Effectuée le 2026-12-07 avec Chromium (Playwright) contre
+`HandWStat.Web.TestHost` en `HANDWSTAT_VISUAL_FIXTURE=1`, en 1440×900 et
+375×812.
+
+**Vérifié dans un vrai navigateur :**
+
+| Contrôle | Résultat |
+|---|---|
+| Chargement de `/recruitment` | OK, `<h1>` = « Scouting » |
+| Circuit Blazor après clic sur **chacun** des trois sous-onglets | **vivant**, aux deux largeurs |
+| Exceptions JavaScript | **0** |
+| Échecs réseau / réponses non-200 demandées par la page | **0** |
+| Erreurs console | 1, identifiée : `/favicon.ico` → 404. Requête par défaut du navigateur ; rien dans l'application n'y fait référence et le TestHost n'en sert pas. Sans rapport avec la fonctionnalité. |
+| Carte `AccessRequired` | **vue rendue** (premier passage, sans la fixture d'auth) |
+| Carte de cohorte dégénérée « zéro éligible » | **vue rendue** : « Aucune joueuse de champ dans ce perimetre » |
+| `TimeCoverage` nulle | **affiche « n/a »**, pas un faux « 0 % » |
+| Responsive 375 px | pas de débordement horizontal ; bascules empilées, grille de stats en 2×2, sous-onglets sur une ligne |
+| Contrôles de formulaire sans libellé accessible | **0** |
+| Images sans `alt` | **0** |
+| Boutons sans nom accessible | **0** |
+| Sémantique des onglets | `role=tab` + `aria-selected`, l'onglet actif porte `aria-controls` vers un `role=tabpanel` qui référence l'onglet en retour |
+| Accès clavier aux sous-onglets | atteints par `Tab` |
+
+**Toujours pas vu rendu dans un navigateur :**
 
 - la carte `ApiError`,
-- les quatre cartes de cohorte dégénérée (trop petite pour clusteriser,
-  mono-équipe, zéro éligible, gardiennes seules).
+- les trois autres cartes de cohorte dégénérée (trop petite pour clusteriser,
+  mono-équipe, gardiennes seules),
+- les vues Profils / Similarité / Recherche **peuplées** : le jeu de fixtures du
+  TestHost ne contient aucune joueuse de champ dans ce périmètre, donc la page
+  s'ouvre sur l'état vide. Les graphes n'ont pas été vus tracés avec des données.
 
-bUnit ne reproduit pas tout : un commentaire Razor placé entre deux attributs
-avait déjà compilé en **nom** d'attribut, fait échouer `setAttribute`, tué le
-circuit et figé la page — et les 1629 tests passaient sur une page inutilisable.
-Seul un vrai navigateur l'avait révélé. Les tests de rendu réduisent le risque,
-ils ne le suppriment pas.
+**Pourquoi cette distinction compte.** bUnit ne reproduit pas tout : un
+commentaire Razor placé entre deux attributs avait déjà compilé en **nom**
+d'attribut, fait échouer `setAttribute`, tué le circuit et figé la page — et les
+1629 tests passaient sur une page inutilisable. Seul un vrai navigateur l'avait
+révélé. Les tests de rendu réduisent le risque, ils ne le suppriment pas.
+
+**Un faux positif à ne pas rechercher.** Une sonde d'accessibilité signale un
+`<h3>` vide dans le bandeau de cohorte. Le texte existe
+(`<h3>Partage champ / gardiennes</h3>`) : il est dans un `<details>` replié, et
+`innerText` est sensible au layout. Utiliser `textContent` le fait disparaître.
