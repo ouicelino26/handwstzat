@@ -23,9 +23,9 @@
 
         @if (IsPlayerTableLoading)
         {
-            <PageLoader Kicker="Chargement à la demande"
+            <PageLoader Kicker="@LoadingKicker"
                         Title="Chargement du tableau analytique"
-                        Message="Cette section est chargée uniquement lorsque vous l'ouvrez." />
+                        Message="@LoadingMessage" />
         }
 
         <div class="dashboard-panel pt-panel">
@@ -487,6 +487,18 @@
     /// whatever it already had, so a reload does not blank the columns a reader is using.
     /// </summary>
     [Parameter] public bool IsPlayerTableLoading { get; set; }
+
+    /// <summary>
+    /// What the loader says. The default is Today's wording, where this panel sits behind
+    /// a tab and is fetched when that tab is opened. A page that fetches it some other way
+    /// has to say so: the two calls behind it measured 11.3 s and 32.4 s against
+    /// production, so a reader waits about three quarters of a minute and deserves to know
+    /// why rather than to watch an empty table.
+    /// </summary>
+    [Parameter] public string LoadingKicker { get; set; } = "Chargement à la demande";
+
+    [Parameter] public string LoadingMessage { get; set; } =
+        "Cette section est chargée uniquement lorsque vous l'ouvrez.";
 
     private string PlayerTableGroup { get; set; } = "field";
     private string FieldView { get; set; } = "summary";

@@ -55,6 +55,14 @@ public class LegendsBase : ComponentBase, IDisposable
         IsPlayerTableLoading = true;
         PlayerTableError = null;
 
+        // Rendered before the await and again after it, and that is the whole point.
+        // Measured against production the two calls behind this take 11.3 s for the 1521
+        // players and 32.4 s for their comparison — 44 s in which nothing repaints by
+        // itself. Without these the page sat on an empty table with no loader for the
+        // whole time and read as "everything is null", which is exactly how it was
+        // reported.
+        StateHasChanged();
+
         try
         {
             PlayerTable = await DashboardService.LoadPlayerTableAsync(TableFilters);
@@ -68,6 +76,7 @@ public class LegendsBase : ComponentBase, IDisposable
         finally
         {
             IsPlayerTableLoading = false;
+            StateHasChanged();
         }
     }
 
