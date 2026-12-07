@@ -279,7 +279,15 @@ public class RecruitmentBase : ComponentBase, IDisposable
             string? season = scope.Seasons.Count > 0 ? string.Join(", ", scope.Seasons) : null;
             string? day    = scope.Days.Count > 0    ? string.Join(", ", scope.Days)    : null;
 
-            string[] parts = new[] { competition, season, day }
+            // Named here because the cohort is now reduced by it. While the service
+            // dropped Months this label was right to omit it; sending the filter without
+            // naming it would reduce the cohort behind a label that does not say so.
+            // The snapshot carries month KEYS and not labels, so a key is what shows:
+            // the catalogue that turns "2026-07" into a month name lives with the match
+            // list, which this page does not load on its reading path.
+            string? month  = scope.Months.Count > 0  ? string.Join(", ", scope.Months)  : null;
+
+            string[] parts = new[] { competition, season, day, month }
                 .Where(part => !string.IsNullOrWhiteSpace(part))
                 .Select(part => part!)
                 .ToArray();
@@ -299,7 +307,7 @@ public class RecruitmentBase : ComponentBase, IDisposable
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
     private CancellationTokenSource? _loadCts;
-    private (string CompetitionIds, string Seasons, string Days) _cohortScopeKey;
+    private (string CompetitionIds, string Seasons, string Days, string Months) _cohortScopeKey;
 
     /// <summary>
     /// A load that was asked for while there was no session, so it could not run.
@@ -583,11 +591,15 @@ public class RecruitmentBase : ComponentBase, IDisposable
     /// Lists are sorted before joining so that two scopes whose values happen to arrive
     /// in different insertion order compare equal, mirroring BuildRawKey's sort.
     /// </summary>
-    private static (string CompetitionIds, string Seasons, string Days) CohortScopeKeyOf(
+    private static (string CompetitionIds, string Seasons, string Days, string Months) CohortScopeKeyOf(
         AnalysisScopeSnapshot scope) =>
         (string.Join(",", scope.CompetitionIds.OrderBy(id => id)),
          string.Join(",", scope.Seasons.Select(NormalizeSelection).OfType<string>().OrderBy(s => s, StringComparer.OrdinalIgnoreCase)),
-         string.Join(",", scope.Days.Select(NormalizeSelection).OfType<string>().OrderBy(d => d, StringComparer.OrdinalIgnoreCase)));
+         string.Join(",", scope.Days.Select(NormalizeSelection).OfType<string>().OrderBy(d => d, StringComparer.OrdinalIgnoreCase)),
+         // Months joined the key when the service started sending it. Without this line
+         // a month change reaches the API but not the page's reload detection, so the
+         // cohort silently keeps the previous month's reading.
+         string.Join(",", scope.Months.Select(NormalizeSelection).OfType<string>().OrderBy(m => m, StringComparer.OrdinalIgnoreCase)));
 
     private static string? NormalizeSelection(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

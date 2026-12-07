@@ -323,7 +323,8 @@ public sealed class RecruitmentModelService : IDisposable
     private static RawKey BuildRawKey(AnalysisScopeSnapshot scope) =>
         new([.. scope.CompetitionIds.OrderBy(id => id)],
             [.. scope.Seasons.Select(NormalizeSelection).OfType<string>().OrderBy(s => s, StringComparer.OrdinalIgnoreCase)],
-            [.. scope.Days.Select(NormalizeSelection).OfType<string>().OrderBy(d => d, StringComparer.OrdinalIgnoreCase)]);
+            [.. scope.Days.Select(NormalizeSelection).OfType<string>().OrderBy(d => d, StringComparer.OrdinalIgnoreCase)],
+            [.. scope.Months.Select(NormalizeSelection).OfType<string>().OrderBy(m => m, StringComparer.OrdinalIgnoreCase)]);
 
     // null, "" and "   " all mean "no filter", so they must produce one key and not
     // three: a UI reset that writes an empty string would otherwise drop the cache.
@@ -381,6 +382,12 @@ public sealed class RecruitmentModelService : IDisposable
             CompetitionIds = [.. key.CompetitionIds],
             Seasons = [.. key.Seasons],
             Days = [.. key.Days],
+            // Months was the one scope dimension this service dropped: the snapshot
+            // carried it and ApiQueryBuilder serialises it (ApiQueryBuilder.cs:150), but
+            // it never reached the request, so a month chosen on another page reduced
+            // every other page's reading and silently not this one's. It also never
+            // entered the cache key, so changing it did not even invalidate the cohort.
+            Months = [.. key.Months],
         };
 
         IReadOnlyList<PlayerGlobalStatsDto> players =
@@ -420,6 +427,12 @@ public sealed class RecruitmentModelService : IDisposable
             TeamId = null,
             Seasons = [.. key.Seasons],
             Days = [.. key.Days],
+            // Sent here as well as on ①, and that pairing is the point: ① would return
+            // players filtered by month while ② enriched them with thematic data covering
+            // every month, so a row's Global block and its offense block would describe
+            // two different scopes. Sending Months on one call only is worse than
+            // sending it on neither.
+            Months = [.. key.Months],
         };
 
         // A null body means "no thematic data for this scope", not "error": ① already
@@ -857,19 +870,26 @@ public sealed class RecruitmentModelService : IDisposable
         public IReadOnlyList<int>    CompetitionIds { get; }
         public IReadOnlyList<string> Seasons        { get; }
         public IReadOnlyList<string> Days           { get; }
+        public IReadOnlyList<string> Months         { get; }
 
-        public RawKey(IReadOnlyList<int> competitionIds, IReadOnlyList<string> seasons, IReadOnlyList<string> days)
+        public RawKey(
+            IReadOnlyList<int> competitionIds,
+            IReadOnlyList<string> seasons,
+            IReadOnlyList<string> days,
+            IReadOnlyList<string> months)
         {
             CompetitionIds = competitionIds;
             Seasons        = seasons;
             Days           = days;
+            Months         = months;
         }
 
         public bool Equals(RawKey? other) =>
             other is not null
             && CompetitionIds.SequenceEqual(other.CompetitionIds)
             && Seasons.SequenceEqual(other.Seasons, StringComparer.OrdinalIgnoreCase)
-            && Days.SequenceEqual(other.Days, StringComparer.OrdinalIgnoreCase);
+            && Days.SequenceEqual(other.Days, StringComparer.OrdinalIgnoreCase)
+            && Months.SequenceEqual(other.Months, StringComparer.OrdinalIgnoreCase);
 
         public override bool Equals(object? obj) => obj is RawKey other && Equals(other);
 
@@ -884,6 +904,7 @@ public sealed class RecruitmentModelService : IDisposable
             foreach (int id in CompetitionIds) h.Add(id);
             foreach (string s in Seasons)      h.Add(s, StringComparer.OrdinalIgnoreCase);
             foreach (string d in Days)         h.Add(d, StringComparer.OrdinalIgnoreCase);
+            foreach (string m in Months)       h.Add(m, StringComparer.OrdinalIgnoreCase);
             return h.ToHashCode();
         }
     }
