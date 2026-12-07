@@ -277,4 +277,62 @@ public sealed class RecruitmentStandardScalerTests
         Assert.Equal(30.0,     result.Means[1],   precision: 9);
         Assert.Equal(20.0,     result.StdDevs[1], precision: 9);
     }
+
+    // ── Cross-population column resolution ────────────────────────────────────
+    // ResolveIndices is the guard against this feature's worst bug class: field
+    // features live at Raw indices 0-16 and goalkeeper features at 0-8, in
+    // SEPARATE index namespaces. Without the throw, asking a field-scaled cohort
+    // for a goalkeeper code would read whatever field feature happens to sit at
+    // that position and return a plausible, wrong number.
+
+    [Fact]
+    public void Fit_GoalkeeperCodeAgainstFieldRows_Throws()
+    {
+        // "GK_SAVES" is GoalkeeperClustered[0]. If resolution were not scoped to
+        // the population, it would silently read index 0 of the field namespace,
+        // which is GOALS_IN_PLAY: saves reported as open-play goals.
+        var rows = new[]
+        {
+            new FeatureVector(1, [1.0, 2.0], 0),
+            new FeatureVector(2, [3.0, 4.0], 0),
+        };
+
+        var ex = Assert.Throws<ArgumentException>(
+            () => StandardScaler.Fit(rows, ["GK_SAVES"], Field));
+
+        // The population must be named, otherwise the message sends the reader
+        // looking for a typo in a code that is perfectly valid elsewhere.
+        Assert.Contains("GK_SAVES", ex.Message);
+        Assert.Contains("Field", ex.Message);
+    }
+
+    [Fact]
+    public void Fit_UnknownCode_Throws()
+    {
+        var rows = new[] { new FeatureVector(1, [1.0], 0) };
+
+        var ex = Assert.Throws<ArgumentException>(
+            () => StandardScaler.Fit(rows, ["NOT_A_FEATURE"], Field));
+
+        Assert.Contains("NOT_A_FEATURE", ex.Message);
+    }
+
+    [Fact]
+    public void Transform_GoalkeeperCodeAgainstFieldFit_Throws()
+    {
+        // Transform resolves indices independently of Fit, so it needs its own
+        // coverage: a caller that fits on field rows and then transforms with
+        // the goalkeeper population would otherwise read the wrong columns.
+        var rows = new[]
+        {
+            new FeatureVector(1, [1.0, 2.0], 0),
+            new FeatureVector(2, [3.0, 4.0], 0),
+        };
+
+        var fitted = StandardScaler.Fit(rows, Col0, Field);
+
+        Assert.Throws<ArgumentException>(
+            () => StandardScaler.Transform(
+                [1.0, 2.0], fitted, RecruitmentPopulation.Goalkeeper));
+    }
 }
