@@ -1,0 +1,222 @@
+@using HandWStat.Models.Recruitment
+@using HandWStat.Services.Recruitment
+
+@* ─────────────────────────────────────────────────────────────────────────────
+   What the cohort turned out to be: the four counts, the eligibility line, the
+   /match proposal when /60 is degenerate, and the method-and-diagnostics
+   disclosure.
+
+   Separate from RecruitmentCohortBar because the two belong in different places.
+   The bar carries what a coach SETS and stays pinned above the tab bar; this
+   carries what the cohort IS and renders below it, against the results those
+   numbers describe. Keeping both in one 315 px block put the Recherche tab's
+   first player at y=1785 px on a 900 px viewport.
+
+   The counts use KpiTileGrid rather than a local <dl>. That component is the
+   house primitive for exactly this — Matches, PositionProfiles, Teams and
+   AnalyseTabPanel already use it — and the recruitment page was the only one
+   that hand-rolled its own tiles, which is a large part of why it read as
+   foreign next to the rest of the studio.
+
+   Nothing here is ever a 0 standing in for absent data: a null count renders an
+   em dash and a null coverage renders "n/a", because a measured zero coverage is
+   a different fact and has to stay distinguishable from "not measured".
+
+   §7.5: when /60 is degenerate and /match would not be, this PROPOSES the
+   switch. The proposal is a button; the mode stays on /60 until the coach
+   presses it, and nothing here changes the mode on its own.
+   ───────────────────────────────────────────────────────────────────────────── *@
+
+<section class="recruitment-cohort-readout @(IsBusy ? "is-loading" : string.Empty)"
+         aria-label="Cohorte retenue"
+         aria-busy="@AriaFlag(IsBusy)">
+
+    <p class="recruitment-cohort-readout__line" role="status">@EligibilityLine</p>
+
+    @if (IsPerMatchSuggested)
+    {
+        <div class="recruitment-cohort-readout__suggestion" role="status">
+            <div class="recruitment-cohort-readout__suggestion-copy">
+                <strong>Le mode /60 ne retient que @FormatCount(EligibleCount) joueuses eligibles.</strong>
+                <span>
+                    En /match la cohorte passerait a @FormatCount(AlternateModeEligibleCount) joueuses,
+                    soit au moins @MinCohortForClustering, le minimum pour segmenter. Le mode reste
+                    sur /60 : la bascule est votre decision.
+                </span>
+            </div>
+            <button type="button"
+                    class="primary-button"
+                    disabled="@IsBusy"
+                    @onclick="EmitPerMatchAsync">
+                Basculer en /match
+            </button>
+        </div>
+    }
+
+    <details class="recruitment-cohort-readout__method">
+        <summary>Methode et diagnostics</summary>
+
+        <div class="recruitment-cohort-readout__method-body">
+            <p><strong>Eligibilite @ModeLabel, prereglage @PresetLabel.</strong> @EligibilityRuleText</p>
+
+            <p>
+                <strong>Couverture temps.</strong> Matchs chronometres divises par matchs joues sur
+                l'ensemble de la population, mesuree avant la porte d'eligibilite. "n/a" et "—"
+                signifient qu'il n'y a pas de valeur a afficher : soit aucun match joue pour la
+                calculer, soit un recalcul en cours, dont les nombres ne decriraient pas encore le
+                perimetre et les reglages affiches ci-dessus. Une couverture reellement nulle
+                s'ecrit "0 %".
+            </p>
+
+            <p>
+                <strong>Segmentation.</strong> @MinCohortForClustering eligibles au minimum, puis k
+                cherche entre 3 et 8 par silhouette moyenne ; tout k produisant un cluster de moins
+                de 3 membres ou de moins de 3 % de la cohorte est rejete.
+            </p>
+
+            @if (ExclusionBreakdown.Count > 0)
+            {
+                <div class="recruitment-cohort-readout__method-block">
+                    <h3>Motifs d'exclusion</h3>
+                    <ul>
+                        @foreach (var group in ExclusionBreakdown)
+                        {
+                            <li><span>@group.Label</span><strong>@group.Count</strong></li>
+                        }
+                    </ul>
+                </div>
+            }
+
+            @if (GoalkeeperSplit is { } split)
+            {
+                <div class="recruitment-cohort-readout__method-block">
+                    <h3>Partage champ / gardiennes</h3>
+                    <ul>
+                        <li><span>Lignes retenues</span><strong>@split.TotalRows</strong></li>
+                        <li><span>Lignes ecartees : identifiant invalide ou doublon</span><strong>@split.DroppedRows</strong></li>
+                        <li><span>Joueuses de champ</span><strong>@split.FieldRows</strong></li>
+                        <li><span>Gardiennes</span><strong>@split.GoalkeeperRows</strong></li>
+                        <li><span>Flag gardienne sans tir subi</span><strong>@split.FlaggedWithoutShotsFaced</strong></li>
+                        <li><span>Tirs subis sans flag gardienne</span><strong>@split.ShotsFacedWithoutFlag</strong></li>
+                        <li><span>Poste gardienne sans flag</span><strong>@split.GoalkeeperPositionWithoutFlag</strong></li>
+                        <li><span>Routee gardienne malgre un poste de champ</span><strong>@split.RoutedToGoalkeeperWithoutPosition</strong></li>
+                    </ul>
+                </div>
+            }
+        </div>
+    </details>
+</section>
+
+@code {
+    [Parameter] public NormalizationMode Mode { get; set; }
+
+    [Parameter] public EventCallback<NormalizationMode> ModeChanged { get; set; }
+
+    [Parameter] public EligibilityPreset Preset { get; set; }
+
+    /// <summary>Players of the current population in the scope. Null renders as a dash.</summary>
+    [Parameter] public int? TotalCount { get; set; }
+
+    [Parameter] public int? EligibleCount { get; set; }
+
+    [Parameter] public int? ExcludedCount { get; set; }
+
+    /// <summary>
+    /// Match-weighted coverage in [0, 1], or null for NotApplicable. Null renders "n/a";
+    /// it is never shown as 0 %, which would read as a measured absence of playing time.
+    /// </summary>
+    [Parameter] public double? TimeCoverage { get; set; }
+
+    /// <summary>Eligible count the /match mode would give, when it was measured.</summary>
+    [Parameter] public int? AlternateModeEligibleCount { get; set; }
+
+    [Parameter] public bool IsPerMatchSuggested { get; set; }
+
+    [Parameter] public int MinCohortForClustering { get; set; }
+
+    [Parameter] public IReadOnlyList<(string Label, int Count)> ExclusionBreakdown { get; set; } = [];
+
+    [Parameter] public GoalkeeperSplitDiagnostics? GoalkeeperSplit { get; set; }
+
+    [Parameter] public bool IsBusy { get; set; }
+
+    /// <summary>
+    /// One sentence naming what the eligibility gate kept and dropped, directly above the
+    /// results it describes. No shipping scouting product surfaces this at all — FanGraphs
+    /// knows both numbers server-side and renders only the survivors — so it stays, but at
+    /// the point of consumption rather than buried in a disclosure.
+    /// </summary>
+    private string EligibilityLine
+    {
+        get
+        {
+            string coverage = $"couverture temps {RecruitmentCohortFormat.Coverage(TimeCoverage)}";
+
+            if (EligibleCount is not { } eligible || TotalCount is not { } total)
+            {
+                return "Cohorte en cours de recalcul : les comptes ne decrivent pas encore les "
+                    + "reglages affiches.";
+            }
+
+            string kept = $"{eligible} eligibles sur {total} joueuses du perimetre";
+            string dropped = ExcludedCount is { } excluded && excluded > 0
+                ? $"{excluded} ecartees par la porte d'eligibilite"
+                : "aucune ecartee";
+
+            return $"{kept} — {dropped} · {coverage}.";
+        }
+    }
+
+    private string ModeLabel => Mode == NormalizationMode.Per60 ? "/60" : "/match";
+
+    private string PresetLabel => Preset == EligibilityPreset.Strict ? "Strict" : "Large";
+
+    /// <summary>
+    /// The rules RecruitmentFeatureSet.Evaluate actually applies for the current mode and
+    /// preset. Kept as four explicit sentences rather than generated from the thresholds,
+    /// because the /60 branch adds two gates that the /match branch does not have. The
+    /// switch covers both enums exhaustively and throws on anything else: a combination
+    /// added later must get its own sentence, not the sentence of another combination.
+    /// </summary>
+    private string EligibilityRuleText => Mode switch
+    {
+        NormalizationMode.Per60 => Preset switch
+        {
+            EligibilityPreset.Large =>
+                "Au moins 120 minutes de jeu et 5 matchs chronometres, une couverture temps individuelle "
+                + "d'au moins 0,9, et pas plus de 90 minutes par match chronometre.",
+            EligibilityPreset.Strict =>
+                "Au moins 300 minutes de jeu et 10 matchs chronometres, une couverture temps individuelle "
+                + "d'au moins 0,9, et pas plus de 90 minutes par match chronometre.",
+            _ => throw UndescribedEligibility()
+        },
+        NormalizationMode.PerMatch => Preset switch
+        {
+            EligibilityPreset.Large =>
+                "Au moins 5 matchs joues. Le mode /match ne depend d'aucune donnee de chronometrage, "
+                + "donc ni la porte de couverture ni la garde sur les minutes ne s'appliquent. "
+                + "Une gardienne sans tir subi enregistre est ecartee : ses indicateurs seraient "
+                + "des zeros issus d'evenements absents, et le score les lirait comme une performance.",
+            EligibilityPreset.Strict =>
+                "Au moins 10 matchs joues. Le mode /match ne depend d'aucune donnee de chronometrage, "
+                + "donc ni la porte de couverture ni la garde sur les minutes ne s'appliquent. "
+                + "Une gardienne sans tir subi enregistre est ecartee, pour la meme raison.",
+            _ => throw UndescribedEligibility()
+        },
+        _ => throw UndescribedEligibility()
+    };
+
+    private NotSupportedException UndescribedEligibility() => new(
+        $"No eligibility description for {Mode}/{Preset}. RecruitmentFeatureSet.Evaluate decides "
+        + "eligibility for this combination, so it needs its own sentence here; falling back to "
+        + "another combination's sentence would describe the cohort's rules wrongly.");
+
+    private static string AriaFlag(bool value) => value ? "true" : "false";
+
+    private static string FormatCount(int? value) => value?.ToString() ?? "—";
+
+    private Task EmitPerMatchAsync() =>
+        Mode == NormalizationMode.PerMatch || !ModeChanged.HasDelegate
+            ? Task.CompletedTask
+            : ModeChanged.InvokeAsync(NormalizationMode.PerMatch);
+}

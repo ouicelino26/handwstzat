@@ -147,6 +147,7 @@
     <RazorComponent Include="..\Components\Shared\PageLoader.razor" Link="Components\Shared\PageLoader.razor" />
     <RazorComponent Include="..\Components\Shared\AccessRequiredCard.razor" Link="Components\Shared\AccessRequiredCard.razor" />
     <RazorComponent Include="..\Components\Shared\RecruitmentCohortBar.razor" Link="Components\Shared\RecruitmentCohortBar.razor" />
+    <RazorComponent Include="..\Components\Shared\RecruitmentCohortReadout.razor" Link="Components\Shared\RecruitmentCohortReadout.razor" />
     <RazorComponent Include="..\Components\Shared\RecruitmentClusterMap.razor" Link="Components\Shared\RecruitmentClusterMap.razor" />
     <RazorComponent Include="..\Components\Shared\RecruitmentClusterCard.razor" Link="Components\Shared\RecruitmentClusterCard.razor" />
 

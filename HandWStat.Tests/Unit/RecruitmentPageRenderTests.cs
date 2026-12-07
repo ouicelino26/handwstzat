@@ -142,14 +142,19 @@ public sealed class RecruitmentPageRenderTests : BunitContext
 
         cut.WaitForAssertion(() => AssertReading(cut, Reading.InitialLoad), Settle);
 
-        // The cohort bar is on screen through the load, and reports no numbers for it:
-        // Model still holds the previous cohort, so its counts would describe another
-        // scope than the heading above them.
-        Assert.Equal("—", Metric(cut, "Joueuses"));
-        Assert.Equal("—", Metric(cut, "Eligibles"));
-        Assert.Equal("—", Metric(cut, "Exclues"));
-        Assert.Equal("n/a", Metric(cut, "Couverture temps"));
+        // The pinned strip stays on screen through the load, marked busy, because the
+        // scope and the three switches it carries are still the ones the coach set.
         Assert.Equal("true", cut.Find("section.recruitment-cohort-bar").GetAttribute("aria-busy"));
+
+        // The counters are NOT on screen at all. They used to render em dashes here: the
+        // bar carried them, Model still held the previous cohort, and showing its numbers
+        // would have described another scope than the heading above them. Now everything
+        // that reports ON the cohort lives in RecruitmentCohortReadout, below the tab bar,
+        // which the loader branch replaces outright — so there is no number to misread
+        // rather than a dash standing in for one. Asserted as absence, which is the
+        // stronger claim.
+        Assert.Empty(All(cut, "section.recruitment-cohort-readout"));
+        Assert.Empty(All(cut, "div.kpi-tile"));
 
         handler.Release();
         cut.WaitForAssertion(() => AssertReading(cut, Reading.Ready), Settle);
@@ -264,8 +269,9 @@ public sealed class RecruitmentPageRenderTests : BunitContext
             StringComparison.Ordinal);
 
         // Nothing is measured, so coverage is NotApplicable and not a zero.
-        Assert.Equal("n/a", Metric(cut, "Couverture temps"));
-        Assert.Equal("0", Metric(cut, "Joueuses"));
+        Assert.Contains("couverture temps n/a", CohortLine(cut), StringComparison.Ordinal);
+        Assert.DoesNotContain("couverture temps 0 %", CohortLine(cut), StringComparison.Ordinal);
+        Assert.Contains("0 eligibles sur 0 joueuses", CohortLine(cut), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -282,10 +288,12 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         Assert.Contains("35 joueuses seraient eligibles", panel.TextContent, StringComparison.Ordinal);
 
         // Coverage here is MEASURED at zero — 0 timed matches out of 350 played — so it
-        // must read "0 %".  "n/a" is reserved for the absence of a reading.
-        Assert.Equal("0 %", Metric(cut, "Couverture temps"));
-        Assert.Equal("35", Metric(cut, "Joueuses"));
-        Assert.Equal("0", Metric(cut, "Eligibles"));
+        // must read "0 %".  "n/a" is reserved for the absence of a reading, and the two
+        // must stay distinguishable in the one place the number is now shown.
+        Assert.Contains("couverture temps 0 %", CohortLine(cut), StringComparison.Ordinal);
+        Assert.DoesNotContain("n/a", CohortLine(cut), StringComparison.Ordinal);
+        Assert.Contains("0 eligibles sur 35 joueuses", CohortLine(cut), StringComparison.Ordinal);
+        Assert.Contains("35 ecartees", CohortLine(cut), StringComparison.Ordinal);
 
         // The breakdown names the rule that rejected them, with the count.
         IElement reason = Assert.Single(All(cut, "ul.recruitment-reason-list > li"));
@@ -329,7 +337,7 @@ public sealed class RecruitmentPageRenderTests : BunitContext
 
         // ≥ 30 eligible with a null K is a legitimate reading, not a failure.
         Assert.Empty(All(cut, "section.studio-state[data-state=error]"));
-        Assert.Equal("35", Metric(cut, "Eligibles"));
+        Assert.Contains("35 eligibles sur 35 joueuses", CohortLine(cut), StringComparison.Ordinal);
 
         IElement trace = cut.Find("table.recruitment-k-trace");
         var rows = trace.QuerySelectorAll("tbody > tr").ToList();
@@ -507,7 +515,7 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         // The k trace is this page's own proof that KSelection.K came back null over a
         // cohort of 35: PageState reads NoValidClustering for nothing else.
         cut.WaitForAssertion(() => AssertReading(cut, Reading.NoValidClustering), Settle);
-        Assert.Equal("35", Metric(cut, "Eligibles"));
+        Assert.Contains("35 eligibles sur 35 joueuses", CohortLine(cut), StringComparison.Ordinal);
 
         await ClickAsync(cut, "nav[role=tablist] [role=tab]", index: 2);
 
@@ -752,11 +760,14 @@ public sealed class RecruitmentPageRenderTests : BunitContext
     private static Task ClickAsync(IRenderedComponent<Recruitment> cut, string selector, int index = 0) =>
         cut.InvokeAsync(() => All(cut, selector)[index].Click());
 
-    private static string Metric(IRenderedComponent<Recruitment> cut, string label) =>
-        Assert.Single(
-            All(cut, "div.recruitment-cohort-bar__metric"),
-            metric => metric.QuerySelector("dt")!.TextContent == label)
-            .QuerySelector("dd")!.TextContent;
+    /// <summary>
+    /// The one-line cohort readout above the results. The four counts used to be a local
+    /// &lt;dl&gt; of tiles inside the cohort bar; measured on a populated cohort that grid
+    /// cost ~190 px above the results while saying exactly what this sentence says, so the
+    /// sentence replaced it.
+    /// </summary>
+    private static string CohortLine(IRenderedComponent<Recruitment> cut) =>
+        cut.Find("p.recruitment-cohort-readout__line").TextContent;
 
     // ── Harness ──────────────────────────────────────────────────────────────
 

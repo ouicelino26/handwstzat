@@ -54,15 +54,6 @@
                               ModeChanged="SetModeAsync"
                               Preset="@Preset"
                               PresetChanged="SetPresetAsync"
-                              TotalCount="@CohortBarTotalCount"
-                              EligibleCount="@CohortBarEligibleCount"
-                              ExcludedCount="@CohortBarExcludedCount"
-                              TimeCoverage="@CohortBarTimeCoverage"
-                              AlternateModeEligibleCount="@AlternateModeEligibleCount"
-                              IsPerMatchSuggested="@CohortBarPerMatchSuggested"
-                              MinCohortForClustering="@MinCohortForClustering"
-                              ExclusionBreakdown="@ExclusionBreakdown"
-                              GoalkeeperSplit="@GoalkeeperSplit"
                               IsBusy="@IsBusy" />
 
         @if (PageState == RecruitmentPageState.InitialLoad)
@@ -145,6 +136,20 @@
                     </button>
                 }
             </nav>
+
+            <RecruitmentCohortReadout Mode="@Mode"
+                                      ModeChanged="SetModeAsync"
+                                      Preset="@Preset"
+                                      TotalCount="@CohortBarTotalCount"
+                                      EligibleCount="@CohortBarEligibleCount"
+                                      ExcludedCount="@CohortBarExcludedCount"
+                                      TimeCoverage="@CohortBarTimeCoverage"
+                                      AlternateModeEligibleCount="@AlternateModeEligibleCount"
+                                      IsPerMatchSuggested="@CohortBarPerMatchSuggested"
+                                      MinCohortForClustering="@MinCohortForClustering"
+                                      ExclusionBreakdown="@ExclusionBreakdown"
+                                      GoalkeeperSplit="@GoalkeeperSplit"
+                                      IsBusy="@IsBusy" />
 
             <div class="tab-panel active recruitment-workspace__panel"
                  role="tabpanel"

@@ -89,9 +89,19 @@ internal sealed class FixtureApiHandler : HttpMessageHandler
             case "api/players":
                 return Json(FilterPlayers(query));
 
-            // Ranking and aggregate endpoints are legitimately empty here: the filter bars
-            // are built from reference data and the match list, not from statistics.
+            // The two endpoints the Scouting page builds its cohort from. They used to
+            // answer empty / unmapped, which left that page permanently in its "no player
+            // in this scope" state — so its three sub-tabs, cluster map and result cards
+            // had never been rendered in a browser at all, only in bUnit, which shows
+            // neither layout nor density.
             case "api/stats/players":
+                return Json(FixtureScoutingDataset.Globals);
+
+            case "api/stats/compare/players":
+                return Json(FixtureScoutingDataset.Compare);
+
+            // Rankings stay legitimately empty: the filter bars are built from reference
+            // data and the match list, not from statistics.
             case "api/stats/rankings":
                 return Json(Array.Empty<object>());
 
