@@ -1,258 +1,342 @@
-﻿@page "/matches"
+@page "/matches"
 @inject ReferenceDataService ReferenceDataService
 @inject MatchesApiClient MatchesApiClient
 @inject MatchEventsApiClient MatchEventsApiClient
 @inject StatsApiClient StatsApiClient
 @inject IApiAuthService AuthService
 @inject AnalysisScopeService ScopeService
+@inject NavigationManager Navigation
+@inject CommandBarService CommandBarService
+@inject ILogger<Matches> Logger
 @implements IDisposable
 
-<PageTitle>Games</PageTitle>
+<PageTitle>Matchs</PageTitle>
 
-<div class="games-workspace" data-workspace="games">
-    @if (!AuthService.Session.IsAuthenticated)
-    {
-        <AccessRequiredCard Message="Connectez-vous pour ouvrir les rencontres, les resumes et la lecture spatiale des matchs." />
-    }
-    else
-    {
-        @if (ShowMatchDetailView)
-        {
-            <AudienceLensSelector Kicker="Lecture du match"
-                              Title="Un même match, trois niveaux d'analyse"
-                              Subtitle="Le mode choisi ajuste les indicateurs, les scénarios et la densité des panneaux de détail."
-                              Value="@ActiveLens"
-                              ValueChanged="SetActiveLens" />
-        }
-
-        <section class="directory-command @(IsBusy ? "is-loading" : string.Empty)">
-            <div class="panel-head panel-head-wrap">
-                <div>
-                    <p class="section-kicker">Game directory</p>
-                    <h3>@(ShowMatchDetailView ? "Contexte de la rencontre" : "Trouver une rencontre")</h3>
-                    <p class="page-subtitle">Le scope, la recherche et le retour a la liste restent memorises.</p>
+@if (AuthService.Session.IsAuthenticated && _filterOpen)
+{
+    <div class="filter-drawer-overlay" @onclick="CloseMatchFilterDrawer" role="dialog" aria-modal="true" aria-label="Filtres matchs">
+        <div class="filter-drawer" @onclick:stopPropagation="true">
+            <header class="filter-drawer__head">
+                <h3 class="filter-drawer__title">Filtres</h3>
+                <button type="button" class="filter-drawer__close" @onclick="CloseMatchFilterDrawer">×</button>
+            </header>
+            <div class="filter-drawer__body">
+                <div class="filter-section">
+                    <MultiChipFilter TValue="int"
+                                     Label="Compétition"
+                                     Options="@CompetitionChips"
+                                     Selected="@CompetitionIds"
+                                     SelectedChanged="OnCompetitionsChangedAsync" />
                 </div>
-
-                <div class="toolbar">
-                    @if (ShowMatchDetailView)
+                <div class="filter-section">
+                    <MultiChipFilter TValue="int"
+                                     Label="Équipe"
+                                     Options="@TeamChips"
+                                     Selected="@TeamIds"
+                                     SelectedChanged="OnTeamsChangedAsync" />
+                </div>
+                <div class="filter-section">
+                    <MultiChipFilter TValue="string"
+                                     Label="Saison"
+                                     Options="@SeasonChips"
+                                     Selected="@Seasons"
+                                     Collapsible="false"
+                                     SelectedChanged="OnSeasonsChangedAsync" />
+                </div>
+                <div class="filter-section">
+                    <MultiChipFilter TValue="string"
+                                     Label="Mois"
+                                     Options="@MonthChips"
+                                     Selected="@Months"
+                                     AllLabel="Tous"
+                                     SelectedChanged="OnMonthsChangedAsync" />
+                    @if (ImplausibleDatesNote is not null)
                     {
-                        <a class="ghost-button filter-ghost" href="/matches">Retour aux cartes</a>
+                        @* Some matches carry placeholder or mis-entered dates whose year
+                           falls outside their own season. The month filter includes them
+                           faithfully; this note tells the reader why the list may hold
+                           matches the season labels alone would not predict. *@
+                        <p class="status-note-inline" role="status">@ImplausibleDatesNote</p>
                     }
-                    else
-                    {
-                        <button type="button" class="ghost-button filter-ghost" @onclick="ResetAsync" disabled="@IsBusy">Reinitialiser</button>
-                    }
+                </div>
+                <div class="filter-section">
+                    <MultiChipFilter TValue="string"
+                                     Label="Journée"
+                                     Options="@DayChips"
+                                     Selected="@Days"
+                                     SelectedChanged="OnDaysChangedAsync" />
                 </div>
             </div>
+            <footer class="filter-drawer__foot">
+                <div class="filter-drawer__foot-actions">
+                    <button type="button" class="ghost-button" @onclick="async () => { await ResetAsync(); CloseMatchFilterDrawer(); }">Réinitialiser</button>
+                    <button type="button" class="primary-button" @onclick="CloseMatchFilterDrawer">Appliquer</button>
+                </div>
+            </footer>
+        </div>
+    </div>
+}
 
+@if (!AuthService.Session.IsAuthenticated)
+{
+    <div class="matches-auth-wall">
+        <AccessRequiredCard Message="Connectez-vous pour ouvrir les rencontres, les résumés et la lecture spatiale des matchs." />
+    </div>
+}
+else
+{
+
+
+    <div class="matches-shell @(_listCollapsed ? "is-list-collapsed" : string.Empty)">
+
+        <aside class="matches-list-pane @(_listCollapsed ? "is-list-collapsed" : string.Empty)">
+            <div class="matches-filters-bar">
+                <label class="filter-field" style="margin:0;flex:1;">
+                    <span class="sr-only">Recherche match</span>
+                    <input value="@MatchSearch"
+                           @oninput="OnMatchSearchChangedAsync"
+                           placeholder="Équipe, adversaire ou compétition…" />
+                </label>
+            </div>
+
+            <ul class="matches-list" role="list">
+                @if (IsBusy && FilteredMatchList.Count == 0)
+                {
+                    <li style="padding:1.5rem 1rem;">
+                        <StateCard Kicker="Chargement"
+                                   Title="Chargement des matchs"
+                                   Message="La liste se met à jour."
+                                   Tone="loading" />
+                    </li>
+                }
+                else if (!string.IsNullOrWhiteSpace(ErrorMessage))
+                {
+                    <li style="padding:1rem;">
+                        <StateCard Kicker="Erreur"
+                                   Title="Erreur de chargement"
+                                   Message="@ErrorMessage"
+                                   Tone="error" />
+                    </li>
+                }
+                else if (FilteredMatchList.Count == 0)
+                {
+                    <li style="padding:1.5rem 1rem;">
+                        <StateCard Kicker="Aucun match"
+                                   Title="Aucune rencontre trouvée"
+                                   Message="Essayez d'autres filtres via le bouton Filtrer."
+                                   Tone="empty" />
+                    </li>
+                }
+                else
+                {
+                    @foreach (var match in FilteredMatchList)
+                    {
+                        var isActive = match.MatchId == MatchIdFromQuery;
+                        var homeScore = match.Team1Score ?? 0;
+                        var awayScore = match.Team2Score ?? 0;
+                        var homeWins = homeScore > awayScore;
+                        var awayWins = awayScore > homeScore;
+                        <li class="match-list-item @(isActive ? "active" : string.Empty)"
+                            @key="match.MatchId"
+                            @onclick="() => NavigateToMatch(match.MatchId)">
+                            <div class="match-list-item__header">
+                                <span class="match-list-item__comp">@MatchFilterCatalog.FormatSeasonDay(match) · @(match.CompetitionName ?? "Compétition")</span>
+                                <span class="match-list-item__date">@(match.Date.HasValue ? match.Date.Value.ToString("d MMM yyyy") : string.Empty)</span>
+                            </div>
+                            <div class="match-list-item__teams">
+                                <span class="match-list-item__team">
+                                    <img class="match-team-logo"
+                                         src="@TeamLogoAssetResolver.ResolveByName(ReferenceData.Teams, match.Team1Name, match.Season)"
+                                         alt="@(match.Team1Name ?? "Équipe")" />
+                                    @(match.Team1Name ?? "Équipe A")
+                                </span>
+                                <div class="match-list-item__score">
+                                    <span class="@(homeWins ? "match-list-item__score--win" : string.Empty)">@homeScore</span>
+                                    <span class="match-list-item__score-sep">–</span>
+                                    <span class="@(awayWins ? "match-list-item__score--win" : string.Empty)">@awayScore</span>
+                                </div>
+                                <span class="match-list-item__team match-list-item__team--away">
+                                    @(match.Team2Name ?? "Équipe B")
+                                    <img class="match-team-logo"
+                                         src="@TeamLogoAssetResolver.ResolveByName(ReferenceData.Teams, match.Team2Name, match.Season)"
+                                         alt="@(match.Team2Name ?? "Équipe")" />
+                                </span>
+                            </div>
+                            <div class="match-list-item__meta">
+                                @if (homeWins)
+                                {
+                                    <span class="badge badge--fort">Victoire</span>
+                                }
+                                else if (awayWins)
+                                {
+                                    <span class="badge badge--faible">Défaite</span>
+                                }
+                                else
+                                {
+                                    <span class="badge">Nul</span>
+                                }
+                            </div>
+                        </li>
+                    }
+                }
+            </ul>
+        </aside>
+
+        <button type="button"
+                class="matches-list-expander"
+                @onclick="ToggleListCollapsed"
+                aria-label="@(_listCollapsed ? "Ouvrir la liste" : "Réduire la liste")">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
+        </button>
+
+        <div class="matches-detail-pane">
             @if (!ShowMatchDetailView)
             {
-                <details class="filter-drawer" open>
-                    <summary>
-                        <div>
-                            <strong>Filtres</strong>
+                <div class="matches-detail-empty">
+                    <StateCard Kicker="Matchs"
+                               Title="Sélectionnez une rencontre"
+                               Message="La fiche match, la timeline et la lecture spatiale s'ouvrent après sélection dans la liste."
+                               Tone="empty" />
+                </div>
+            }
+            else if (IsMatchDetailLoading)
+            {
+                <div class="matches-detail-empty">
+                    <StateCard Kicker="Chargement"
+                               Title="Chargement de la rencontre"
+                               Message="Le résumé, la timeline et les cartes se mettent à jour."
+                               Tone="loading" />
+                </div>
+            }
+            else if (SelectedMatch is null || MatchSummary is null)
+            {
+                <div class="matches-detail-empty">
+                    <StateCard Kicker="Aucun match"
+                               Title="Match introuvable"
+                               Message="Ce match n'a pas pu être chargé. Essayez une autre rencontre."
+                               Tone="empty" />
+                </div>
+            }
+            else
+            {
+                <div class="match-scoreboard-wrap">
+                    <div class="scoreboard">
+                        <div class="scoreboard__team">
+                            <img class="scoreboard__team-logo"
+                                 src="@TeamLogoAssetResolver.ResolveByName(ReferenceData.Teams, SelectedMatch.Team1Name, SelectedMatch.Season)"
+                                 alt="@(SelectedMatch.Team1Name ?? "Équipe A")" />
+                            <div class="scoreboard__team-text">
+                                <span class="scoreboard__code">@GetTeamCode(SelectedMatch.Team1Name, SelectedMatch.Team1Code)</span>
+                                <span class="scoreboard__name">@(SelectedMatch.Team1Name ?? "Équipe A")</span>
+                            </div>
                         </div>
-                    </summary>
-
-                    <div class="filter-drawer-body">
-                        <div class="page-filters">
-                            <label class="filter-field">
-                                <span>Competition</span>
-                                <select @bind="CompetitionId" @bind:after="OnScopeSelectionChangedAsync">
-                                    <option value="">Toutes</option>
-                                    @foreach (var competition in AvailableCompetitions)
-                                    {
-                                        <option value="@competition.CompetitionId">@competition.CompetitionName</option>
-                                    }
-                                </select>
-                            </label>
-
-                            <label class="filter-field">
-                                <span>Equipe</span>
-                                <select @bind="TeamId" @bind:after="OnScopeSelectionChangedAsync">
-                                    <option value="">Toutes</option>
-                                    @foreach (var team in AvailableTeams)
-                                    {
-                                        <option value="@team.TeamId">@team.TeamName</option>
-                                    }
-                                </select>
-                            </label>
-
-                            <label class="filter-field">
-                                <span>Recherche match</span>
-                                <input value="@MatchSearch" @oninput="OnMatchSearchChangedAsync" placeholder="Equipe, adversaire ou competition" />
-                            </label>
-
-                            <label class="filter-field">
-                                <span>Saison</span>
-                                <select value="@Season" @onchange="OnSeasonChangedAsync">
-                                    <option value="">Toutes</option>
-                                    @foreach (var season in SeasonOptions)
-                                    {
-                                        <option value="@season">@season</option>
-                                    }
-                                </select>
-                            </label>
-
-                            <label class="filter-field">
-                                <span>Journee</span>
-                                <select value="@Day" @onchange="OnDayChangedAsync">
-                                    <option value="">Toutes</option>
-                                    @foreach (var day in DayOptions)
-                                    {
-                                        <option value="@day">@day</option>
-                                    }
-                                </select>
-                            </label>
+                        <div class="scoreboard__center">
+                            <div class="scoreboard__scores">
+                                <span class="scoreboard__score @((SelectedMatch.Team1Score ?? 0) > (SelectedMatch.Team2Score ?? 0) ? "scoreboard__score--winner" : string.Empty)">@(SelectedMatch.Team1Score?.ToString() ?? "—")</span>
+                                <span class="scoreboard__sep">–</span>
+                                <span class="scoreboard__score @((SelectedMatch.Team2Score ?? 0) > (SelectedMatch.Team1Score ?? 0) ? "scoreboard__score--winner" : string.Empty)">@(SelectedMatch.Team2Score?.ToString() ?? "—")</span>
+                            </div>
+                            <div class="scoreboard__meta">
+                                @{
+                                    var _sbHome = SelectedMatch.Team1Score ?? 0;
+                                    var _sbAway = SelectedMatch.Team2Score ?? 0;
+                                    var _sbResultClass = _sbHome > _sbAway ? "badge--fort" : _sbHome < _sbAway ? "badge--faible" : "badge--neutral";
+                                    var _sbResultText = _sbHome > _sbAway ? "Victoire domicile" : _sbHome < _sbAway ? "Défaite" : "Match nul";
+                                }
+                                <span class="badge @_sbResultClass" style="display:block;margin-bottom:0.25rem;">@_sbResultText</span>
+                                <span>@(SelectedMatch.CompetitionName ?? "Compétition") · @MatchFilterCatalog.FormatSeasonDay(SelectedMatch)</span>
+                            </div>
+                        </div>
+                        <div class="scoreboard__team scoreboard__team--away">
+                            <div class="scoreboard__team-text">
+                                <span class="scoreboard__code">@GetTeamCode(SelectedMatch.Team2Name, SelectedMatch.Team2Code)</span>
+                                <span class="scoreboard__name">@(SelectedMatch.Team2Name ?? "Équipe B")</span>
+                            </div>
+                            <img class="scoreboard__team-logo"
+                                 src="@TeamLogoAssetResolver.ResolveByName(ReferenceData.Teams, SelectedMatch.Team2Name, SelectedMatch.Season)"
+                                 alt="@(SelectedMatch.Team2Name ?? "Équipe B")" />
                         </div>
                     </div>
-                </details>
-            }
+                </div>
 
-        </section>
-
-        @if (!string.IsNullOrWhiteSpace(ErrorMessage))
-        {
-            <StateCard Kicker="Erreur"
-                       Title="Impossible de charger les matchs"
-                       Message="@ErrorMessage"
-                       Tone="error" />
-        }
-        else if (IsBusy && !ShowMatchDetailView && FilteredMatchList.Count == 0)
-        {
-            <StateCard Kicker="Chargement"
-                       Title="Mise a jour des matchs"
-                       Message="La selection, les filtres et les cartes se recalculent."
-                       Tone="loading" />
-        }
-        else
-        {
-            <section class="workspace-grid workspace-grid-single">
-                @if (IsBusy)
-                {
-                    <PageLoader Kicker="Chargement"
-                                Title="Actualisation des matchs"
-                                Message="La liste et le detail du match se recalculent." />
-                }
-
-                @if (!ShowMatchDetailView)
-                {
-                <article class="game-directory">
-                            <div class="panel-head">
-                                <div>
-                                    <h3>@FilteredMatchList.Count matchs</h3>
-                                </div>
-                            </div>
-
-                    @if (FilteredMatchList.Count == 0)
-                    {
-                        <StateCard Kicker="Aucun match"
-                                   Title="Le filtre courant ne retourne aucune rencontre"
-                                   Message="Essayez une autre compétition, une autre équipe ou un autre jour."
-                                   Tone="empty"
-                                   CssClass="empty-card-inline" />
-                    }
-                    else
-                    {
-                        <div class="match-mosaic">
-                            @foreach (var match in FilteredMatchList)
+                <div class="match-tabs-area">
+                    <div class="match-tab-bar">
+                        <button type="button"
+                                class="tab @(ActiveSection == "summary" ? "active" : string.Empty)"
+                                @onclick='() => SetActiveSection("summary")'>
+                            Story
+                        </button>
+                        <button type="button"
+                                class="tab @(ActiveSection == "players" ? "active" : string.Empty)"
+                                @onclick='() => SetActiveSection("players")'>
+                            Players
+                            @if (MatchPlayers.Count > 0)
                             {
-                                <MatchCard @key="match.MatchId"
-                                           Title="@($"{match.Team1Name ?? "Equipe A"} vs {match.Team2Name ?? "Equipe B"}")"
-                                           Score="@($"{match.Team1Score ?? 0} - {match.Team2Score ?? 0}")"
-                                           Teams="@ReferenceData.Teams"
-                                           Season="@Season"
-                                           HomeTeamLogoUrl="@TeamLogoAssetResolver.ResolveByName(ReferenceData.Teams, match.Team1Name, Season)"
-                                           AwayTeamLogoUrl="@TeamLogoAssetResolver.ResolveByName(ReferenceData.Teams, match.Team2Name, Season)"
-                                           Meta="@(match.CompetitionName ?? "Competition")"
-                                           SecondaryMeta="@MatchFilterCatalog.FormatSeasonDay(match)"
-                                           DetailsHref="@($"/matches?matchId={match.MatchId}")"
-                                           DetailsLabel="Voir plus" />
+                                <span class="tab__count">@MatchPlayers.Count</span>
                             }
-                        </div>
-                    }
-                </article>
-                }
-
-                @if (ShowMatchDetailView)
-                {
-                <article class="game-room">
-                    @if (IsMatchDetailLoading)
-                    {
-                        <StateCard Kicker="Chargement"
-                                   Title="Rechargement de la rencontre"
-                                   Message="Le résumé, la timeline et les cartes se mettent à jour pour le match sélectionné."
-                                   Tone="loading" />
-                    }
-                    else if (SelectedMatch is null || MatchSummary is null)
-                    {
-                        <StateCard Kicker="Aucun match"
-                                   Title="Choisissez une rencontre pour afficher son résumé"
-                                   Message="Le détail, la carte et l’effectif s’ouvrent après sélection."
-                                   Tone="empty"
-                                   CssClass="empty-card-inline" />
-                    }
-                    else
-                    {
-                        <header class="game-scoreboard">
-                            <div class="game-scoreboard__team">
-                                <span>Home</span>
-                                <strong>@(SelectedMatch.Team1Name ?? "Equipe A")</strong>
-                            </div>
-                            <div class="game-scoreboard__score">
-                                <span>@(SelectedMatch.CompetitionName ?? "Competition") · @MatchFilterCatalog.FormatSeasonDay(SelectedMatch)</span>
-                                <strong>@(SelectedMatch.Team1Score ?? 0)<i>:</i>@(SelectedMatch.Team2Score ?? 0)</strong>
-                            </div>
-                            <div class="game-scoreboard__team game-scoreboard__team--away">
-                                <span>Away</span>
-                                <strong>@(SelectedMatch.Team2Name ?? "Equipe B")</strong>
-                            </div>
-                        </header>
-
-                        <div class="match-scope-toolbar">
-                            <div class="match-scope-copy">
-                                <p class="section-kicker">Lecture équipe</p>
-                                <span>Basculer la vue sur une seule équipe ou garder le match complet.</span>
-                            </div>
-
-                            <div class="match-scope-toggle" role="group" aria-label="Filtre equipe">
+                        </button>
+                        <button type="button"
+                                class="tab @(ActiveSection == "zones" ? "active" : string.Empty)"
+                                @onclick='() => SetActiveSection("zones")'>
+                            Court
+                        </button>
+                        <div class="match-tab-bar__actions">
+                            <div class="team-toggle" role="group" aria-label="Filtre équipe">
                                 <button type="button"
-                                        class="match-scope-button @(IsTeamScopeActive(MatchTeamScopeBoth) ? "is-active" : string.Empty)"
-                                        @onclick="() => SetMatchTeamScopeAsync(MatchTeamScopeBoth)"
-                                        disabled="@IsSpatialLoading">
+                                        class="team-toggle__btn @(IsTeamScopeActive(MatchTeamScopeBoth) ? "active" : string.Empty)"
+                                        @onclick="() => SetMatchTeamScopeAsync(MatchTeamScopeBoth)">
                                     Les deux
                                 </button>
                                 <button type="button"
-                                        class="match-scope-button @(IsTeamScopeActive(MatchTeamScopeTeam1) ? "is-active" : string.Empty)"
-                                        @onclick="() => SetMatchTeamScopeAsync(MatchTeamScopeTeam1)"
-                                        disabled="@IsSpatialLoading">
-                                    @(SelectedMatch.Team1Name ?? "Equipe 1")
+                                        class="team-toggle__btn @(IsTeamScopeActive(MatchTeamScopeTeam1) ? "active" : string.Empty)"
+                                        @onclick="() => SetMatchTeamScopeAsync(MatchTeamScopeTeam1)">
+                                    @GetTeamCode(SelectedMatch.Team1Name, SelectedMatch.Team1Code)
                                 </button>
                                 <button type="button"
-                                        class="match-scope-button @(IsTeamScopeActive(MatchTeamScopeTeam2) ? "is-active" : string.Empty)"
-                                        @onclick="() => SetMatchTeamScopeAsync(MatchTeamScopeTeam2)"
-                                        disabled="@IsSpatialLoading">
-                                    @(SelectedMatch.Team2Name ?? "Equipe 2")
+                                        class="team-toggle__btn @(IsTeamScopeActive(MatchTeamScopeTeam2) ? "active" : string.Empty)"
+                                        @onclick="() => SetMatchTeamScopeAsync(MatchTeamScopeTeam2)">
+                                    @GetTeamCode(SelectedMatch.Team2Name, SelectedMatch.Team2Code)
                                 </button>
                             </div>
                         </div>
+                    </div>
 
-                        <div class="scene-switcher" role="tablist" aria-label="Scenes du match">
-                            <button type="button" class="tab-button @(ActiveSection == "summary" ? "is-active" : string.Empty)" @onclick='() => SetActiveSection("summary")'>Story</button>
-                            <button type="button" class="tab-button @(ActiveSection == "zones" ? "is-active" : string.Empty)" @onclick='() => SetActiveSection("zones")'>Court</button>
-                            <button type="button" class="tab-button @(ActiveSection == "players" ? "is-active" : string.Empty)" @onclick='() => SetActiveSection("players")'>Players</button>
-                        </div>
-
+                    <div class="match-tab-panel">
                         @if (ActiveSection == "summary")
                         {
-                            <div class="stats-grid">
-                                <div class="mini-card"><span>Evenements</span><strong>@MatchSummary.EventCount</strong></div>
-                                <div class="mini-card"><span>Buts</span><strong>@(MatchSummary.GoalCount + MatchSummary.PenaltyGoalCount)</strong></div>
-                                <div class="mini-card"><span>Passes</span><strong>@MatchSummary.AssistCount</strong></div>
-                                <div class="mini-card"><span>Interceptions</span><strong>@MatchSummary.InterceptionCount</strong></div>
-                                <div class="mini-card"><span>Arrets</span><strong>@MatchSummary.SaveCount</strong></div>
-                                <div class="mini-card"><span>Pertes</span><strong>@MatchSummary.TurnoverCount</strong></div>
-                                <div class="mini-card"><span>Sanctions</span><strong>@MatchSummary.SanctionCount</strong></div>
+                            <div class="section-header" style="margin-bottom:1rem;">
+                                <h3 class="section-header__title">Résumé du match</h3>
+                            </div>
+
+                            <div class="stats-grid stats-grid--match" style="margin-bottom:1.5rem;">
+                                <div class="stats-grid__item">
+                                    <span class="stats-grid__value">@MatchSummary.EventCount</span>
+                                    <span class="stats-grid__label">Évènements</span>
+                                </div>
+                                <div class="stats-grid__item stats-grid__item--positive">
+                                    <span class="stats-grid__value">@(MatchSummary.GoalCount + MatchSummary.PenaltyGoalCount)</span>
+                                    <span class="stats-grid__label">Buts</span>
+                                </div>
+                                <div class="stats-grid__item">
+                                    <span class="stats-grid__value">@MatchSummary.AssistCount</span>
+                                    <span class="stats-grid__label">Passes</span>
+                                </div>
+                                <div class="stats-grid__item">
+                                    <span class="stats-grid__value">@MatchSummary.InterceptionCount</span>
+                                    <span class="stats-grid__label">Interceptions</span>
+                                </div>
+                                <div class="stats-grid__item">
+                                    <span class="stats-grid__value">@MatchSummary.SaveCount</span>
+                                    <span class="stats-grid__label">Arrêts</span>
+                                </div>
+                                <div class="stats-grid__item stats-grid__item--negative">
+                                    <span class="stats-grid__value">@MatchSummary.TurnoverCount</span>
+                                    <span class="stats-grid__label">Pertes</span>
+                                </div>
+                                <div class="stats-grid__item stats-grid__item--negative">
+                                    <span class="stats-grid__value">@MatchSummary.SanctionCount</span>
+                                    <span class="stats-grid__label">Sanctions</span>
+                                </div>
                             </div>
 
                             @if (ShowMatchSummaryKpis)
@@ -262,126 +346,216 @@
 
                             @if (SelectedMatchTimeline.Count >= 2)
                             {
-                                <section class="page-panel">
+                                <section class="page-panel" style="margin-bottom:1.5rem;">
                                     <div class="panel-head panel-head-wrap">
                                         <div>
                                             <p class="section-kicker">Lecture de score</p>
-                                        <h4>Évolution des deux équipes pendant le match</h4>
-                                            <p class="page-subtitle">Une lecture directe du scenario, des runs et des bascules de leader.</p>
+                                            <h4>Évolution pendant le match</h4>
                                         </div>
-
-                                        <span class="hero-badge">Score final @((SelectedMatch.Team1Score ?? 0) + " - " + (SelectedMatch.Team2Score ?? 0))</span>
+                                        <span class="hero-badge">Score @FinalScoreLabel</span>
                                     </div>
 
-                                        <ApexChart @key="SelectedMatchLoadToken" TItem="ScoreTimelinePoint" Height="320" Options="@GetScoreTimelineChartOptions()">
-                                            @if (ShowTeam1TimelineSeries)
-                                            {
-                                                <ApexPointSeries TItem="ScoreTimelinePoint"
-                                                                 Items="@SelectedMatchTimeline"
-                                                                 Name="@(SelectedMatch.Team1Name ?? "Equipe 1")"
-                                                                 SeriesType="SeriesType.Line"
-                                                                 XValue="point => point.Label"
-                                                                 YValue="point => (decimal?)point.Team1Score" />
-                                            }
-                                            @if (ShowTeam2TimelineSeries)
-                                            {
-                                                <ApexPointSeries TItem="ScoreTimelinePoint"
-                                                                 Items="@SelectedMatchTimeline"
-                                                                 Name="@(SelectedMatch.Team2Name ?? "Equipe 2")"
-                                                                 SeriesType="SeriesType.Line"
-                                                                 XValue="point => point.Label"
-                                                                 YValue="point => (decimal?)point.Team2Score" />
-                                            }
-                                        </ApexChart>
-
-                                    @if (ShowMatchScenarioInsights)
-                                    {
-                                        <div class="badge-row timeline-insight-grid">
-                                            @foreach (var insight in TimelineInsights)
-                                            {
-                                                <div class="mini-card timeline-insight-card">
-                                                    <span>@insight.Label</span>
-                                                    <strong>@insight.Value</strong>
-                                                    <p class="tiny-note">@insight.Detail</p>
-                                                </div>
-                                            }
-                                        </div>
-                                    }
-
-                                    @if (ShowMatchTimelineKpis)
-                                    {
-                                        <KpiTileGrid Items="@TimelineKpis" />
-                                    }
+                                    <ApexChart @key="SelectedMatchLoadToken" TItem="ScoreTimelinePoint" Height="240" Options="@GetScoreTimelineChartOptions()">
+                                        @if (ShowTeam1TimelineSeries)
+                                        {
+                                            <ApexPointSeries TItem="ScoreTimelinePoint"
+                                                             Items="@SelectedMatchTimeline"
+                                                             Name="@(SelectedMatch.Team1Name ?? "Équipe 1")"
+                                                             SeriesType="SeriesType.Line"
+                                                             XValue="point => point.Label"
+                                                             YValue="point => (decimal?)point.Team1Score" />
+                                        }
+                                        @if (ShowTeam2TimelineSeries)
+                                        {
+                                            <ApexPointSeries TItem="ScoreTimelinePoint"
+                                                             Items="@SelectedMatchTimeline"
+                                                             Name="@(SelectedMatch.Team2Name ?? "Équipe 2")"
+                                                             SeriesType="SeriesType.Line"
+                                                             XValue="point => point.Label"
+                                                             YValue="point => (decimal?)point.Team2Score" />
+                                        }
+                                    </ApexChart>
 
                                     @if (TimelineMoments.Count > 0)
                                     {
-                                        <section class="timeline-moments">
-                                            <div class="panel-head">
-                                                <div>
-                                                    <p class="section-kicker">Temps forts</p>
-                                                    <h4>Moments qui racontent le scenario</h4>
+                                        <details class="timeline-detail-disclosure" style="margin-top:1rem;">
+                                            <summary>
+                                                <span>Voir détails</span>
+                                                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;"><path d="M9 18l6-6-6-6"></path></svg>
+                                            </summary>
+                                            <div class="timeline-detail-panel">
+                                                @if (ShowMatchTimelineKpis)
+                                                {
+                                                    <KpiTileGrid Items="@TimelineKpis" />
+                                                }
+                                                <div class="timeline-moment-list">
+                                                    @foreach (var moment in TimelineMoments)
+                                                    {
+                                                        <article class="timeline-moment-card @GetToneClass(moment.Tone)">
+                                                            <div class="timeline-moment-meta">
+                                                                <span>@moment.ClockLabel</span>
+                                                                <strong>@moment.ScoreLabel</strong>
+                                                            </div>
+                                                            <div class="timeline-moment-copy">
+                                                                <h5>@moment.Title</h5>
+                                                                <p>@moment.Detail</p>
+                                                            </div>
+                                                        </article>
+                                                    }
                                                 </div>
                                             </div>
-
-                                            <div class="timeline-moment-list">
-                                                @foreach (var moment in TimelineMoments)
-                                                {
-                                                    <article class="timeline-moment-card @GetToneClass(moment.Tone)">
-                                                        <div class="timeline-moment-meta">
-                                                            <span>@moment.ClockLabel</span>
-                                                            <strong>@moment.ScoreLabel</strong>
-                                                        </div>
-                                                        <div class="timeline-moment-copy">
-                                                            <h5>@moment.Title</h5>
-                                                            <p>@moment.Detail</p>
-                                                        </div>
-                                                    </article>
-                                                }
-                                            </div>
-                                        </section>
+                                        </details>
                                     }
                                 </section>
                             }
 
+                            <div class="match-story-grid">
+                                <div>
+                                    <div class="section-header" style="margin-bottom:0.75rem;">
+                                        <h3 class="section-header__title">Top scoreuses</h3>
+                                    </div>
+                                    @{
+                                        var topScorers = (MatchSummary.TopScorers?.Where(s => IsPlayerInTeamScope(s.TeamName)) ?? []).Take(5).ToList();
+                                    }
+                                    <div class="top-scorers">
+                                        @if (topScorers.Count == 0)
+                                        {
+                                            <div class="top-scorer-row">
+                                                <span style="color:var(--text-muted);font-size:0.75rem;padding:0.5rem 0;">Aucune scoreuse</span>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            @for (int i = 0; i < topScorers.Count; i++)
+                                            {
+                                                var scorer = topScorers[i];
+                                                var rank = i + 1;
+                                                var scorerInitials = GetPlayerInitials(scorer.FullName);
+                                                <div class="top-scorer-row">
+                                                    <span class="top-scorer-row__rank">@rank</span>
+                                                    <div class="top-scorer-row__avatar">@scorerInitials</div>
+                                                    <a href="/players?playerId=@scorer.PlayerId" class="top-scorer-row__name">@scorer.FullName</a>
+                                                    <span class="top-scorer-row__team">@scorer.TeamName</span>
+                                                    <span class="top-scorer-row__goals">@scorer.Value</span>
+                                                </div>
+                                            }
+                                        }
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <div class="section-header" style="margin-bottom:0.75rem;">
+                                        <h3 class="section-header__title">Duel d'équipes</h3>
+                                    </div>
+                                    @{
+                                        var homeA = HomeAnalytics;
+                                        var awayA = AwayAnalytics;
+                                    }
+                                    <div class="duel-stat-list">
+                                        <div class="duel-stat-row">
+                                            <span class="duel-stat-row__val duel-stat-row__val--left @(homeA.Goals >= awayA.Goals && (homeA.Goals > 0 || awayA.Goals > 0) ? "duel-stat-row__val--winner" : string.Empty)">@homeA.Goals</span>
+                                            <span class="duel-stat-row__label">Buts</span>
+                                            <span class="duel-stat-row__val @(awayA.Goals > homeA.Goals ? "duel-stat-row__val--winner" : string.Empty)">@awayA.Goals</span>
+                                        </div>
+                                        <div class="duel-stat-row">
+                                            <span class="duel-stat-row__val duel-stat-row__val--left @(homeA.Attempts >= awayA.Attempts && (homeA.Attempts > 0 || awayA.Attempts > 0) ? "duel-stat-row__val--winner" : string.Empty)">@homeA.Attempts</span>
+                                            <span class="duel-stat-row__label">Tirs</span>
+                                            <span class="duel-stat-row__val @(awayA.Attempts > homeA.Attempts ? "duel-stat-row__val--winner" : string.Empty)">@awayA.Attempts</span>
+                                        </div>
+                                        @if (homeA.Attempts > 0 || awayA.Attempts > 0)
+                                        {
+                                            <div class="duel-stat-row">
+                                                <span class="duel-stat-row__val duel-stat-row__val--left @(homeA.ShotRate.HasValue && awayA.ShotRate.HasValue && homeA.ShotRate >= awayA.ShotRate ? "duel-stat-row__val--winner" : string.Empty)">@(homeA.ShotRate.HasValue ? $"{homeA.ShotRate.Value:0%}" : "—")</span>
+                                                <span class="duel-stat-row__label">% tir</span>
+                                                <span class="duel-stat-row__val @(homeA.ShotRate.HasValue && awayA.ShotRate.HasValue && awayA.ShotRate > homeA.ShotRate ? "duel-stat-row__val--winner" : string.Empty)">@(awayA.ShotRate.HasValue ? $"{awayA.ShotRate.Value:0%}" : "—")</span>
+                                            </div>
+                                        }
+                                        <div class="duel-stat-row">
+                                            <span class="duel-stat-row__val duel-stat-row__val--left @(homeA.Assists >= awayA.Assists && (homeA.Assists > 0 || awayA.Assists > 0) ? "duel-stat-row__val--winner" : string.Empty)">@homeA.Assists</span>
+                                            <span class="duel-stat-row__label">Passes</span>
+                                            <span class="duel-stat-row__val @(awayA.Assists > homeA.Assists ? "duel-stat-row__val--winner" : string.Empty)">@awayA.Assists</span>
+                                        </div>
+                                        <div class="duel-stat-row">
+                                            <span class="duel-stat-row__val duel-stat-row__val--left @(homeA.Saves >= awayA.Saves && (homeA.Saves > 0 || awayA.Saves > 0) ? "duel-stat-row__val--winner" : string.Empty)">@homeA.Saves</span>
+                                            <span class="duel-stat-row__label">Arrêts</span>
+                                            <span class="duel-stat-row__val @(awayA.Saves > homeA.Saves ? "duel-stat-row__val--winner" : string.Empty)">@awayA.Saves</span>
+                                        </div>
+                                        @if (homeA.ShotsFaced > 0 || awayA.ShotsFaced > 0)
+                                        {
+                                            <div class="duel-stat-row">
+                                                <span class="duel-stat-row__val duel-stat-row__val--left @(homeA.SaveRate.HasValue && awayA.SaveRate.HasValue && homeA.SaveRate >= awayA.SaveRate ? "duel-stat-row__val--winner" : string.Empty)">@(homeA.SaveRate.HasValue ? $"{homeA.SaveRate.Value:0%}" : "—")</span>
+                                                <span class="duel-stat-row__label">% arrêt</span>
+                                                <span class="duel-stat-row__val @(homeA.SaveRate.HasValue && awayA.SaveRate.HasValue && awayA.SaveRate > homeA.SaveRate ? "duel-stat-row__val--winner" : string.Empty)">@(awayA.SaveRate.HasValue ? $"{awayA.SaveRate.Value:0%}" : "—")</span>
+                                            </div>
+                                        }
+                                        <div class="duel-stat-row">
+                                            <span class="duel-stat-row__val duel-stat-row__val--left @(homeA.Interceptions >= awayA.Interceptions && (homeA.Interceptions > 0 || awayA.Interceptions > 0) ? "duel-stat-row__val--winner" : string.Empty)">@homeA.Interceptions</span>
+                                            <span class="duel-stat-row__label">Interceptions</span>
+                                            <span class="duel-stat-row__val @(awayA.Interceptions > homeA.Interceptions ? "duel-stat-row__val--winner" : string.Empty)">@awayA.Interceptions</span>
+                                        </div>
+                                        <div class="duel-stat-row">
+                                            <span class="duel-stat-row__val duel-stat-row__val--left @(homeA.Turnovers <= awayA.Turnovers && (homeA.Turnovers > 0 || awayA.Turnovers > 0) ? "duel-stat-row__val--winner" : string.Empty)">@homeA.Turnovers</span>
+                                            <span class="duel-stat-row__label">Pertes</span>
+                                            <span class="duel-stat-row__val @(awayA.Turnovers < homeA.Turnovers ? "duel-stat-row__val--winner" : string.Empty)">@awayA.Turnovers</span>
+                                        </div>
+                                        <div class="duel-stat-row">
+                                            <span class="duel-stat-row__val duel-stat-row__val--left @(homeA.Sanctions <= awayA.Sanctions && (homeA.Sanctions > 0 || awayA.Sanctions > 0) ? "duel-stat-row__val--winner" : string.Empty)">@homeA.Sanctions</span>
+                                            <span class="duel-stat-row__label">Sanctions</span>
+                                            <span class="duel-stat-row__val @(awayA.Sanctions < homeA.Sanctions ? "duel-stat-row__val--winner" : string.Empty)">@awayA.Sanctions</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            @if (MatchInsights.Count > 0)
+                            {
+                                <div class="match-insights">
+                                    @foreach (var insight in MatchInsights)
+                                    {
+                                        var catLabel = insight.Category switch {
+                                            "shot_rate"     => "Réussite au tir",
+                                            "save_rate"     => "% Arrêt",
+                                            "turnovers"     => "Pertes de balle",
+                                            "interceptions" => "Interceptions",
+                                            _               => "Analyse"
+                                        };
+                                        var catIcon = insight.Category switch {
+                                            "shot_rate"     => "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z",
+                                            "save_rate"     => "M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z",
+                                            "turnovers"     => "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z",
+                                            "interceptions" => "M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z",
+                                            _               => "M11 17h2v-6h-2v6zm1-15C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zM11 9h2V7h-2v2z"
+                                        };
+                                        <div class="insight-card insight-card--@(insight.Tone ?? "neutral")">
+                                            <div class="insight-card__icon" aria-hidden="true">
+                                                <svg viewBox="0 0 24 24"><path d="@catIcon"/></svg>
+                                            </div>
+                                            <div class="insight-card__body">
+                                                <p class="insight-card__eyebrow">@catLabel</p>
+                                                <p class="insight-card__text">@insight.Text</p>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            }
+
                             @if (ShowMatchSummaryCharts)
                             {
-                                <section class="page-panel matches-comparison-panel">
+                                <section class="page-panel" style="margin-bottom:1.5rem;">
                                     <div class="panel-head panel-head-wrap">
                                         <div>
-                                            <p class="section-kicker">Comparaison d'equipe</p>
+                                            <p class="section-kicker">Comparaison d'équipe</p>
                                             <h4>Actions majeures par camp</h4>
-                                            <p class="page-subtitle">Une lecture horizontale pour comparer buts, passes, defense, pertes et sanctions des deux equipes.</p>
                                         </div>
-
                                         <span class="hero-badge">@FinalScoreLabel</span>
                                     </div>
 
-                                    <div class="comparison-story">
-                                        <article class="comparison-card comparison-story-card">
-                                            <span>Camp 1</span>
-                                            <strong>@(SelectedMatch.Team1Name ?? "Equipe 1")</strong>
-                                            <p>@((int)Math.Round(MatchTeam1ComparisonSeries.Sum(point => point.Value))) points d'activite</p>
-                                        </article>
-
-                                        <article class="comparison-card comparison-story-card comparison-story-card-center">
-                                            <span>Lecture commune</span>
-                                            <strong>@FinalScoreLabel</strong>
-                                            <p>@MatchFilterCatalog.FormatSeasonDay(SelectedMatch)</p>
-                                        </article>
-
-                                        <article class="comparison-card comparison-story-card">
-                                            <span>Camp 2</span>
-                                            <strong>@(SelectedMatch.Team2Name ?? "Equipe 2")</strong>
-                                            <p>@((int)Math.Round(MatchTeam2ComparisonSeries.Sum(point => point.Value))) points d'activite</p>
-                                        </article>
-                                    </div>
-
-                                    <ApexChart @key="SelectedMatchLoadToken" TItem="MetricPlotPoint" Height="340" Options="@GetMatchComparisonChartOptions()">
+                                    <ApexChart @key="SelectedMatchLoadToken" TItem="MetricPlotPoint" Height="280" Options="@GetMatchComparisonChartOptions()">
                                         @if (ShowTeam1TimelineSeries)
                                         {
                                             <ApexPointSeries TItem="MetricPlotPoint"
                                                              Items="@MatchTeam1ComparisonSeries"
-                                                             Name="@(SelectedMatch?.Team1Name ?? "Equipe 1")"
+                                                             Name="@(SelectedMatch?.Team1Name ?? "Équipe 1")"
                                                              SeriesType="SeriesType.Bar"
                                                              XValue="point => point.Label"
                                                              YValue="point => (decimal?)point.Value" />
@@ -390,7 +564,7 @@
                                         {
                                             <ApexPointSeries TItem="MetricPlotPoint"
                                                              Items="@MatchTeam2ComparisonSeries"
-                                                             Name="@(SelectedMatch?.Team2Name ?? "Equipe 2")"
+                                                             Name="@(SelectedMatch?.Team2Name ?? "Équipe 2")"
                                                              SeriesType="SeriesType.Bar"
                                                              XValue="point => point.Label"
                                                              YValue="point => (decimal?)point.Value" />
@@ -399,13 +573,86 @@
                                 </section>
                             }
 
+                            <details class="match-expert-details" data-testid="match-advanced-disclosure">
+                            <summary class="match-expert-summary">Analyse avancée du match</summary>
+
+                            @* ── Séries de buts (B5.12-B5.13) ── *@
+                            @if (IsRunsLoading || MatchRuns is not null)
+                            {
+                                <section class="page-panel" style="margin-bottom:1.5rem;">
+                                    <div class="panel-head">
+                                        <p class="section-kicker">Séries de buts</p>
+                                        <h4>Enchaînements consécutifs</h4>
+                                    </div>
+                                    @if (IsRunsLoading)
+                                    {
+                                        <div class="ctx-loading"><span>Chargement…</span></div>
+                                    }
+                                    else if (MatchRuns is not null)
+                                    {
+                                        @if (MatchRuns.DataQualityWarning)
+                                        {
+                                            <p class="court-sample-note">Données événements partielles — résultats indicatifs</p>
+                                        }
+                                        <div class="badge-row" style="margin-bottom:0.75rem;">
+                                            @if (MatchRuns.Runs3PlusTeam1 > 0 || MatchRuns.LongestRunTeam1 is not null)
+                                            {
+                                                var _r1code = SelectedMatch?.Team1Code ?? SelectedMatch?.Team1Name ?? "Éq. 1";
+                                                <div class="mini-card"><span>Séries ≥3 @_r1code</span><strong>@MatchRuns.Runs3PlusTeam1</strong></div>
+                                            }
+                                            @if (MatchRuns.Runs3PlusTeam2 > 0 || MatchRuns.LongestRunTeam2 is not null)
+                                            {
+                                                var _r2code = SelectedMatch?.Team2Code ?? SelectedMatch?.Team2Name ?? "Éq. 2";
+                                                <div class="mini-card"><span>Séries ≥3 @_r2code</span><strong>@MatchRuns.Runs3PlusTeam2</strong></div>
+                                            }
+                                        </div>
+                                        @if (MatchRuns.LongestRunTeam1 is not null)
+                                        {
+                                            var _lr1 = MatchRuns.LongestRunTeam1;
+                                            var _lr1code = SelectedMatch?.Team1Code ?? SelectedMatch?.Team1Name ?? "Éq. 1";
+                                            <p class="section-kicker" style="margin-bottom:0.25rem;">Plus longue série — @_lr1code</p>
+                                            <p style="font-variant-numeric:tabular-nums;">@_lr1.Goals buts consécutifs · @_lr1.StartScore → @_lr1.EndScore</p>
+                                        }
+                                        @if (MatchRuns.LongestRunTeam2 is not null)
+                                        {
+                                            var _lr2 = MatchRuns.LongestRunTeam2;
+                                            var _lr2code = SelectedMatch?.Team2Code ?? SelectedMatch?.Team2Name ?? "Éq. 2";
+                                            <p class="section-kicker" style="margin-bottom:0.25rem;">Plus longue série — @_lr2code</p>
+                                            <p style="font-variant-numeric:tabular-nums;">@_lr2.Goals buts consécutifs · @_lr2.StartScore → @_lr2.EndScore</p>
+                                        }
+                                        var _bigRuns = MatchRuns.AllRuns.Where(r => r.Goals >= 3).OrderByDescending(r => r.Goals).ToList();
+                                        @if (_bigRuns.Count > 0)
+                                        {
+                                            <div class="table-container" style="margin-top:0.5rem;">
+                                                <table class="data-table data-table--compact">
+                                                    <thead><tr><th>Équipe</th><th class="data-table__num">Buts consécutifs</th><th>Score début → fin</th></tr></thead>
+                                                    <tbody>
+                                                    @foreach (var _run in _bigRuns)
+                                                    {
+                                                        var _runTeam = _run.TeamId == SelectedMatch?.Team1Id
+                                                            ? (SelectedMatch?.Team1Code ?? SelectedMatch?.Team1Name ?? "Éq. 1")
+                                                            : (SelectedMatch?.Team2Code ?? SelectedMatch?.Team2Name ?? "Éq. 2");
+                                                        <tr class="table-sub-row">
+                                                            <td>@_runTeam</td>
+                                                            <td class="data-table__num">@_run.Goals</td>
+                                                            <td>@_run.StartScore → @_run.EndScore</td>
+                                                        </tr>
+                                                    }
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        }
+                                    }
+                                </section>
+                            }
+
                             @if (ShowMatchAnalystPanels)
                             {
-                                <div class="dual-grid">
+                                <div class="dual-grid" style="margin-bottom:1.5rem;">
                                     <section class="page-panel">
                                         <p class="section-kicker">Profil du match</p>
                                         <h4>Volume des actions majeures</h4>
-                                        <ApexChart @key="SelectedMatchLoadToken" TItem="MetricPlotPoint" Height="300" Options="@GetMatchProfileChartOptions()">
+                                        <ApexChart @key="SelectedMatchLoadToken" TItem="MetricPlotPoint" Height="260" Options="@GetMatchProfileChartOptions()">
                                             <ApexPointSeries TItem="MetricPlotPoint"
                                                              Items="@MatchProfileSeries"
                                                              Name="Volume"
@@ -416,9 +663,9 @@
                                     </section>
 
                                     <section class="page-panel">
-                                        <p class="section-kicker">Joueuses decisives</p>
+                                        <p class="section-kicker">Joueuses décisives</p>
                                         <h4>Actions directes sur la rencontre</h4>
-                                        <ApexChart @key="SelectedMatchLoadToken" TItem="MetricPlotPoint" Height="300" Options="@GetMatchImpactChartOptions()">
+                                        <ApexChart @key="SelectedMatchLoadToken" TItem="MetricPlotPoint" Height="260" Options="@GetMatchImpactChartOptions()">
                                             <ApexPointSeries TItem="MetricPlotPoint"
                                                              Items="@MatchPlayerImpactSeries"
                                                              Name="Buts + passes"
@@ -430,149 +677,187 @@
                                 </div>
                             }
 
-                            <section class="page-panel">
-                                <p class="section-kicker">Top scoreuses</p>
-                                <h4>Production sur le match - @MatchTeamScopeLabel</h4>
-                                <div class="list-stack">
-                                    @foreach (var scorer in (MatchSummary.TopScorers?.Where(scorer => IsPlayerInTeamScope(scorer.TeamName)) ?? []))
-                                    {
-                                        <div class="list-item">
-                                            <div class="key-metric">
-                                                <strong>@scorer.FullName</strong>
-                                                <span>@scorer.Value buts</span>
-                                            </div>
-                                            <p class="tiny-note">@scorer.TeamName</p>
-                                        </div>
-                                    }
-                                </div>
-                            </section>
+                            </details>
                         }
                         else if (ActiveSection == "zones")
                         {
                             <ErrorBoundary>
                                 <ChildContent>
-                                    @if (IsSpatialLoading && MatchSpatial is null)
+                                    <div class="court-filters-bar">
+                                        <span>Type :</span>
+                                        <div class="pill-group">
+                                            <button type="button"
+                                                    class="pill-btn @(MatchAttackTypeFilter is "all" or "" ? "active" : string.Empty)"
+                                                    @onclick='() => SetMatchAttackTypeFilterAsync("all")'
+                                                    disabled="@_isCourtBothLoading">
+                                                Toutes
+                                            </button>
+                                            <button type="button"
+                                                    class="pill-btn @(MatchAttackTypeFilter == "openplay" ? "active" : string.Empty)"
+                                                    @onclick='() => SetMatchAttackTypeFilterAsync("openplay")'
+                                                    disabled="@_isCourtBothLoading">
+                                                Jeu ouvert
+                                            </button>
+                                            <button type="button"
+                                                    class="pill-btn @(MatchAttackTypeFilter == "sevenm" ? "active" : string.Empty)"
+                                                    @onclick='() => SetMatchAttackTypeFilterAsync("sevenm")'
+                                                    disabled="@_isCourtBothLoading">
+                                                7m
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    @if (_isCourtBothLoading && _spatialHome is null && _spatialAway is null)
                                     {
                                         <StateCard Kicker="Chargement"
-                                                   Title="Rechargement spatial"
-                                                   Message=$"La carte but et déclenchements se recalcule pour {MatchSpatialLabel}."
+                                                   Title="Cartes de terrain"
+                                                   Message="Chargement des cartes but et déclenchements des deux équipes."
                                                    Tone="loading" />
                                     }
-                                    else if (MatchSpatial is null)
+                                    else if (_spatialHome is null && _spatialAway is null)
                                     {
                                         <StateCard Kicker="Aucune carte"
-                                                   Title="La lecture but et déclenchements n’a pas encore été chargée pour ce scope"
-                                                   Message="Essayez un autre match ou changez le périmètre d’équipe."
+                                                   Title="Lecture spatiale indisponible"
+                                                   Message="Aucune donnée de terrain disponible pour ce match."
                                                    Tone="empty"
                                                    CssClass="empty-card-inline" />
                                     }
                                     else
                                     {
-                                        @if (string.Equals(MatchTeamScope, MatchTeamScopeBoth, StringComparison.OrdinalIgnoreCase))
-                                        {
-                                            <p class="tiny-note spatial-scope-note">
-                                                La lecture spatiale s'ouvre sur @MatchSpatialLabel. Utilisez les boutons d'equipe pour basculer vers l'autre camp.
-                                            </p>
-                                        }
-
-                                        <div class="match-scope-toolbar spatial-attack-filter">
-                                            <div class="match-scope-copy">
-                                                <p class="section-kicker">Type d'attaque</p>
-                                            </div>
-                                            <button type="button"
-                                                    class="match-scope-button @(MatchAttackTypeFilter == "all" ? "is-active" : string.Empty)"
-                                                    @onclick='() => SetMatchAttackTypeFilterAsync("all")'
-                                                    disabled="@IsSpatialLoading">
-                                                Toutes
-                                            </button>
-                                            <button type="button"
-                                                    class="match-scope-button @(MatchAttackTypeFilter == "openplay" ? "is-active" : string.Empty)"
-                                                    @onclick='() => SetMatchAttackTypeFilterAsync("openplay")'
-                                                    disabled="@IsSpatialLoading">
-                                                Jeu ouvert
-                                            </button>
-                                            <button type="button"
-                                                    class="match-scope-button @(MatchAttackTypeFilter == "sevenm" ? "is-active" : string.Empty)"
-                                                    @onclick='() => SetMatchAttackTypeFilterAsync("sevenm")'
-                                                    disabled="@IsSpatialLoading">
-                                                7 metres
-                                            </button>
-                                        </div>
-
-                                        @if (HasSpatialFocus)
-                                        {
-                                            <div class="match-scope-toolbar spatial-focus-toolbar">
-                                                <div class="match-scope-copy">
-                                                    <p class="section-kicker">Lecture ciblee</p>
-                                                    <span>Zones liees a @SpatialFocusKey</span>
-                                                </div>
-
-                                                <button type="button"
-                                                        class="match-scope-button"
-                                                        @onclick="ResetSpatialFocusAsync"
-                                                        disabled="@IsSpatialLoading">
-                                                    Voir toutes les zones
-                                                </button>
-                                            </div>
-                                        }
-
-                                        <div class="dual-grid">
-                                            <section class="page-panel @(IsSpatialLoading ? "is-loading" : string.Empty)">
-                                                <p class="section-kicker">Spatial match</p>
-                                                <h4>But et declenchements</h4>
-                                                <GoalKpi GoalZones="@GoalZones"
-                                                         TriggerZones="@TriggerZones"
-                                                         IsGoalkeeper="false"
-                                                         ActiveZoneKey="@ActiveZoneKey"
-                                                         OnZoneSelected="HandleZoneSelectionAsync"
-                                                         HideZeroZones="@HasSpatialFocus"
-                                                         IsLoading="@IsSpatialLoading" />
-                                            </section>
-
-                                            <section class="page-panel">
-                                                <div class="panel-head">
-                                                    <div>
-                                                        <p class="section-kicker">Zone active</p>
-                                                        <h4>@(CurrentZone?.Label ?? "Selectionnez une zone")</h4>
+                                        <section class="court-comparison">
+                                            @* Équipe domicile *@
+                                            <div class="court-team-panel">
+                                                <div class="court-team-head">
+                                                    <div class="court-team-title">
+                                                        <span class="court-team-kicker">Domicile</span>
+                                                        <span class="court-team-name">@(SelectedMatch?.Team1Name ?? "Équipe 1")</span>
                                                     </div>
-                                                    @if (IsSpatialLoading)
-                                                    {
-                                                        <span class="hero-badge">Chargement spatial</span>
+                                                    @{
+                                                        var homeAttempts = HomeGoalZones.Sum(z => z.Attempts);
+                                                        var homeEffVal = AnalyticsCalculationService.ComputeTriggerSuccessRate(HomeGoalZones.Sum(z => z.Successes), homeAttempts);
                                                     }
-                                                    else if (CurrentZone is not null)
-                                                    {
-                                                        <span class="hero-badge">@FormatRate(CurrentZone.Rate)%</span>
-                                                    }
+                                                    <div class="court-team-summary"><strong>@(homeEffVal.HasValue ? $"{(int)Math.Round(homeEffVal.Value)}%" : "—")</strong><span>eff.</span></div>
                                                 </div>
-
-                                                @if (CurrentZone is not null)
-                                                {
-                                                    <div class="badge-row">
-                                                        <div class="mini-card"><span>Volume</span><strong>@CurrentZone.Attempts</strong></div>
-                                                        <div class="mini-card"><span>Succes</span><strong>@CurrentZone.Successes</strong></div>
-                                                        <div class="mini-card"><span>Echecs</span><strong>@CurrentZone.Failures</strong></div>
-                                                    </div>
-
-                                                    <div class="list-stack">
-                                                        @foreach (var outcome in CurrentZone.Outcomes)
-                                                        {
-                                                            <div class="list-item">
-                                                                <div class="key-metric">
-                                                                    <strong>@outcome.Label</strong>
-                                                                    <span>@outcome.Count</span>
+                                                <div class="court-team-maps">
+                                                    <div class="court-map-block">
+                                                        <div class="court-map-label"><span>But</span><strong>Précision</strong></div>
+                                                        <div class="court-svg-outer">
+                                                            <GoalKpi GoalZones="@HomeGoalZones"
+                                                                     TriggerZones="@HomeTriggerZones"
+                                                                     IsGoalkeeper="false"
+                                                                     ViewMode="goal"
+                                                                     HideModeBar="true"
+                                                                     IsLoading="@_isCourtBothLoading" />
+                                                        </div>
+                                                        <details class="court-zone-detail">
+                                                            <summary>Détail zones but</summary>
+                                                            <div class="court-zone-detail__body">
+                                                                <div class="court-zone-detail__grid">
+                                                                    @{
+                                                                        var bestHomeGoal = HomeGoalZones.OrderByDescending(z => z.Rate).FirstOrDefault(z => z.Attempts > 0);
+                                                                    }
+                                                                    <div class="court-zone-mini"><span>Zone forte</span><strong>@(bestHomeGoal is not null ? $"{bestHomeGoal.Label} · {(int)Math.Round(bestHomeGoal.Rate)}%" : "–")</strong></div>
+                                                                    <div class="court-zone-mini"><span>Volume</span><strong>@homeAttempts tirs</strong></div>
+                                                                    <div class="court-zone-mini"><span>Buts</span><strong>@HomeGoalZones.Sum(z => z.Successes)</strong></div>
                                                                 </div>
                                                             </div>
-                                                        }
+                                                        </details>
                                                     </div>
-                                                }
-                                            </section>
-                                        </div>
+                                                    <div class="court-map-block">
+                                                        <div class="court-map-label"><span>Déclenchements</span><strong>Zones d'action</strong></div>
+                                                        <div class="court-svg-outer">
+                                                            <GoalKpi GoalZones="@HomeGoalZones"
+                                                                     TriggerZones="@HomeTriggerZones"
+                                                                     IsGoalkeeper="false"
+                                                                     ViewMode="trigger"
+                                                                     HideModeBar="true"
+                                                                     IsLoading="@_isCourtBothLoading" />
+                                                        </div>
+                                                        <details class="court-zone-detail">
+                                                            <summary>Détail zones déclenchement</summary>
+                                                            <div class="court-zone-detail__body">
+                                                                <div class="court-zone-detail__grid">
+                                                                    @{
+                                                                        var topHomeTrig = HomeTriggerZones.OrderByDescending(z => z.Attempts).FirstOrDefault();
+                                                                    }
+                                                                    <div class="court-zone-mini"><span>Zone principale</span><strong>@(topHomeTrig?.Label ?? "–")</strong></div>
+                                                                    <div class="court-zone-mini"><span>Déclenchements</span><strong>@HomeTriggerZones.Sum(z => z.Attempts)</strong></div>
+                                                                </div>
+                                                            </div>
+                                                        </details>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            @* Équipe extérieure *@
+                                            <div class="court-team-panel court-team-panel--away">
+                                                <div class="court-team-head">
+                                                    <div class="court-team-title">
+                                                        <span class="court-team-kicker">Extérieur</span>
+                                                        <span class="court-team-name">@(SelectedMatch?.Team2Name ?? "Équipe 2")</span>
+                                                    </div>
+                                                    @{
+                                                        var awayAttempts = AwayGoalZones.Sum(z => z.Attempts);
+                                                        var awayEffVal = AnalyticsCalculationService.ComputeTriggerSuccessRate(AwayGoalZones.Sum(z => z.Successes), awayAttempts);
+                                                    }
+                                                    <div class="court-team-summary"><strong>@(awayEffVal.HasValue ? $"{(int)Math.Round(awayEffVal.Value)}%" : "—")</strong><span>eff.</span></div>
+                                                </div>
+                                                <div class="court-team-maps">
+                                                    <div class="court-map-block">
+                                                        <div class="court-map-label"><span>But</span><strong>Précision</strong></div>
+                                                        <div class="court-svg-outer">
+                                                            <GoalKpi GoalZones="@AwayGoalZones"
+                                                                     TriggerZones="@AwayTriggerZones"
+                                                                     IsGoalkeeper="false"
+                                                                     ViewMode="goal"
+                                                                     HideModeBar="true"
+                                                                     IsLoading="@_isCourtBothLoading" />
+                                                        </div>
+                                                        <details class="court-zone-detail">
+                                                            <summary>Détail zones but</summary>
+                                                            <div class="court-zone-detail__body">
+                                                                <div class="court-zone-detail__grid">
+                                                                    @{
+                                                                        var bestAwayGoal = AwayGoalZones.OrderByDescending(z => z.Rate).FirstOrDefault(z => z.Attempts > 0);
+                                                                    }
+                                                                    <div class="court-zone-mini"><span>Zone forte</span><strong>@(bestAwayGoal is not null ? $"{bestAwayGoal.Label} · {(int)Math.Round(bestAwayGoal.Rate)}%" : "–")</strong></div>
+                                                                    <div class="court-zone-mini"><span>Volume</span><strong>@awayAttempts tirs</strong></div>
+                                                                    <div class="court-zone-mini"><span>Buts</span><strong>@AwayGoalZones.Sum(z => z.Successes)</strong></div>
+                                                                </div>
+                                                            </div>
+                                                        </details>
+                                                    </div>
+                                                    <div class="court-map-block">
+                                                        <div class="court-map-label"><span>Déclenchements</span><strong>Zones d'action</strong></div>
+                                                        <div class="court-svg-outer">
+                                                            <GoalKpi GoalZones="@AwayGoalZones"
+                                                                     TriggerZones="@AwayTriggerZones"
+                                                                     IsGoalkeeper="false"
+                                                                     ViewMode="trigger"
+                                                                     HideModeBar="true"
+                                                                     IsLoading="@_isCourtBothLoading" />
+                                                        </div>
+                                                        <details class="court-zone-detail">
+                                                            <summary>Détail zones déclenchement</summary>
+                                                            <div class="court-zone-detail__body">
+                                                                <div class="court-zone-detail__grid">
+                                                                    @{
+                                                                        var topAwayTrig = AwayTriggerZones.OrderByDescending(z => z.Attempts).FirstOrDefault();
+                                                                    }
+                                                                    <div class="court-zone-mini"><span>Zone principale</span><strong>@(topAwayTrig?.Label ?? "–")</strong></div>
+                                                                    <div class="court-zone-mini"><span>Déclenchements</span><strong>@AwayTriggerZones.Sum(z => z.Attempts)</strong></div>
+                                                                </div>
+                                                            </div>
+                                                        </details>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </section>
                                     }
                                 </ChildContent>
                                 <ErrorContent Context="zoneError">
                                     <StateCard Kicker="Erreur"
-                                               Title="La lecture spatiale n’a pas pu se rendre"
-                                               Message="Une erreur de rendu a été interceptée dans la carte des zones. Vous pouvez recharger la fiche match ou changer de camp pour réessayer."
+                                               Title="La lecture spatiale n'a pas pu se rendre"
+                                               Message="Une erreur de rendu a été interceptée dans la carte des zones."
                                                Tone="error"
                                                CssClass="empty-card-inline" />
                                 </ErrorContent>
@@ -580,67 +865,149 @@
                         }
                         else
                         {
-                            <section class="page-panel">
-                                <div class="panel-head">
+                            <div class="match-players-section" style="--match-player-accent: var(--court-400);">
+                                <div class="match-players-section__header">
                                     <div>
-                                        <p class="section-kicker">Joueuses du match</p>
-                                        <h4>@FilteredMatchPlayers.Count lignes retournees</h4>
+                                        <span class="match-players-section__eyebrow">Effectif</span>
+                                        <h3>Joueuses du match — @MatchTeamScopeLabel</h3>
+                                        <p>@FilteredMatchPlayers.Count lignes retournées</p>
+                                    </div>
+                                    <div class="match-players-section__actions">
+                                        <label class="filter-field" style="margin:0;">
+                                            <span class="sr-only">Filtrer les joueuses</span>
+                                            <input value="@MatchPlayerSearch"
+                                                   @oninput="OnMatchPlayerSearchChanged"
+                                                   placeholder="Joueuse, équipe ou poste…" />
+                                        </label>
                                     </div>
                                 </div>
 
-                                <div class="table-toolbar">
-                                    <label class="filter-field table-search">
-                                        <span>Filtrer le tableau</span>
-                                <input value="@MatchPlayerSearch" @oninput="OnMatchPlayerSearchChanged" placeholder="Joueuse, équipe ou poste" />
-                                    </label>
-                                </div>
-
-                                @{
-                                    var matchPlayerRows = FilteredMatchPlayers.ToArray();
-                                }
-
-                                <div class="table-wrap">
-                                    <table class="stat-table">
-                                        <thead>
-                                            <tr>
-                                                <th>@TableHeader("name", "Joueuse", SetMatchPlayerSort)</th>
-                                                <th>@TableHeader("team", "Equipe", SetMatchPlayerSort)</th>
-                                                <th>@TableHeader("position", "Poste", SetMatchPlayerSort)</th>
-                                                <th>@TableHeader("goals", "Buts", SetMatchPlayerSort)</th>
-                                                <th>@TableHeader("assists", "Passes", SetMatchPlayerSort)</th>
-                                                <th>@TableHeader("interceptions", "Interceptions", SetMatchPlayerSort)</th>
-                                                <th>@TableHeader("saves", "Arrets", SetMatchPlayerSort)</th>
-                                                <th>@TableHeader("turnovers", "Pertes", SetMatchPlayerSort)</th>
-                                                <th>@TableHeader("shot", "Taux tir", SetMatchPlayerSort)</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            @foreach (var player in matchPlayerRows)
+                                <div class="match-player-grid">
+                                    @foreach (var player in FilteredMatchPlayers.Take(12))
+                                    {
+                                        var playerInitials = GetPlayerInitials(player.FullName);
+                                        var playerPhotoUrl = PlayerPhotoAssetResolver.Resolve(player.Photo, player.PlayerId, player.FullName, player.TeamName);
+                                        var isGK = player.IsGoalkeeper;
+                                        var accentColor = (player.PositionCode ?? "").ToUpperInvariant() switch
+                                        {
+                                            "GK" or "GB" or "G" or "GARDIENNE" or "GARDEN" => "var(--electric-400)",
+                                            var p when p.StartsWith("AR") => "var(--court-400)",
+                                            "PIV" or "PIVOT" => "var(--danger-400)",
+                                            "AIL" or "AILG" or "ALD" or "AIL-G" or "AIL-D" or "AILIERE" or "AILIÈRE" => "var(--warning-400)",
+                                            "DC" or "DCE" or "DEMI" or "DEMI-CENTRE" => "#c97fff",
+                                            _ => null
+                                        };
+                                        var effRate = isGK ? player.GoalkeeperSaveRate : player.ShotSuccessRate;
+                                        var signal = isGK && player.GoalkeeperSaveRate >= 0.5 ? "Impact gardienne"
+                                            : player.TotalGoals >= 5 ? "Performance forte"
+                                            : player.AssistCount >= 3 ? "Volume + création"
+                                            : player.InterceptionCount >= 3 ? "Impact défensif"
+                                            : (string?)null;
+                                        <article class="match-player-card" style="@(accentColor != null ? $"--card-accent: {accentColor}" : null)" @key="@($"{player.PlayerId}_{player.TeamId}")">
+                                            <div class="match-player-card__header">
+                                                <div class="match-player-card__avatar">
+                                                    @if (playerPhotoUrl != null)
+                                                    {
+                                                        <img src="@playerPhotoUrl" alt="@player.FullName" />
+                                                    }
+                                                    else
+                                                    {
+                                                        @playerInitials
+                                                    }
+                                                    @if (player.Number.HasValue)
+                                                    {
+                                                        <span>#@player.Number</span>
+                                                    }
+                                                </div>
+                                                <div class="match-player-card__identity">
+                                                    <span class="match-player-card__position">@(player.PositionCode ?? player.PositionName ?? "–")</span>
+                                                    <h4>@player.FullName</h4>
+                                                    <span class="match-player-card__team">@(player.TeamCode ?? player.TeamName)</span>
+                                                </div>
+                                                @if (effRate > 0)
+                                                {
+                                                    <span class="match-player-card__rating">@FormatRate(effRate)%</span>
+                                                }
+                                            </div>
+                                            <div class="match-player-card__hero">
+                                                @if (isGK)
+                                                {
+                                                    <div><span class="match-player-card__hero-label">Arrêts</span><strong>@player.SaveCount</strong></div>
+                                                    <div class="match-player-card__efficiency"><strong>@FormatRate(player.GoalkeeperSaveRate)%</strong><span>arrêts</span></div>
+                                                }
+                                                else
+                                                {
+                                                    <div><span class="match-player-card__hero-label">Buts</span><strong>@player.TotalGoals</strong></div>
+                                                    <div class="match-player-card__efficiency"><strong>@FormatRate(player.ShotSuccessRate)%</strong><span>efficacité</span></div>
+                                                }
+                                            </div>
+                                            <div class="match-player-card__stats">
+                                                <div><strong>@player.AssistCount</strong><span>Passes</span></div>
+                                                <div><strong>@player.InterceptionCount</strong><span>Inter.</span></div>
+                                                <div><strong>@player.TurnoverCount</strong><span>Pertes</span></div>
+                                                <div><strong>@((int)Math.Round(player.PlayingTimeMinutes))'</strong><span>Temps</span></div>
+                                            </div>
+                                            @if (signal is not null)
                                             {
-                                                <tr>
-                                                    <td>@player.FullName</td>
-                                                    <td>@player.TeamName</td>
-                                                    <td>@(player.PositionCode ?? player.PositionName ?? "-")</td>
-                                                    <td class="@TableHeatToneHelper.HeatClass(matchPlayerRows, row => (double?)row.TotalGoals, player)">@player.TotalGoals</td>
-                                                    <td class="@TableHeatToneHelper.HeatClass(matchPlayerRows, row => (double?)row.AssistCount, player)">@player.AssistCount</td>
-                                                    <td class="@TableHeatToneHelper.HeatClass(matchPlayerRows, row => (double?)row.InterceptionCount, player)">@player.InterceptionCount</td>
-                                                    <td class="@TableHeatToneHelper.HeatClass(matchPlayerRows, row => (double?)row.SaveCount, player)">@player.SaveCount</td>
-                                                    <td class="@TableHeatToneHelper.HeatClass(matchPlayerRows, row => (double?)row.TurnoverCount, player, higherIsBetter: false)">@player.TurnoverCount</td>
-                                                    <td class="@TableHeatToneHelper.HeatClass(matchPlayerRows, row => (double?)row.ShotSuccessRate, player)">@FormatRate(player.ShotSuccessRate)%</td>
-                                                </tr>
+                                                <div class="match-player-card__footer">
+                                                    <span class="match-player-card__signal"><i></i>@signal</span>
+                                                </div>
                                             }
-                                        </tbody>
-                                    </table>
+                                        </article>
+                                    }
                                 </div>
-                            </section>
+                            </div>
+
+                            <div class="section-header" style="margin-bottom:0.75rem;margin-top:1rem;">
+                                <h3 class="section-header__title">Tableau complet</h3>
+                            </div>
+
+                            <div class="table-wrap">
+                                <table class="stat-table">
+                                    <thead>
+                                        <tr>
+                                            <th>@TableHeader("name", "Joueuse", SetMatchPlayerSort)</th>
+                                            <th>@TableHeader("team", "Équipe", SetMatchPlayerSort)</th>
+                                            <th>@TableHeader("position", "Poste", SetMatchPlayerSort)</th>
+                                            <th>Min.</th>
+                                            <th>@TableHeader("goals", "Buts", SetMatchPlayerSort)</th>
+                                            <th>@TableHeader("assists", "Passes", SetMatchPlayerSort)</th>
+                                            <th>@TableHeader("interceptions", "Interceptions", SetMatchPlayerSort)</th>
+                                            <th>@TableHeader("saves", "Arrêts", SetMatchPlayerSort)</th>
+                                            <th>@TableHeader("turnovers", "Pertes", SetMatchPlayerSort)</th>
+                                            <th>@TableHeader("shot", "Taux tir", SetMatchPlayerSort)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @{
+                                            var matchPlayerRows = FilteredMatchPlayers.ToArray();
+                                        }
+                                        @foreach (var player in matchPlayerRows)
+                                        {
+                                            <tr>
+                                                <td>@player.FullName</td>
+                                                <td>@player.TeamName</td>
+                                                <td>@(player.PositionCode ?? player.PositionName ?? "–")</td>
+                                                <td>@((int)Math.Round(player.PlayingTimeMinutes))'</td>
+                                                <td class="@TableHeatToneHelper.HeatClass(matchPlayerRows, row => (double?)row.TotalGoals, player)">@player.TotalGoals</td>
+                                                <td class="@TableHeatToneHelper.HeatClass(matchPlayerRows, row => (double?)row.AssistCount, player)">@player.AssistCount</td>
+                                                <td class="@TableHeatToneHelper.HeatClass(matchPlayerRows, row => (double?)row.InterceptionCount, player)">@player.InterceptionCount</td>
+                                                <td class="@TableHeatToneHelper.HeatClass(matchPlayerRows, row => (double?)row.SaveCount, player)">@player.SaveCount</td>
+                                                <td class="@TableHeatToneHelper.HeatClass(matchPlayerRows, row => (double?)row.TurnoverCount, player, higherIsBetter: false)">@player.TurnoverCount</td>
+                                                <td class="@TableHeatToneHelper.HeatClass(matchPlayerRows, row => (double?)row.ShotSuccessRate, player)">@FormatRate(player.ShotSuccessRate)%</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
                         }
-                    }
-                </article>
-                }
-            </section>
-        }
-    }
-</div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+
+}
 
 @code {
     private const string MatchTeamScopeBoth = "both";
@@ -656,17 +1023,24 @@
     private IReadOnlyList<ScoreTimelinePoint> SelectedMatchTimeline { get; set; } = [];
     private MatchListItemDto? SelectedMatch { get; set; }
     private MatchSummaryDto? MatchSummary { get; set; }
+    private MatchRunSummaryDto? MatchRuns { get; set; }
+    private bool IsRunsLoading { get; set; }
     private MatchSpatialStatsDto? MatchSpatial { get; set; }
+    private MatchSpatialStatsDto? _spatialHome;
+    private MatchSpatialStatsDto? _spatialAway;
+    private bool _isCourtBothLoading;
     private readonly Dictionary<int, MatchDetailCacheItem> MatchDetailCache = new();
     private bool IsBusy { get; set; }
     private bool IsMatchDetailLoading { get; set; }
     private bool IsSpatialLoading { get; set; }
     private string? ErrorMessage { get; set; }
-    private int? CompetitionId { get; set; }
-    private int? TeamId { get; set; }
+    private List<int> CompetitionIds { get; set; } = [];
+    private List<int> TeamIds { get; set; } = [];
     private int? Year { get; set; }
-    private string? Season { get; set; }
-    private string? Day { get; set; }
+    private List<string> Seasons { get; set; } = [];
+    private List<string> Days { get; set; } = [];
+    private List<string> Months { get; set; } = [];
+    private readonly ScopeDebouncer _scopeDebouncer = new();
     private int? SelectedMatchId { get; set; }
     [Parameter, SupplyParameterFromQuery(Name = "matchId")]
     public int? MatchIdFromQuery { get; set; }
@@ -681,11 +1055,17 @@
     private long SelectedMatchLoadToken { get; set; }
     private long SpatialLoadToken;
     private bool _publishingScope;
+    private bool _filterOpen;
+    private bool _listCollapsed;
     private bool ShowMatchDetailView => MatchIdFromQuery.HasValue;
     private string? SpatialFocusKey { get; set; }
 
     private IReadOnlyList<CourtZoneStat> GoalZones => MatchSpatial?.Zones.Select(CourtZoneMapper.MapShotZone).ToList() ?? [];
     private IReadOnlyList<CourtZoneStat> TriggerZones => MatchSpatial?.Triggers.Select(CourtZoneMapper.MapTriggerZone).ToList() ?? [];
+    private IReadOnlyList<CourtZoneStat> HomeGoalZones => _spatialHome?.Zones.Select(CourtZoneMapper.MapShotZone).ToList() ?? [];
+    private IReadOnlyList<CourtZoneStat> HomeTriggerZones => _spatialHome?.Triggers.Select(CourtZoneMapper.MapTriggerZone).ToList() ?? [];
+    private IReadOnlyList<CourtZoneStat> AwayGoalZones => _spatialAway?.Zones.Select(CourtZoneMapper.MapShotZone).ToList() ?? [];
+    private IReadOnlyList<CourtZoneStat> AwayTriggerZones => _spatialAway?.Triggers.Select(CourtZoneMapper.MapTriggerZone).ToList() ?? [];
     private bool HasSpatialFocus => !string.IsNullOrWhiteSpace(SpatialFocusKey);
     private string MatchSpatialScopeKey => MatchTeamScope switch
     {
@@ -701,44 +1081,65 @@
     };
     private string MatchSpatialLabel => MatchTeamScope switch
     {
-        MatchTeamScopeTeam1 => SelectedMatch?.Team1Name ?? "Equipe 1",
-        MatchTeamScopeTeam2 => SelectedMatch?.Team2Name ?? "Equipe 2",
-        _ => SelectedMatch?.Team1Name ?? SelectedMatch?.Team2Name ?? "Equipe 1"
+        MatchTeamScopeTeam1 => SelectedMatch?.Team1Name ?? "Équipe 1",
+        MatchTeamScopeTeam2 => SelectedMatch?.Team2Name ?? "Équipe 2",
+        _ => SelectedMatch?.Team1Name ?? SelectedMatch?.Team2Name ?? "Équipe 1"
     };
     private IReadOnlyList<KpiTile> MatchKpis => BuildMatchKpis();
     private IReadOnlyList<KpiTile> TimelineKpis => MatchScenarioAnalyzer.BuildTimelineKpis(SelectedMatchTimeline, SelectedMatch?.Team1Name, SelectedMatch?.Team2Name);
     private IReadOnlyList<MatchTimelineInsight> TimelineInsights => MatchScenarioAnalyzer.BuildPhaseInsights(SelectedMatchTimeline, SelectedMatch?.Team1Name, SelectedMatch?.Team2Name);
     private IReadOnlyList<MatchTimelineMoment> TimelineMoments => MatchScenarioAnalyzer.BuildKeyMoments(SelectedMatchTimeline, SelectedMatch?.Team1Name, SelectedMatch?.Team2Name);
     private IReadOnlyList<MetricPlotPoint> MatchProfileSeries => BuildMatchProfileSeries();
-    private IReadOnlyList<MetricPlotPoint> MatchTeam1ComparisonSeries => BuildMatchTeamComparisonSeries(SelectedMatch?.Team1Name ?? "Equipe 1");
-    private IReadOnlyList<MetricPlotPoint> MatchTeam2ComparisonSeries => BuildMatchTeamComparisonSeries(SelectedMatch?.Team2Name ?? "Equipe 2");
+    private IReadOnlyList<MetricPlotPoint> MatchTeam1ComparisonSeries => BuildMatchTeamComparisonSeries(SelectedMatch?.Team1Id, SelectedMatch?.Team1Name ?? "Équipe 1");
+    private IReadOnlyList<MetricPlotPoint> MatchTeam2ComparisonSeries => BuildMatchTeamComparisonSeries(SelectedMatch?.Team2Id, SelectedMatch?.Team2Name ?? "Équipe 2");
     private IReadOnlyList<MetricPlotPoint> MatchPlayerImpactSeries => BuildMatchPlayerImpactSeries();
+    private MatchTeamAnalytics HomeAnalytics => MatchAnalyticsBuilder.BuildTeamAnalytics(
+        SelectedMatch?.Team1Id, SelectedMatch?.Team1Name,
+        SelectedMatch?.Team1Score ?? 0,
+        MatchPlayers.Where(p => p.TeamId == SelectedMatch?.Team1Id));
+    private MatchTeamAnalytics AwayAnalytics => MatchAnalyticsBuilder.BuildTeamAnalytics(
+        SelectedMatch?.Team2Id, SelectedMatch?.Team2Name,
+        SelectedMatch?.Team2Score ?? 0,
+        MatchPlayers.Where(p => p.TeamId == SelectedMatch?.Team2Id));
+    private IReadOnlyList<MatchInsight> MatchInsights => MatchAnalyticsBuilder.BuildInsights(HomeAnalytics, AwayAnalytics);
     private IReadOnlyList<MatchListItemDto> FilteredMatchList => GetFilteredMatches();
     private IReadOnlyList<PlayerGlobalStatsDto> FilteredMatchPlayers => GetFilteredMatchPlayers();
     private IReadOnlyList<string> SeasonOptions => MatchFilterCatalog.GetSeasons(ScopedMatches);
-    private IReadOnlyList<string> DayOptions => MatchFilterCatalog.GetDays(ScopedMatches, Season);
+    private IReadOnlyList<string> DayOptions => MatchFilterCatalog.GetDays(ScopedMatches, Seasons);
+    private IReadOnlyList<(string Key, string Label)> MonthOptions => MatchFilterCatalog.GetMonths(ScopedMatches, Seasons);
     private IReadOnlyList<CompetitionDto> AvailableCompetitions => SmartFilterCatalog.GetCompetitions(
         ReferenceData,
-        MatchFilterCatalog.ApplySeasonAndDay(CompetitionOptionMatches, Season, Day),
-        TeamId.HasValue || !string.IsNullOrWhiteSpace(Season) || !string.IsNullOrWhiteSpace(Day));
+        MatchFilterCatalog.ApplyScope(CompetitionOptionMatches, Seasons, Days, Months).Matches,
+        TeamIds.Count > 0 || Seasons.Count > 0 || Days.Count > 0 || Months.Count > 0);
     private IReadOnlyList<TeamDto> AvailableTeams => SmartFilterCatalog.GetTeams(
         ReferenceData,
-        MatchFilterCatalog.ApplySeasonAndDay(TeamOptionMatches, Season, Day),
-        CompetitionId.HasValue || !string.IsNullOrWhiteSpace(Season) || !string.IsNullOrWhiteSpace(Day));
+        MatchFilterCatalog.ApplyScope(TeamOptionMatches, Seasons, Days, Months).Matches,
+        CompetitionIds.Count > 0 || Seasons.Count > 0 || Days.Count > 0 || Months.Count > 0);
+
+    // ── Chip options: the same catalogues the selects used, as chip groups ────
+    private IReadOnlyList<ChipOption<int>> CompetitionChips => ScopeChipOptions.FromCompetitions(AvailableCompetitions);
+    private IReadOnlyList<ChipOption<int>> TeamChips => ScopeChipOptions.FromTeams(AvailableTeams);
+    private IReadOnlyList<ChipOption<string>> SeasonChips => ScopeChipOptions.FromStrings(SeasonOptions);
+    private IReadOnlyList<ChipOption<string>> DayChips => ScopeChipOptions.FromStrings(DayOptions);
+    private IReadOnlyList<ChipOption<string>> MonthChips => ScopeChipOptions.FromMonths(MonthOptions);
+
+    /// <summary>
+    /// Count of matches in the filtered list whose date year falls outside the years
+    /// named by their own season label, and the note that explains it. Recomputed with
+    /// the scope so it always describes the list actually on screen.
+    /// </summary>
+    private int ImplausibleDateCount =>
+        MatchFilterCatalog.ApplyScope(MatchList, Seasons, Days, Months).ImplausibleDateCount;
+
+    private string? ImplausibleDatesNote =>
+        MatchFilterCatalog.DescribeImplausibleDates(ImplausibleDateCount, Months);
+
     private IReadOnlyList<ScopeSummaryItem> MatchScopeItems =>
     [
-        new(
-            "Competition",
-            CompetitionId.HasValue
-                ? AvailableCompetitions.FirstOrDefault(item => item.CompetitionId == CompetitionId.Value)?.CompetitionName ?? "Selection"
-                : "Toutes"),
-        new(
-            "Equipe",
-            TeamId.HasValue
-                ? AvailableTeams.FirstOrDefault(item => item.TeamId == TeamId.Value)?.TeamName ?? "Selection"
-                : "Toutes"),
-        new("Saison", string.IsNullOrWhiteSpace(Season) ? "Toutes" : Season),
-        new("Journee", string.IsNullOrWhiteSpace(Day) ? "Toutes" : Day),
+        new("Competition", ScopeChipOptions.Summarize(ScopeChipOptions.NamesOf(CompetitionIds, CompetitionChips), "competitions")),
+        new("Equipe", ScopeChipOptions.Summarize(ScopeChipOptions.NamesOf(TeamIds, TeamChips), "equipes")),
+        new("Saison", ScopeChipOptions.Summarize(Seasons, "saisons")),
+        new("Journee", ScopeChipOptions.Summarize(Days, "journees")),
         new("Liste", FilteredMatchList.Count.ToString())
     ];
     private IReadOnlyList<ScopeSummaryItem> SelectedMatchScopeItems => SelectedMatch is null || MatchSummary is null
@@ -774,6 +1175,10 @@
         ApplyGlobalScope();
         ScopeService.Changed += HandleGlobalScopeChanged;
         await ApplyFiltersAsync();
+        CommandBarService.Register(
+            () => { _filterOpen = true; return InvokeAsync(StateHasChanged); },
+            FilteredMatchList.Count,
+            "matchs");
     }
 
     protected override async Task OnParametersSetAsync()
@@ -781,11 +1186,61 @@
         await SyncSelectedMatchAsync();
     }
 
-    private Task OnScopeSelectionChangedAsync()
+    // ── Chip handlers ─────────────────────────────────────────────────────────
+    // An empty list means "no constraint", never "no result": every dimension that
+    // ends up empty simply stops narrowing the scope.
+
+    private Task OnCompetitionsChangedAsync(IReadOnlyList<int> values)
     {
-        PublishGlobalScope();
-        return ApplyFiltersAsync();
+        CompetitionIds = [.. values];
+        return OnScopeSelectionChangedAsync();
     }
+
+    private Task OnTeamsChangedAsync(IReadOnlyList<int> values)
+    {
+        TeamIds = [.. values];
+        return OnScopeSelectionChangedAsync();
+    }
+
+    private Task OnSeasonsChangedAsync(IReadOnlyList<string> values)
+    {
+        Seasons = [.. values];
+        PruneTimeScope();
+        return OnScopeSelectionChangedAsync();
+    }
+
+    private Task OnMonthsChangedAsync(IReadOnlyList<string> values)
+    {
+        Months = [.. values];
+        return OnScopeSelectionChangedAsync();
+    }
+
+    private Task OnDaysChangedAsync(IReadOnlyList<string> values)
+    {
+        Days = [.. values];
+        return OnScopeSelectionChangedAsync();
+    }
+
+    /// <summary>
+    /// Drops month and day selections the new season scope no longer offers. Silent on
+    /// purpose: keeping either outside the chosen seasons would return nothing the reader
+    /// asked for. A dimension emptied this way is unconstrained, not empty.
+    ///
+    /// Month and day are not mutually exclusive: two lists can hold both and ApplyScope
+    /// ANDs them.
+    /// </summary>
+    private void PruneTimeScope()
+    {
+        Months = [.. MatchFilterCatalog.PruneToAvailable(Months, MonthOptions.Select(month => month.Key))];
+        Days = [.. MatchFilterCatalog.PruneToAvailable(Days, DayOptions)];
+    }
+
+    private Task OnScopeSelectionChangedAsync() =>
+        _scopeDebouncer.RunAsync(async token =>
+        {
+            PublishGlobalScope();
+            await ApplyFiltersAsync(token);
+        });
 
     private async Task SetActiveLens(string lens)
     {
@@ -799,7 +1254,7 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task ApplyFiltersAsync()
+    private async Task ApplyFiltersAsync(CancellationToken cancellationToken = default)
     {
         var loadStartedAt = DateTimeOffset.UtcNow;
 
@@ -809,39 +1264,32 @@
             ErrorMessage = null;
 
             ReferenceData = await ReferenceDataService.GetReferenceDataAsync();
-            await LoadFilterScopesAsync();
+            await LoadFilterScopesAsync(cancellationToken);
 
-            var filtersAdjusted = false;
+            var competitionsPruned = CompetitionIds
+                .Where(id => AvailableCompetitions.Any(item => item.CompetitionId == id))
+                .ToList();
+            var teamsPruned = TeamIds
+                .Where(id => AvailableTeams.Any(item => item.TeamId == id))
+                .ToList();
 
-            if (CompetitionId.HasValue && AvailableCompetitions.All(item => item.CompetitionId != CompetitionId.Value))
+            if (competitionsPruned.Count != CompetitionIds.Count || teamsPruned.Count != TeamIds.Count)
             {
-                CompetitionId = null;
-                filtersAdjusted = true;
+                CompetitionIds = competitionsPruned;
+                TeamIds = teamsPruned;
+                await LoadFilterScopesAsync(cancellationToken);
             }
 
-            if (TeamId.HasValue && AvailableTeams.All(item => item.TeamId != TeamId.Value))
-            {
-                TeamId = null;
-                filtersAdjusted = true;
-            }
+            Seasons = [.. MatchFilterCatalog.PruneToAvailable(Seasons, SeasonOptions)];
+            PruneTimeScope();
 
-            if (filtersAdjusted)
-            {
-                await LoadFilterScopesAsync();
-            }
-
-            if (!string.IsNullOrWhiteSpace(Season) && !SeasonOptions.Contains(Season, StringComparer.OrdinalIgnoreCase))
-            {
-                Season = null;
-            }
-
-            if (!string.IsNullOrWhiteSpace(Day) && !DayOptions.Contains(Day, StringComparer.OrdinalIgnoreCase))
-            {
-                Day = null;
-            }
-
+            CommandBarService.UpdateCount(FilteredMatchList.Count, "matchs");
             ActiveSection = "summary";
             await SyncSelectedMatchAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer scope selection superseded this load; it owns the page state now.
         }
         catch (Exception ex)
         {
@@ -849,17 +1297,21 @@
         }
         finally
         {
-            await BusyUiHelper.ExitAsync(() => IsBusy = false, () => InvokeAsync(StateHasChanged), loadStartedAt);
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                await BusyUiHelper.ExitAsync(() => IsBusy = false, () => InvokeAsync(StateHasChanged), loadStartedAt);
+            }
         }
     }
 
     private async Task ResetAsync()
     {
-        CompetitionId = null;
-        TeamId = null;
+        CompetitionIds = [];
+        TeamIds = [];
         Year = null;
-        Season = null;
-        Day = null;
+        Seasons = [];
+        Days = [];
+        Months = [];
         MatchSearch = string.Empty;
         MatchPlayerSearch = string.Empty;
         MatchPlayerSort = new TableSortState("goals", SortDirection.Desc);
@@ -882,29 +1334,11 @@
         await SyncSelectedMatchAsync();
     }
 
-    private async Task OnSeasonChangedAsync(ChangeEventArgs args)
-    {
-        Season = MatchFilterCatalog.NormalizeSelection(args.Value?.ToString());
-
-        if (!string.IsNullOrWhiteSpace(Day) && !DayOptions.Contains(Day, StringComparer.OrdinalIgnoreCase))
-        {
-            Day = null;
-        }
-
-        PublishGlobalScope();
-        await SyncSelectedMatchAsync();
-    }
-
-    private async Task OnDayChangedAsync(ChangeEventArgs args)
-    {
-        Day = MatchFilterCatalog.NormalizeSelection(args.Value?.ToString());
-        PublishGlobalScope();
-        await SyncSelectedMatchAsync();
-    }
-
     public void Dispose()
     {
         ScopeService.Changed -= HandleGlobalScopeChanged;
+        CommandBarService.Clear();
+        _scopeDebouncer.Dispose();
     }
 
     private void HandleGlobalScopeChanged()
@@ -923,10 +1357,11 @@
 
     private void ApplyGlobalScope()
     {
-        CompetitionId = ScopeService.Current.CompetitionId;
-        TeamId = ScopeService.Current.TeamId;
-        Season = ScopeService.Current.Season;
-        Day = ScopeService.Current.Day;
+        CompetitionIds = [.. ScopeService.Current.CompetitionIds];
+        TeamIds        = [.. ScopeService.Current.TeamIds];
+        Seasons        = [.. ScopeService.Current.Seasons];
+        Days           = [.. ScopeService.Current.Days];
+        Months         = [.. ScopeService.Current.Months];
     }
 
     private void PublishGlobalScope()
@@ -934,13 +1369,14 @@
         _publishingScope = true;
         try
         {
-            ScopeService.Update(new AnalysisScopeSnapshot(
-                CompetitionId,
-                AvailableCompetitions.FirstOrDefault(item => item.CompetitionId == CompetitionId)?.CompetitionName,
-                TeamId,
-                AvailableTeams.FirstOrDefault(item => item.TeamId == TeamId)?.TeamName,
-                Season,
-                Day));
+            // Position is omitted on purpose: this page has no position group, so
+            // PublishOwned forwards whatever a page that has one selected.
+            ScopeService.PublishOwned(
+                competitions: (CompetitionIds, ScopeChipOptions.NamesOf(CompetitionIds, CompetitionChips)),
+                teams:        (TeamIds, ScopeChipOptions.NamesOf(TeamIds, TeamChips)),
+                seasons:      Seasons,
+                days:         Days,
+                months:       Months);
         }
         finally
         {
@@ -966,7 +1402,7 @@
         }
         else if (section == "zones")
         {
-            await EnsureMatchSpatialLoadedAsync();
+            await LoadCourtBothTeamsAsync();
         }
     }
 
@@ -1000,13 +1436,57 @@
     {
         SelectedMatch = null;
         MatchSummary = null;
+        MatchRuns = null;
+        IsRunsLoading = false;
         MatchPlayers = [];
         MatchSpatial = null;
+        _spatialHome = null;
+        _spatialAway = null;
+        _isCourtBothLoading = false;
         SelectedMatchTimeline = [];
         ActiveZoneKey = null;
         SpatialFocusKey = null;
         IsSpatialLoading = false;
         System.Threading.Interlocked.Increment(ref SpatialLoadToken);
+    }
+
+    private async Task LoadMatchRunsAsync(int matchId)
+    {
+        if (!SelectedMatchId.HasValue || SelectedMatchId.Value != matchId)
+        {
+            return;
+        }
+
+        try
+        {
+            IsRunsLoading = true;
+            await InvokeAsync(StateHasChanged);
+
+            var result = await StatsApiClient.GetMatchRunsAsync(matchId);
+
+            if (!SelectedMatchId.HasValue || SelectedMatchId.Value != matchId)
+            {
+                return;
+            }
+
+            MatchRuns = result;
+        }
+        catch (Exception ex)
+        {
+            if (SelectedMatchId.HasValue && SelectedMatchId.Value == matchId)
+            {
+                Logger.LogWarning(ex, "Failed to load match runs for match {MatchId}.", matchId);
+                MatchRuns = null;
+            }
+        }
+        finally
+        {
+            if (SelectedMatchId.HasValue && SelectedMatchId.Value == matchId)
+            {
+                IsRunsLoading = false;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
     }
 
     private long BeginSelectedMatchLoad()
@@ -1172,6 +1652,92 @@
         await LoadSelectedSpatialAsync(SpatialFocusKey);
     }
 
+    private async Task LoadCourtBothTeamsAsync()
+    {
+        if (!SelectedMatchId.HasValue || SelectedMatch is null)
+        {
+            _spatialHome = null;
+            _spatialAway = null;
+            _isCourtBothLoading = false;
+            return;
+        }
+
+        var matchId = SelectedMatchId.Value;
+        var attackFilter = MatchAttackTypeFilter is "all" or "" ? null : MatchAttackTypeFilter;
+        var attackSuffix = attackFilter is null ? string.Empty : $"|{attackFilter}";
+        var cacheKeyHome = $"court-home{attackSuffix}";
+        var cacheKeyAway = $"court-away{attackSuffix}";
+        var cache = GetMatchDetailCache(matchId);
+
+        var homeHit = cache.SpatialByContext.TryGetValue(cacheKeyHome, out var cachedHome) && cachedHome is not null;
+        var awayHit = cache.SpatialByContext.TryGetValue(cacheKeyAway, out var cachedAway) && cachedAway is not null;
+
+        if (homeHit && awayHit)
+        {
+            _spatialHome = cachedHome;
+            _spatialAway = cachedAway;
+            _isCourtBothLoading = false;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        _isCourtBothLoading = true;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            var opts = BuildMatchSpatialQueryOptions(null);
+            var team1Id = SelectedMatch.Team1Id;
+            var team2Id = SelectedMatch.Team2Id;
+
+            var homeTask = homeHit
+                ? Task.FromResult<MatchSpatialStatsDto?>(cachedHome)
+                : StatsApiClient.GetMatchSpatialAsync(matchId, team1Id, attackFilter, opts);
+            var awayTask = awayHit
+                ? Task.FromResult<MatchSpatialStatsDto?>(cachedAway)
+                : StatsApiClient.GetMatchSpatialAsync(matchId, team2Id, attackFilter, opts);
+
+            await Task.WhenAll(homeTask, awayTask);
+
+            if (!SelectedMatchId.HasValue || SelectedMatchId.Value != matchId)
+            {
+                return;
+            }
+
+            var homeResult = await homeTask;
+            var awayResult = await awayTask;
+
+            if (homeResult is not null) cache.SpatialByContext[cacheKeyHome] = homeResult;
+            if (awayResult is not null) cache.SpatialByContext[cacheKeyAway] = awayResult;
+
+            _spatialHome = homeResult;
+            _spatialAway = awayResult;
+        }
+        catch (OperationCanceledException)
+        {
+            // Navigation superseded this load — discard stale result.
+        }
+        catch (Exception ex)
+        {
+            if (!SelectedMatchId.HasValue || SelectedMatchId.Value != matchId)
+            {
+                return;
+            }
+
+            _spatialHome = null;
+            _spatialAway = null;
+            Logger.LogWarning(ex, "Spatial court data failed for match {MatchId}.", matchId);
+        }
+        finally
+        {
+            if (SelectedMatchId.HasValue && SelectedMatchId.Value == matchId)
+            {
+                _isCourtBothLoading = false;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
     private async Task LoadSelectedSpatialAsync(string? focusZoneKey = null)
     {
         if (!SelectedMatchId.HasValue || SelectedMatch is null)
@@ -1318,34 +1884,21 @@
         return cache;
     }
 
-    private async Task LoadFilterScopesAsync()
+    private async Task LoadFilterScopesAsync(CancellationToken cancellationToken = default)
     {
-        var competitionScopeTask = MatchesApiClient.GetMatchesAsync(
-            teamId: TeamId,
+        // The whole match set is fetched once and narrowed here on purpose, not because
+        // the endpoint cannot do it: api/Matches accepts competitionIds, teamIds, seasons
+        // and days as CSV. The competition and team cascades have to offer values outside
+        // the current selection, which a server-narrowed list could not contain.
+        var allMatches = await MatchesApiClient.GetAllMatchesAsync(
             year: Year,
-            page: 1,
-            pageSize: 5000);
-        var teamScopeTask = MatchesApiClient.GetMatchesAsync(
-            competitionId: CompetitionId,
-            year: Year,
-            page: 1,
-            pageSize: 5000);
-        var contextScopeTask = MatchesApiClient.GetMatchesAsync(
-            competitionId: CompetitionId,
-            teamId: TeamId,
-            year: Year,
-            page: 1,
-            pageSize: 5000);
+            cancellationToken: cancellationToken);
 
-        await Task.WhenAll(competitionScopeTask, teamScopeTask, contextScopeTask);
-
-        CompetitionOptionMatches = competitionScopeTask.Result;
-        TeamOptionMatches = teamScopeTask.Result;
-        ScopedMatches = contextScopeTask.Result;
+        CompetitionOptionMatches = MatchFilterCatalog.FilterByTeams(allMatches, TeamIds);
+        TeamOptionMatches = MatchFilterCatalog.FilterByCompetitions(allMatches, CompetitionIds);
+        ScopedMatches = MatchFilterCatalog.FilterByTeams(TeamOptionMatches, TeamIds);
         MatchList = ScopedMatches;
     }
-
-    // MapZone and MapTrigger replaced by CourtZoneMapper.MapShotZone / MapTriggerZone
 
     private IReadOnlyList<KpiTile> BuildMatchKpis()
     {
@@ -1371,16 +1924,16 @@
         ];
     }
 
-    private IReadOnlyList<MetricPlotPoint> BuildMatchTeamComparisonSeries(string teamName)
+    private IReadOnlyList<MetricPlotPoint> BuildMatchTeamComparisonSeries(int? teamId, string? teamName)
     {
-        if (SelectedMatch is null || MatchPlayers.Count == 0 || string.IsNullOrWhiteSpace(teamName))
+        if (SelectedMatch is null || MatchPlayers.Count == 0)
         {
             return [];
         }
 
-        var teamPlayers = MatchPlayers
-            .Where(player => string.Equals(player.TeamName?.Trim(), teamName.Trim(), StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        var teamPlayers = teamId.HasValue
+            ? MatchPlayers.Where(player => player.TeamId == teamId).ToList()
+            : MatchPlayers.Where(player => string.Equals(player.TeamName?.Trim(), teamName?.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
 
         if (teamPlayers.Count == 0)
         {
@@ -1623,9 +2176,9 @@
 
     private string MatchTeamScopeLabel => MatchTeamScope switch
     {
-        MatchTeamScopeTeam1 => SelectedMatch?.Team1Name ?? "Equipe 1",
-        MatchTeamScopeTeam2 => SelectedMatch?.Team2Name ?? "Equipe 2",
-        _ => "Les deux equipes"
+        MatchTeamScopeTeam1 => SelectedMatch?.Team1Name ?? "Équipe 1",
+        MatchTeamScopeTeam2 => SelectedMatch?.Team2Name ?? "Équipe 2",
+        _ => "Les deux équipes"
     };
 
     private bool IsTeamScopeActive(string scope) => string.Equals(MatchTeamScope, scope, StringComparison.OrdinalIgnoreCase);
@@ -1674,7 +2227,7 @@
 
         if (ActiveSection == "zones")
         {
-            await EnsureMatchSpatialLoadedAsync();
+            await LoadCourtBothTeamsAsync();
         }
 
         await InvokeAsync(StateHasChanged);
@@ -1715,14 +2268,20 @@
             SelectedMatchId = null;
             IsMatchDetailLoading = false;
             IsSpatialLoading = false;
+            _listCollapsed = false;
             ClearSelectedMatchDetail();
             return;
         }
+
+        _listCollapsed = true;
 
         if (SelectedMatchId != MatchIdFromQuery.Value || SelectedMatch is null || MatchSummary is null)
         {
             SelectedMatchId = MatchIdFromQuery.Value;
             MatchSpatial = null;
+            _spatialHome = null;
+            _spatialAway = null;
+            MatchRuns = null;
             ActiveZoneKey = null;
             SpatialFocusKey = null;
             MatchAttackTypeFilter = "all";
@@ -1730,12 +2289,15 @@
             ErrorMessage = null;
             BeginSelectedMatchLoad();
             await LoadSelectedMatchAsync(SelectedMatchLoadToken, replaceCurrentSelection: true);
+            _ = LoadMatchRunsAsync(MatchIdFromQuery.Value);
+            if (ActiveSection == "zones")
+                await LoadCourtBothTeamsAsync();
         }
     }
 
     private IReadOnlyList<MatchListItemDto> GetFilteredMatches()
     {
-        var scopedMatches = MatchFilterCatalog.ApplySeasonAndDay(MatchList, Season, Day);
+        var scopedMatches = MatchFilterCatalog.ApplyScope(MatchList, Seasons, Days, Months).Matches;
 
         if (string.IsNullOrWhiteSpace(MatchSearch))
         {
@@ -1766,6 +2328,48 @@
     }
 
     private static string FormatRate(double value) => value.ToString("0.#");
+
+    private void NavigateToMatch(int matchId)
+    {
+        _listCollapsed = true;
+        Navigation.NavigateTo($"/matches?matchId={matchId}");
+    }
+
+    private void ToggleListCollapsed() => _listCollapsed = !_listCollapsed;
+
+    private void CloseMatchFilterDrawer()
+    {
+        _filterOpen = false;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private static string GetPlayerInitials(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "–";
+        }
+
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2
+            ? $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[^1][0])}"
+            : name.Length >= 2 ? name[..2].ToUpperInvariant() : name.ToUpperInvariant();
+    }
+
+    private static string GetTeamCode(string? name, string? code)
+    {
+        if (!string.IsNullOrWhiteSpace(code))
+        {
+            return code.ToUpperInvariant();
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "–";
+        }
+
+        return name.Length >= 3 ? name[..3].ToUpperInvariant() : name.ToUpperInvariant();
+    }
 
     private sealed class MatchDetailCacheItem
     {

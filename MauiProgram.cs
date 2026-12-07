@@ -3,6 +3,7 @@ using HandWStat.Configuration;
 using HandWStat.Services;
 using HandWStat.Services.Analytics;
 using HandWStat.Services.Api;
+using HandWStat.Services.Recruitment;
 using HandWStat.Services.Updates;
 using Microsoft.Extensions.Logging;
 
@@ -32,12 +33,24 @@ public static class MauiProgram
         builder.Services.AddSingleton<IDeviceIdentifierProvider, DeviceIdentifierProvider>();
         builder.Services.AddSingleton<IExternalLauncher, MauiExternalLauncher>();
         builder.Services.AddSingleton<IUpdatePreferenceStore, MauiUpdatePreferenceStore>();
+        builder.Services.AddSingleton<IAppAssetReader, MauiAppAssetReader>();
         builder.Services.AddSingleton<HandWStatVersionHandler>();
         builder.Services.AddSingleton(serviceProvider => new HttpClient(
             serviceProvider.GetRequiredService<HandWStatVersionHandler>(),
             disposeHandler: false)
         {
-            Timeout = TimeSpan.FromSeconds(30)
+            // 30 s was not enough for the league-wide reads. Measured against the
+            // production API with every player of the competition:
+            //   GET  api/Stats/players            10.8 s / 1.8 MB
+            //   POST api/Stats/compare/players    31.8 s / 9.1 MB  (1521 ids)
+            // so the Scouting cohort load alone needs ~43 s and used to fail on the
+            // default unfiltered scope. HttpClient.Timeout is per-client and cannot be
+            // lengthened for one call, only shortened by a CancellationToken, so the
+            // shared value has to cover the slowest legitimate read.
+            // The cost of raising it is that a genuinely unreachable host now takes 90 s
+            // to report instead of 30; callers that need to react sooner pass their own
+            // CancellationToken, which still wins.
+            Timeout = TimeSpan.FromSeconds(90)
         });
         builder.Services.AddSingleton<IAppUpdateService, AppUpdateService>();
         builder.Services.AddSingleton<IUpdateCheckCoordinator, UpdateCheckCoordinator>();
@@ -61,8 +74,11 @@ public static class MauiProgram
         builder.Services.AddSingleton<TeamOfTheDayService>();
         builder.Services.AddSingleton<DashboardSnapshotBuilder>();
         builder.Services.AddSingleton<StatsDashboardService>();
+        builder.Services.AddSingleton<RecruitmentModelService>();
+        builder.Services.AddSingleton<LegendsService>();
         builder.Services.AddSingleton<AnalysisScopeService>();
         builder.Services.AddSingleton<GlobalSearchService>();
+        builder.Services.AddSingleton<CommandBarService>();
 
 #if DEBUG
         builder.Services.AddBlazorWebViewDeveloperTools();

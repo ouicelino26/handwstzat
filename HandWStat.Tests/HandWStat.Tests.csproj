@@ -2,12 +2,18 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- The linked .razor files get their namespace from RootNamespace + their Link path,
+         so this is what puts Components\Shared\X.razor in HandWStat.Components.Shared,
+         the namespace it has in the app. The components linked before Task 11b all pin
+         their own with an @namespace directive, so none of them moves. -->
+    <RootNamespace>HandWStat</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="bunit" Version="2.15.2" />
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -19,6 +25,7 @@
   <ItemGroup>
     <Compile Include="..\Configuration\ApiSettings.cs" Link="Configuration\ApiSettings.cs" />
     <Compile Include="..\Models\Contracts\ApiContracts.cs" Link="Models\Contracts\ApiContracts.cs" />
+    <Compile Include="..\Models\Contracts\ScopeScalarShorthand.cs" Link="Models\Contracts\ScopeScalarShorthand.cs" />
     <Compile Include="..\Models\Contracts\ReleaseArtifactValidator.cs" Link="Models\Contracts\ReleaseArtifactValidator.cs" />
     <Compile Include="..\Configuration\UpdateSettings.cs" Link="Configuration\UpdateSettings.cs" />
     <Compile Include="..\Models\Analytics\CourtZoneModels.cs" Link="Models\Analytics\CourtZoneModels.cs" />
@@ -80,6 +87,47 @@
     <Compile Include="..\Services\Updates\IUpdatePreferenceStore.cs" Link="Services\Updates\IUpdatePreferenceStore.cs" />
     <Compile Include="..\Services\Updates\UpdateArtifactDownloader.cs" Link="Services\Updates\UpdateArtifactDownloader.cs" />
     <Compile Include="..\Services\Updates\UpdateCheckCoordinator.cs" Link="Services\Updates\UpdateCheckCoordinator.cs" />
+    <Compile Include="..\Models\Analytics\PositionProfilesViewModels.cs" Link="Models\Analytics\PositionProfilesViewModels.cs" />
+    <Compile Include="..\Models\Analytics\CoachInsights.cs" Link="Models\Analytics\CoachInsights.cs" />
+    <Compile Include="..\Models\Analytics\AnalyticsV3Catalog.cs" Link="Models\Analytics\AnalyticsV3Catalog.cs" />
+    <Compile Include="..\Models\Analytics\AnalyticsPositionModel.cs" Link="Models\Analytics\AnalyticsPositionModel.cs" />
+    <Compile Include="..\Services\Analytics\AnalyticsQualityPolicy.cs" Link="Services\Analytics\AnalyticsQualityPolicy.cs" />
+    <Compile Include="..\Services\Analytics\AnalyticsCalculationService.cs" Link="Services\Analytics\AnalyticsCalculationService.cs" />
+    <Compile Include="..\Services\Analytics\GoalkeeperAnalyticsBuilder.cs" Link="Services\Analytics\GoalkeeperAnalyticsBuilder.cs" />
+    <Compile Include="..\Models\Analytics\ContextAnalyticsModels.cs" Link="Models\Analytics\ContextAnalyticsModels.cs" />
+    <Compile Include="..\Services\Analytics\SpatialAnalyticsBuilder.cs" Link="Services\Analytics\SpatialAnalyticsBuilder.cs" />
+    <Compile Include="..\Services\Analytics\TeamAnalyticsBuilder.cs" Link="Services\Analytics\TeamAnalyticsBuilder.cs" />
+    <Compile Include="..\Services\Analytics\CompareAnalyticsBuilder.cs" Link="Services\Analytics\CompareAnalyticsBuilder.cs" />
+    <Compile Include="..\Services\Analytics\PositionBenchmarkBuilder.cs" Link="Services\Analytics\PositionBenchmarkBuilder.cs" />
+    <Compile Include="..\Services\Analytics\MatchAnalyticsBuilder.cs" Link="Services\Analytics\MatchAnalyticsBuilder.cs" />
+    <Compile Include="..\Services\Analytics\BackendQualityHelper.cs" Link="Services\Analytics\BackendQualityHelper.cs" />
+    <Compile Include="..\Models\Analytics\ChipFilterModel.cs" Link="Models\Analytics\ChipFilterModel.cs" />
+    <Compile Include="..\Models\Analytics\ScopeChipOptions.cs" Link="Models\Analytics\ScopeChipOptions.cs" />
+    <Compile Include="..\Models\Analytics\LegendsBoardBuilder.cs" Link="Models\Analytics\LegendsBoardBuilder.cs" />
+    <Compile Include="..\Models\Analytics\LegendsTabNavigation.cs" Link="Models\Analytics\LegendsTabNavigation.cs" />
+    <Compile Include="..\Models\Recruitment\RecruitmentModels.cs" Link="Models\Recruitment\RecruitmentModels.cs" />
+    <Compile Include="..\Services\Recruitment\RecruitmentFeatureSet.cs" Link="Services\Recruitment\RecruitmentFeatureSet.cs" />
+    <Compile Include="..\Services\Recruitment\StandardScaler.cs" Link="Services\Recruitment\StandardScaler.cs" />
+    <Compile Include="..\Services\Recruitment\KMeansClusterer.cs" Link="Services\Recruitment\KMeansClusterer.cs" />
+    <Compile Include="..\Services\Recruitment\SilhouetteSelector.cs" Link="Services\Recruitment\SilhouetteSelector.cs" />
+    <Compile Include="..\Services\Recruitment\KnnIndex.cs" Link="Services\Recruitment\KnnIndex.cs" />
+    <Compile Include="..\Services\Recruitment\ClusterLabeler.cs" Link="Services\Recruitment\ClusterLabeler.cs" />
+    <Compile Include="..\Services\Recruitment\RecruitmentScoring.cs" Link="Services\Recruitment\RecruitmentScoring.cs" />
+    <Compile Include="..\Services\Recruitment\RecruitmentModelService.cs" Link="Services\Recruitment\RecruitmentModelService.cs" />
+    <Compile Include="..\Components\Shared\RecruitmentPlotAxes.cs" Link="Components\Shared\RecruitmentPlotAxes.cs" />
+    <Compile Include="..\Components\Shared\RecruitmentProfilesView.cs" Link="Components\Shared\RecruitmentProfilesView.cs" />
+    <Compile Include="..\Components\Shared\RecruitmentSimilarityView.cs" Link="Components\Shared\RecruitmentSimilarityView.cs" />
+    <Compile Include="..\Components\Shared\RecruitmentSearchView.cs" Link="Components\Shared\RecruitmentSearchView.cs" />
+    <Compile Include="..\Components\Shared\RecruitmentCohortFormat.cs" Link="Components\Shared\RecruitmentCohortFormat.cs" />
+    <Compile Include="..\Components\Shared\BusyUiHelper.cs" Link="Components\Shared\BusyUiHelper.cs" />
+    <Compile Include="..\Components\Pages\Recruitment.razor.cs" Link="Components\Pages\Recruitment.razor.cs" />
+    <Compile Include="..\Services\Navigation\AnalyticsNavigationService.cs" Link="Services\Navigation\AnalyticsNavigationService.cs" />
+    <Compile Include="..\Models\Navigation\AppNavigationCatalog.cs" Link="Models\Navigation\AppNavigationCatalog.cs" />
+    <Compile Include="..\Models\Analytics\MetricDictionaryModels.cs" Link="Models\Analytics\MetricDictionaryModels.cs" />
+    <Compile Include="..\Services\Analytics\AnalyticsMetricLineage.cs" Link="Services\Analytics\AnalyticsMetricLineage.cs" />
+    <Compile Include="..\Services\Analytics\MetricValueFormatter.cs" Link="Services\Analytics\MetricValueFormatter.cs" />
+    <Compile Include="..\Services\IAppAssetReader.cs" Link="Services\IAppAssetReader.cs" />
+    <Compile Include="..\HandWStat.Web.TestHost\WebHostServices\WebAppAssetReader.cs" Link="WebHostServices\WebAppAssetReader.cs" />
   </ItemGroup>
   <ItemGroup>
     <RazorComponent Include="..\Components\Shared\AnalysisScopeSummary.razor" Link="Components\Shared\AnalysisScopeSummary.razor" />
@@ -91,10 +139,43 @@
     <RazorComponent Include="..\Components\Shared\MetricValueCard.razor" Link="Components\Shared\MetricValueCard.razor" />
     <RazorComponent Include="..\Components\Shared\RateMetricCard.razor" Link="Components\Shared\RateMetricCard.razor" />
     <RazorComponent Include="..\Components\Shared\UnavailableMetricState.razor" Link="Components\Shared\UnavailableMetricState.razor" />
+
+    <!-- Task 11b: the Profils sub-tab and the page shell it renders inside, so bUnit can
+         render them.  StateCard, PageLoader and AccessRequiredCard come along because
+         Recruitment.razor renders them in six of its nine states. -->
+    <RazorComponent Include="..\Components\Shared\StateCard.razor" Link="Components\Shared\StateCard.razor" />
+    <RazorComponent Include="..\Components\Shared\PageLoader.razor" Link="Components\Shared\PageLoader.razor" />
+    <RazorComponent Include="..\Components\Shared\AccessRequiredCard.razor" Link="Components\Shared\AccessRequiredCard.razor" />
+    <RazorComponent Include="..\Components\Shared\RecruitmentCohortBar.razor" Link="Components\Shared\RecruitmentCohortBar.razor" />
+    <RazorComponent Include="..\Components\Shared\RecruitmentClusterMap.razor" Link="Components\Shared\RecruitmentClusterMap.razor" />
+    <RazorComponent Include="..\Components\Shared\RecruitmentClusterCard.razor" Link="Components\Shared\RecruitmentClusterCard.razor" />
+
+    <!-- Task 12: the Similarite sub-tab. -->
+    <RazorComponent Include="..\Components\Shared\RecruitmentSimilarityPanel.razor" Link="Components\Shared\RecruitmentSimilarityPanel.razor" />
+    <RazorComponent Include="..\Components\Shared\MultiChipFilter.razor" Link="Components\Shared\MultiChipFilter.razor" />
+
+    <!-- Task 13: the Recherche sub-tab and its weight editor. -->
+    <RazorComponent Include="..\Components\Shared\RecruitmentSearchPanel.razor" Link="Components\Shared\RecruitmentSearchPanel.razor" />
+    <RazorComponent Include="..\Components\Shared\RecruitmentWeightEditor.razor" Link="Components\Shared\RecruitmentWeightEditor.razor" />
+    <RazorComponent Include="..\Components\Pages\Recruitment.razor" Link="Components\Pages\Recruitment.razor" />
   </ItemGroup>
 
   <ItemGroup>
     <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Task 15: frozen scikit-learn reference values, read at runtime from
+         AppContext.BaseDirectory by RecruitmentPythonParityTests.
+         gen_parity.py is the script that produced them; it ships alongside so
+         the numbers can be regenerated and audited. See
+         docs/recruitment/PYTHON_PARITY.md.
+         Update, not Include: the SDK already globs .json into Content and
+         everything else into None, so including them again is a duplicate. -->
+    <None Update="Fixtures\recruitment-parity-*.csv"
+          CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="Fixtures\recruitment-parity-reference.json"
+             CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>HandWStat Studio</title>
+    <base href="/" />
+    <script src="js/handwstat.js"></script>
+    <link rel="stylesheet" href="_content/Blazor-ApexCharts/css/apexcharts.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="HandWStat.Web.TestHost.styles.css" />
+    <HeadOutlet />
+</head>
+<body>
+    <div class="status-bar-safe-area"></div>
+
+    @* No #app boot splash here, unlike wwwroot/index.html.  In MAUI that div IS the root
+       component selector, so Blazor replaces it the moment the app starts.  This host
+       renders Routes as a sibling instead, so a copy of the splash would never be
+       replaced: it would stay above the app forever, ~500 px of dead content that pushes
+       the real page down and clips every screenshot. *@
+
+    <div id="blazor-error-ui" data-nosnippet>
+        Le studio a rencontre une erreur.
+        <a href="." class="reload">Recharger</a>
+        <span class="dismiss">Fermer</span>
+    </div>
+
+    <Routes @rendermode="InteractiveServer" />
+    <script src="_framework/blazor.web.js"></script>
+</body>
+</html>

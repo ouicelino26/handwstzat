@@ -2,6 +2,7 @@ using HandWStat.Models.Analytics;
 using HandWStat.Models.Contracts;
 using HandWStat.Services.Analytics;
 using HandWStat.Services.Api;
+using Microsoft.Extensions.Logging;
 
 namespace HandWStat.Services;
 
@@ -13,6 +14,7 @@ public sealed class StatsDashboardService
     private readonly TeamOfTheDayService _teamOfTheDayService;
     private readonly DashboardSnapshotBuilder _snapshotBuilder;
     private readonly IApiAuthService _authService;
+    private readonly ILogger<StatsDashboardService> _logger;
 
     public StatsDashboardService(
         IAnalyticsGateway analyticsGateway,
@@ -20,7 +22,8 @@ public sealed class StatsDashboardService
         MatchesApiClient matchesApiClient,
         TeamOfTheDayService teamOfTheDayService,
         DashboardSnapshotBuilder snapshotBuilder,
-        IApiAuthService authService)
+        IApiAuthService authService,
+        ILogger<StatsDashboardService> logger)
     {
         _analyticsGateway = analyticsGateway;
         _playersApiClient = playersApiClient;
@@ -28,6 +31,7 @@ public sealed class StatsDashboardService
         _teamOfTheDayService = teamOfTheDayService;
         _snapshotBuilder = snapshotBuilder;
         _authService = authService;
+        _logger = logger;
     }
 
     public async Task<DashboardSnapshot> LoadDashboardAsync(
@@ -53,18 +57,8 @@ public sealed class StatsDashboardService
             var topScorersTask = _analyticsGateway.GetRankingsAsync("goals", queryOptions, rankingTop, cancellationToken);
             var efficiencyTask = _analyticsGateway.GetRankingsAsync("shotsuccess", queryOptions, rankingTop, cancellationToken);
             var requestedTask = _analyticsGateway.GetRankingsAsync(rankingMetric, queryOptions, rankingTop, cancellationToken);
-            var interceptionsTask = _analyticsGateway.GetRankingsAsync("interceptions", queryOptions, 5, cancellationToken);
-            var recentMatchesTask = _matchesApiClient.GetMatchesAsync(
-                competitionId: filters.CompetitionId,
-                teamId: filters.TeamId,
-                from: filters.From,
-                to: filters.To,
-                year: filters.Year,
-                season: filters.Season,
-                day: filters.Day,
-                page: 1,
-                pageSize: 6,
-                cancellationToken: cancellationToken);
+            var interceptionsTask = _analyticsGateway.GetRankingsAsync("interceptions", queryOptions, rankingTop, cancellationToken);
+            var recentMatchesTask = LoadRecentMatchesAsync(filters, cancellationToken);
 
             await Task.WhenAll(
                 overviewTask,
@@ -75,11 +69,20 @@ public sealed class StatsDashboardService
                 interceptionsTask,
                 recentMatchesTask);
 
-            var overview = overviewTask.Result ?? new StatsOverviewDto();
-            var playerStats = playersTask.Result;
+            var overviewDto = await overviewTask;
+            if (overviewDto is null)
+                _logger.LogWarning("Overview API returned null for query {Query}; counters will show zero.", queryOptions);
+            var overview = overviewDto ?? new StatsOverviewDto();
+            var playerStats = await playersTask;
+            var topScorers = await topScorersTask;
+            var efficiency = await efficiencyTask;
+            var requested = await requestedTask;
+            var interceptions = await interceptionsTask;
+            var recentMatches = await recentMatchesTask;
+
             var players = _snapshotBuilder.BuildPlayerDirectory(playerStats);
 
-            var selectedPlayerId = ResolveSelectedPlayerId(filters.SpotlightPlayerId, playerStats, topScorersTask.Result, requestedTask.Result);
+            var selectedPlayerId = ResolveSelectedPlayerId(filters.SpotlightPlayerId, playerStats, topScorers, requested);
             var globalBoardsTask = LoadGlobalBoardsAsync(queryOptions, playerStats, cancellationToken);
 
             if (!selectedPlayerId.HasValue)
@@ -90,12 +93,12 @@ public sealed class StatsDashboardService
                     Players = players,
                     GlobalBoards = await globalBoardsTask,
                     TeamOfTheDay = TeamOfTheDaySnapshotDto.Empty("Ouvrez la section Equipe de la journee pour charger cette analyse."),
-                    TopScorers = MapRanking(topScorersTask.Result),
-                    EfficiencyRanking = MapRanking(efficiencyTask.Result),
-                    RequestedRanking = MapRanking(requestedTask.Result),
-                    InterceptionRanking = MapRanking(interceptionsTask.Result),
+                    TopScorers = MapRanking(topScorers),
+                    EfficiencyRanking = MapRanking(efficiency),
+                    RequestedRanking = MapRanking(requested),
+                    InterceptionRanking = MapRanking(interceptions),
                     RequestedRankingLabel = GetRankingLabel(rankingMetric),
-                    RecentMatches = MapMatches(recentMatchesTask.Result),
+                    RecentMatches = MapMatches(recentMatches),
                     Spotlight = CreateEmptySpotlight(),
                     DataOrigin = "Donnees synchronisees",
                     WarningMessage = "Aucune donnee statistique ne correspond aux filtres actuels.",
@@ -130,29 +133,30 @@ public sealed class StatsDashboardService
                 globalBoardsTask);
 
             var selectedDirectory = playerStats.FirstOrDefault(player => player.PlayerId == selectedPlayerId.Value);
-            var profile = profileTask.Result ?? CreateProfileFallback(selectedDirectory, selectedPlayerId.Value);
-            var global = globalTask.Result ?? CreateGlobalFallback(profile);
-            var offense = offenseTask.Result ?? CreateOffenseFallback(profile, global);
-            var defense = defenseTask.Result ?? CreateDefenseFallback(profile);
-            var passing = passingTask.Result ?? CreatePassingFallback(profile);
-            var sanctions = sanctionsTask.Result ?? CreateSanctionsFallback(profile);
-            var goalkeeper = goalkeeperTask.Result ?? CreateGoalkeeperFallback(profile);
-            var technical = technicalTask.Result ?? CreateTechnicalFallback(profile, global, offense, defense, passing, sanctions, goalkeeper);
-            var spatial = spatialTask.Result;
-            var playerMatches = playerMatchesTask.Result;
+            var profile = await profileTask ?? CreateProfileFallback(selectedDirectory, selectedPlayerId.Value);
+            var global = await globalTask ?? CreateGlobalFallback(profile);
+            var offense = await offenseTask ?? CreateOffenseFallback(profile, global);
+            var defense = await defenseTask ?? CreateDefenseFallback(profile);
+            var passing = await passingTask ?? CreatePassingFallback(profile);
+            var sanctions = await sanctionsTask ?? CreateSanctionsFallback(profile);
+            var goalkeeper = await goalkeeperTask ?? CreateGoalkeeperFallback(profile);
+            var technical = await technicalTask ?? CreateTechnicalFallback(profile, global, offense, defense, passing, sanctions, goalkeeper);
+            var spatial = await spatialTask;
+            var playerMatches = await playerMatchesTask;
+            var globalBoards = await globalBoardsTask;
 
             return new DashboardSnapshot
             {
                 Overview = _snapshotBuilder.BuildOverview(overview),
                 Players = players,
-                GlobalBoards = globalBoardsTask.Result,
+                GlobalBoards = globalBoards,
                 TeamOfTheDay = TeamOfTheDaySnapshotDto.Empty("Ouvrez la section Equipe de la journee pour charger cette analyse."),
-                TopScorers = MapRanking(topScorersTask.Result),
-                EfficiencyRanking = MapRanking(efficiencyTask.Result),
-                RequestedRanking = MapRanking(requestedTask.Result),
-                InterceptionRanking = MapRanking(interceptionsTask.Result),
+                TopScorers = MapRanking(topScorers),
+                EfficiencyRanking = MapRanking(efficiency),
+                RequestedRanking = MapRanking(requested),
+                InterceptionRanking = MapRanking(interceptions),
                 RequestedRankingLabel = GetRankingLabel(rankingMetric),
-                RecentMatches = MapMatches(recentMatchesTask.Result),
+                RecentMatches = MapMatches(recentMatches),
                 Spotlight = new PlayerSpotlight
                 {
                     Profile = profile,
@@ -181,6 +185,153 @@ public sealed class StatsDashboardService
         {
             throw;
         }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException("Impossible de charger les dernieres donnees statistiques.", ex);
+        }
+    }
+
+    public async Task<DashboardSnapshot> LoadCoreAsync(
+        DashboardFilterState filters,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_authService.Session.IsAuthenticated)
+            throw new InvalidOperationException("Connexion requise pour ouvrir l'interface live.");
+
+        try
+        {
+            var queryOptions = filters.ToStatsQueryOptions();
+            var rankingMetric = NormalizeRankingMetric(filters.RankingMetric);
+            var rankingTop = Math.Clamp(filters.Top, 3, 12);
+
+            var overviewTask = _analyticsGateway.GetOverviewAsync(queryOptions, cancellationToken);
+            var topScorersTask = _analyticsGateway.GetRankingsAsync("goals", queryOptions, rankingTop, cancellationToken);
+            var efficiencyTask = _analyticsGateway.GetRankingsAsync("shotsuccess", queryOptions, rankingTop, cancellationToken);
+            var requestedTask = _analyticsGateway.GetRankingsAsync(rankingMetric, queryOptions, rankingTop, cancellationToken);
+            var interceptionsTask = _analyticsGateway.GetRankingsAsync("interceptions", queryOptions, rankingTop, cancellationToken);
+            var recentMatchesTask = LoadRecentMatchesAsync(filters, cancellationToken);
+
+            await Task.WhenAll(overviewTask, topScorersTask, efficiencyTask, requestedTask, interceptionsTask, recentMatchesTask);
+
+            var overviewDto = await overviewTask;
+            if (overviewDto is null)
+                _logger.LogWarning("Overview API returned null for query {Query}; counters will show zero.", queryOptions);
+            var overview = overviewDto ?? new StatsOverviewDto();
+            var topScorers = await topScorersTask;
+            var efficiency = await efficiencyTask;
+            var requested = await requestedTask;
+            var interceptions = await interceptionsTask;
+            var recentMatches = await recentMatchesTask;
+
+            return new DashboardSnapshot
+            {
+                Overview = _snapshotBuilder.BuildOverview(overview),
+                Players = [],
+                GlobalBoards = DashboardGlobalBoards.Empty,
+                TeamOfTheDay = TeamOfTheDaySnapshotDto.Empty("Ouvrez la section Equipe de la journee pour charger cette analyse."),
+                TopScorers = MapRanking(topScorers),
+                EfficiencyRanking = MapRanking(efficiency),
+                RequestedRanking = MapRanking(requested),
+                InterceptionRanking = MapRanking(interceptions),
+                RequestedRankingLabel = GetRankingLabel(rankingMetric),
+                RecentMatches = MapMatches(recentMatches),
+                Spotlight = CreateEmptySpotlight(),
+                DataOrigin = "Donnees synchronisees",
+                WarningMessage = null,
+                IsDemo = false
+            };
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (ApiRequestException) { throw; }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException("Impossible de charger les dernieres donnees statistiques.", ex);
+        }
+    }
+
+    public async Task<DashboardSnapshot> LoadPlayersAndSpotlightAsync(
+        DashboardFilterState filters,
+        DashboardSnapshot coreSnapshot,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_authService.Session.IsAuthenticated)
+            throw new InvalidOperationException("Connexion requise pour ouvrir l'interface live.");
+
+        try
+        {
+            var queryOptions = filters.ToStatsQueryOptions();
+            var playerStats = await _analyticsGateway.GetPlayersAsync(queryOptions, cancellationToken);
+            var players = _snapshotBuilder.BuildPlayerDirectory(playerStats);
+
+            var selectedPlayerId = ResolveSelectedPlayerId(
+                filters.SpotlightPlayerId,
+                playerStats,
+                coreSnapshot.TopScorers,
+                coreSnapshot.RequestedRanking);
+
+            var globalBoardsTask = LoadGlobalBoardsAsync(queryOptions, playerStats, cancellationToken);
+
+            if (!selectedPlayerId.HasValue)
+            {
+                return coreSnapshot with
+                {
+                    Players = players,
+                    GlobalBoards = await globalBoardsTask,
+                    WarningMessage = "Aucune donnee statistique ne correspond aux filtres actuels."
+                };
+            }
+
+            var profileTask = _playersApiClient.GetPlayerProfileAsync(selectedPlayerId.Value, queryOptions, cancellationToken);
+            var globalTask = _analyticsGateway.GetPlayerGlobalAsync(selectedPlayerId.Value, queryOptions, cancellationToken);
+            var offenseTask = _analyticsGateway.GetPlayerOffenseAsync(selectedPlayerId.Value, queryOptions, cancellationToken);
+            var technicalTask = _analyticsGateway.GetPlayerTechnicalAsync(selectedPlayerId.Value, queryOptions, cancellationToken);
+            var defenseTask = _analyticsGateway.GetPlayerDefenseAsync(selectedPlayerId.Value, queryOptions, cancellationToken);
+            var passingTask = _analyticsGateway.GetPlayerPassingAsync(selectedPlayerId.Value, queryOptions, cancellationToken);
+            var sanctionsTask = _analyticsGateway.GetPlayerSanctionsAsync(selectedPlayerId.Value, queryOptions, cancellationToken);
+            var goalkeeperTask = _analyticsGateway.GetPlayerGoalkeeperAsync(selectedPlayerId.Value, queryOptions, cancellationToken);
+            var spatialTask = _analyticsGateway.GetPlayerSpatialAsync(selectedPlayerId.Value, queryOptions, cancellationToken);
+            var playerMatchesTask = _playersApiClient.GetPlayerMatchesAsync(selectedPlayerId.Value, queryOptions, cancellationToken);
+
+            await Task.WhenAll(
+                profileTask, globalTask, offenseTask, technicalTask, defenseTask,
+                passingTask, sanctionsTask, goalkeeperTask, spatialTask, playerMatchesTask, globalBoardsTask);
+
+            var selectedDirectory = playerStats.FirstOrDefault(player => player.PlayerId == selectedPlayerId.Value);
+            var profile = await profileTask ?? CreateProfileFallback(selectedDirectory, selectedPlayerId.Value);
+            var global = await globalTask ?? CreateGlobalFallback(profile);
+            var offense = await offenseTask ?? CreateOffenseFallback(profile, global);
+            var defense = await defenseTask ?? CreateDefenseFallback(profile);
+            var passing = await passingTask ?? CreatePassingFallback(profile);
+            var sanctions = await sanctionsTask ?? CreateSanctionsFallback(profile);
+            var goalkeeper = await goalkeeperTask ?? CreateGoalkeeperFallback(profile);
+            var technical = await technicalTask ?? CreateTechnicalFallback(profile, global, offense, defense, passing, sanctions, goalkeeper);
+            var spatial = await spatialTask;
+            var playerMatches = await playerMatchesTask;
+            var globalBoards = await globalBoardsTask;
+
+            return coreSnapshot with
+            {
+                Players = players,
+                GlobalBoards = globalBoards,
+                Spotlight = new PlayerSpotlight
+                {
+                    Profile = profile,
+                    Global = global,
+                    Offense = offense,
+                    Defense = defense,
+                    Passing = passing,
+                    Sanctions = sanctions,
+                    Goalkeeper = goalkeeper,
+                    Technical = technical,
+                    Matches = playerMatches,
+                    GoalZones = MapGoalZones(spatial?.Zones, spatial?.EventsByZone),
+                    TriggerZones = MapTriggerZones(spatial?.Triggers),
+                    Distribution = BuildDistribution(profile, global, offense, passing, goalkeeper)
+                }
+            };
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (ApiRequestException) { throw; }
         catch (Exception ex)
         {
             throw new InvalidOperationException("Impossible de charger les dernieres donnees statistiques.", ex);
@@ -218,8 +369,9 @@ public sealed class StatsDashboardService
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            _logger.LogWarning(ex, "Failed to load TeamOfTheDay for filters {Filters}.", filters);
             return TeamOfTheDaySnapshotDto.Empty("Equipe type indisponible. Reessayez dans quelques instants.");
         }
     }
@@ -412,6 +564,26 @@ public sealed class StatsDashboardService
         return players.FirstOrDefault()?.PlayerId;
     }
 
+    private static int? ResolveSelectedPlayerId(
+        int? explicitPlayerId,
+        IReadOnlyList<PlayerGlobalStatsDto> players,
+        IReadOnlyList<PlayerRankingItem> topScorers,
+        IReadOnlyList<PlayerRankingItem> requestedRanking)
+    {
+        if (explicitPlayerId.HasValue && players.Any(player => player.PlayerId == explicitPlayerId.Value))
+            return explicitPlayerId.Value;
+
+        var bestRanked = topScorers
+            .Concat(requestedRanking)
+            .Select(r => r.PlayerId)
+            .FirstOrDefault(id => id.GetValueOrDefault() > 0);
+
+        if (bestRanked.GetValueOrDefault() > 0)
+            return bestRanked;
+
+        return players.FirstOrDefault()?.PlayerId;
+    }
+
     private static IReadOnlyList<PlayerRankingItem> MapRanking(IReadOnlyList<RankingItemDto> ranking)
     {
         return ranking
@@ -472,6 +644,40 @@ public sealed class StatsDashboardService
 
         return offense is null ? 0 : offense.Buts7m + offense.PenaltyRate;
     }
+
+    /// <summary>
+    /// The six most recent matches of the current scope.
+    ///
+    /// The scope is applied client-side over a single unconstrained fetch. Not for want of
+    /// a server filter — api/Matches accepts competitionIds, teamIds, seasons and days as
+    /// CSV — but because that fetch carries the same from/to/year the dashboard's own
+    /// filter-scope load uses, so the two share one URL and this one is served from the
+    /// ETag cache instead of hitting the database again.
+    /// </summary>
+    private async Task<IReadOnlyList<MatchListItemDto>> LoadRecentMatchesAsync(
+        DashboardFilterState filters,
+        CancellationToken cancellationToken)
+    {
+        var allMatches = await _matchesApiClient.GetAllMatchesAsync(
+            from: filters.From,
+            to: filters.To,
+            year: filters.Year,
+            cancellationToken: cancellationToken);
+
+        var inScope = MatchFilterCatalog.FilterByTeams(
+            MatchFilterCatalog.FilterByCompetitions(allMatches, filters.CompetitionIds),
+            filters.TeamIds);
+
+        return MatchFilterCatalog
+            .ApplyScope(inScope, filters.Seasons, filters.Days, filters.Months)
+            .Matches
+            .OrderByDescending(match => match.Date)
+            .ThenByDescending(match => match.MatchId)
+            .Take(RecentMatchCount)
+            .ToList();
+    }
+
+    private const int RecentMatchCount = 6;
 
     private static IReadOnlyList<MatchRecap> MapMatches(IReadOnlyList<MatchListItemDto> matches)
     {

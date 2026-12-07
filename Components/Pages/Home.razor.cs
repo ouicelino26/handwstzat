@@ -32,12 +32,18 @@ public class HomeBase : ComponentBase, IDisposable
     [Inject]
     protected ILogger<HomeBase> Logger { get; set; } = default!;
 
+    [Inject]
+    protected CommandBarService CommandBarService { get; set; } = default!;
+
     private bool _publishingScope;
+    private bool _explicitAllSeasons;
     private readonly SemaphoreSlim _dashboardLoadGate = new(1, 1);
     private readonly SemaphoreSlim _teamOfTheDayLoadGate = new(1, 1);
     private CancellationTokenSource? _dashboardLoadCts;
     private CancellationTokenSource? _rankingLoadCts;
     private CancellationTokenSource? _teamOfTheDayLoadCts;
+    private CancellationTokenSource? _playersLoadCts;
+    private readonly ScopeDebouncer _scopeDebouncer = new();
 
     protected DashboardSnapshot? Snapshot { get; set; }
 
@@ -63,48 +69,64 @@ public class HomeBase : ComponentBase, IDisposable
 
     protected bool IsTeamOfTheDayLoading { get; set; }
 
+    protected bool IsSpotlightLoading { get; private set; }
+
     protected IReadOnlyList<RankingMetricOption> RankingMetrics => RankingMetricCatalog.Default;
 
     protected IReadOnlyList<string> SeasonOptions => MatchFilterCatalog.GetSeasons(FilterScopeMatches);
 
-    protected IReadOnlyList<string> DayOptions => MatchFilterCatalog.GetDays(FilterScopeMatches, Filters.Season);
+    protected IReadOnlyList<string> DayOptions => MatchFilterCatalog.GetDays(FilterScopeMatches, Filters.Seasons);
 
     protected IReadOnlyList<CompetitionDto> AvailableCompetitions => SmartFilterCatalog.GetCompetitions(
         ReferenceData,
-        MatchFilterCatalog.ApplySeasonAndDay(CompetitionOptionMatches, Filters.Season, Filters.Day),
-        Filters.TeamId.HasValue || !string.IsNullOrWhiteSpace(Filters.Season) || !string.IsNullOrWhiteSpace(Filters.Day));
+        MatchFilterCatalog.ApplyScope(CompetitionOptionMatches, Filters.Seasons, Filters.Days, []).Matches,
+        Filters.TeamIds.Count > 0 || Filters.Seasons.Count > 0 || Filters.Days.Count > 0);
 
     protected IReadOnlyList<TeamDto> AvailableTeams => SmartFilterCatalog.GetTeams(
         ReferenceData,
-        MatchFilterCatalog.ApplySeasonAndDay(TeamOptionMatches, Filters.Season, Filters.Day),
-        Filters.CompetitionId.HasValue || !string.IsNullOrWhiteSpace(Filters.Season) || !string.IsNullOrWhiteSpace(Filters.Day));
+        MatchFilterCatalog.ApplyScope(TeamOptionMatches, Filters.Seasons, Filters.Days, []).Matches,
+        Filters.CompetitionIds.Count > 0 || Filters.Seasons.Count > 0 || Filters.Days.Count > 0);
+
+    // ── Chip options and scope labels ────────────────────────────────────────
+
+    protected IReadOnlyList<ChipOption<int>> CompetitionChips => ScopeChipOptions.FromCompetitions(AvailableCompetitions);
+
+    protected IReadOnlyList<ChipOption<int>> TeamChips => ScopeChipOptions.FromTeams(AvailableTeams);
+
+    protected IReadOnlyList<ChipOption<string>> SeasonChips => ScopeChipOptions.FromStrings(SeasonOptions);
+
+    protected IReadOnlyList<ChipOption<string>> DayChips => ScopeChipOptions.FromStrings(DayOptions);
+
+    private string CompetitionScopeLabel => ScopeChipOptions.Summarize(
+        ScopeChipOptions.NamesOf(Filters.CompetitionIds, CompetitionChips), "competitions");
+
+    private string TeamScopeLabel => ScopeChipOptions.Summarize(
+        ScopeChipOptions.NamesOf(Filters.TeamIds, TeamChips), "equipes");
+
+    private string SeasonScopeLabel => ScopeChipOptions.Summarize(Filters.Seasons, "saisons");
+
+    private string DayScopeLabel => ScopeChipOptions.Summarize(Filters.Days, "journees");
 
     protected IReadOnlyList<ScopeSummaryItem> DashboardScopeItems =>
     [
-        new(
-            "Competition",
-            Filters.CompetitionId.HasValue
-                ? AvailableCompetitions.FirstOrDefault(item => item.CompetitionId == Filters.CompetitionId.Value)?.CompetitionName ?? "Selection"
-                : "Toutes"),
-        new(
-            "Equipe",
-            Filters.TeamId.HasValue
-                ? AvailableTeams.FirstOrDefault(item => item.TeamId == Filters.TeamId.Value)?.TeamName ?? "Selection"
-                : "Toutes"),
-        new("Saison", string.IsNullOrWhiteSpace(Filters.Season) ? "Toutes" : Filters.Season),
-        new("Journee", string.IsNullOrWhiteSpace(Filters.Day) ? "Toutes" : Filters.Day),
+        new("Competition", CompetitionScopeLabel),
+        new("Equipe", TeamScopeLabel),
+        new("Saison", SeasonScopeLabel),
+        new("Journee", DayScopeLabel),
         new("Matchs", Snapshot?.Overview.MatchCount.ToString() ?? FilterScopeMatches.Count.ToString())
     ];
 
     protected AnalysisScopeDisplayModel DashboardScopeSummary => new(
-        Filters.CompetitionId.HasValue
-            ? AvailableCompetitions.FirstOrDefault(item => item.CompetitionId == Filters.CompetitionId.Value)?.CompetitionName ?? "Selection"
-            : "Toutes les competitions",
-        Filters.TeamId.HasValue
-            ? AvailableTeams.FirstOrDefault(item => item.TeamId == Filters.TeamId.Value)?.TeamName ?? "Selection"
-            : "Toutes les equipes",
-        string.IsNullOrWhiteSpace(Filters.Season) ? "Toutes" : Filters.Season,
-        string.IsNullOrWhiteSpace(Filters.Day) ? "Toutes" : Filters.Day,
+        ScopeChipOptions.Summarize(
+            ScopeChipOptions.NamesOf(Filters.CompetitionIds, CompetitionChips),
+            "competitions",
+            emptyLabel: "Toutes les competitions"),
+        ScopeChipOptions.Summarize(
+            ScopeChipOptions.NamesOf(Filters.TeamIds, TeamChips),
+            "equipes",
+            emptyLabel: "Toutes les equipes"),
+        SeasonScopeLabel,
+        DayScopeLabel,
         FormatPeriod(Filters.From, Filters.To),
         Snapshot?.Overview.MatchCount ?? FilterScopeMatches.Count,
         DashboardGeneratedAt);
@@ -181,6 +203,8 @@ public class HomeBase : ComponentBase, IDisposable
         {
             SpotlightPlayerId = spotlightPlayerId
         };
+        // Reset means "back to the opening position", including the latest-season default.
+        _explicitAllSeasons = false;
 
         PublishGlobalScope();
         await LoadSnapshotAsync(forceRefresh: true);
@@ -195,11 +219,56 @@ public class HomeBase : ComponentBase, IDisposable
         }
     }
 
-    protected Task OnScopeSelectionChangedAsync()
+    // ── Chip handlers ─────────────────────────────────────────────────────────
+    // An empty list means "no constraint", never "no result".
+
+    protected Task OnCompetitionsChangedAsync(IReadOnlyList<int> values)
     {
-        PublishGlobalScope();
-        return LoadSnapshotAsync(forceRefresh: false);
+        Filters.CompetitionIds = [.. values];
+        return OnScopeSelectionChangedAsync();
     }
+
+    protected Task OnTeamsChangedAsync(IReadOnlyList<int> values)
+    {
+        Filters.TeamIds = [.. values];
+        return OnScopeSelectionChangedAsync();
+    }
+
+    protected Task OnSeasonsChangedAsync(IReadOnlyList<string> values)
+    {
+        Filters.Seasons = [.. values];
+        // Clearing the season chips is a deliberate "all seasons"; remember it so the
+        // opening default does not put the latest season back on the next load.
+        _explicitAllSeasons = values.Count == 0;
+        PruneTimeScope();
+        return OnScopeSelectionChangedAsync();
+    }
+
+    protected Task OnDaysChangedAsync(IReadOnlyList<string> values)
+    {
+        Filters.Days = [.. values];
+        return OnScopeSelectionChangedAsync();
+    }
+
+    /// <summary>
+    /// Drops day selections the new season scope no longer offers. Silent on purpose:
+    /// keeping a day outside the chosen seasons would return nothing the reader asked for.
+    ///
+    /// Month is not pruned here. The dashboard has no month group, so it neither reads nor
+    /// owns that dimension — it passes the shared selection through untouched, and pruning
+    /// someone else's dimension against this page's options would quietly drop it.
+    /// </summary>
+    private void PruneTimeScope()
+    {
+        Filters.Days = [.. MatchFilterCatalog.PruneToAvailable(Filters.Days, DayOptions)];
+    }
+
+    protected Task OnScopeSelectionChangedAsync() =>
+        _scopeDebouncer.RunAsync(async token =>
+        {
+            PublishGlobalScope();
+            await LoadSnapshotAsync(forceRefresh: false, token);
+        });
 
     public void Dispose()
     {
@@ -207,10 +276,34 @@ public class HomeBase : ComponentBase, IDisposable
         CancelAndDispose(ref _dashboardLoadCts);
         CancelAndDispose(ref _rankingLoadCts);
         CancelAndDispose(ref _teamOfTheDayLoadCts);
+        CancelAndDispose(ref _playersLoadCts);
+        _scopeDebouncer.Dispose();
+        CommandBarService.Clear();
     }
 
     /// <summary>Called at the beginning of each dashboard reload, before clearing TeamOfTheDay state.</summary>
     protected virtual void OnDashboardRefreshing() { }
+
+    /// <summary>Called once after each successful dashboard load.</summary>
+    protected virtual void OnDashboardLoaded() { }
+
+    protected string DashboardScopeLabel
+    {
+        get
+        {
+            var summary = DashboardScopeSummary;
+            var parts = new System.Collections.Generic.List<string>();
+            if (!string.Equals(summary.Competition, "Toutes les competitions", StringComparison.OrdinalIgnoreCase))
+                parts.Add(summary.Competition);
+            if (!string.Equals(summary.Team, "Toutes les equipes", StringComparison.OrdinalIgnoreCase))
+                parts.Add(summary.Team);
+            if (!string.Equals(summary.Season, "Toutes", StringComparison.OrdinalIgnoreCase))
+                parts.Add(summary.Season);
+            if (!string.Equals(summary.Day, "Toutes", StringComparison.OrdinalIgnoreCase))
+                parts.Add($"J{summary.Day}");
+            return parts.Count > 0 ? string.Join(" · ", parts) : "Toutes les données";
+        }
+    }
 
     protected CancellationToken BeginRankingLoad()
     {
@@ -283,10 +376,10 @@ public class HomeBase : ComponentBase, IDisposable
 
     private void ApplyGlobalScope()
     {
-        Filters.CompetitionId = ScopeService.Current.CompetitionId;
-        Filters.TeamId = ScopeService.Current.TeamId;
-        Filters.Season = ScopeService.Current.Season;
-        Filters.Day = ScopeService.Current.Day;
+        Filters.CompetitionIds = [..ScopeService.Current.CompetitionIds];
+        Filters.TeamIds        = [..ScopeService.Current.TeamIds];
+        Filters.Seasons        = [..ScopeService.Current.Seasons];
+        Filters.Days           = [..ScopeService.Current.Days];
     }
 
     private void PublishGlobalScope()
@@ -294,13 +387,21 @@ public class HomeBase : ComponentBase, IDisposable
         _publishingScope = true;
         try
         {
-            ScopeService.Update(new AnalysisScopeSnapshot(
-                Filters.CompetitionId,
-                AvailableCompetitions.FirstOrDefault(item => item.CompetitionId == Filters.CompetitionId)?.CompetitionName,
-                Filters.TeamId,
-                AvailableTeams.FirstOrDefault(item => item.TeamId == Filters.TeamId)?.TeamName,
-                Filters.Season,
-                Filters.Day));
+            // Position and month are omitted on purpose: the dashboard has neither group,
+            // so PublishOwned forwards whatever a page that has them selected.
+            // Filters.Months is not a source here — nothing on this page populates it, so
+            // owning it would publish empty and wipe the real selection.
+            ScopeService.PublishOwned(
+                competitions: (
+                    Filters.CompetitionIds,
+                    [..Filters.CompetitionIds.Select(id =>
+                        AvailableCompetitions.FirstOrDefault(c => c.CompetitionId == id)?.CompetitionName ?? "")]),
+                teams: (
+                    Filters.TeamIds,
+                    [..Filters.TeamIds.Select(id =>
+                        AvailableTeams.FirstOrDefault(t => t.TeamId == id)?.TeamName ?? "")]),
+                seasons: Filters.Seasons,
+                days:    Filters.Days);
         }
         finally
         {
@@ -475,7 +576,7 @@ public class HomeBase : ComponentBase, IDisposable
         ];
     }
 
-    private async Task LoadSnapshotAsync(bool forceRefresh)
+    private async Task LoadSnapshotAsync(bool forceRefresh, CancellationToken cancellationToken = default)
     {
         if (!AuthService.Session.IsAuthenticated)
         {
@@ -483,15 +584,22 @@ public class HomeBase : ComponentBase, IDisposable
             return;
         }
 
-        var next = new CancellationTokenSource();
+        // Linked so a debounced scope wave that gets superseded cancels this load too,
+        // not only the delay that was still pending in front of it.
+        var next = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var previous = Interlocked.Exchange(ref _dashboardLoadCts, next);
         previous?.Cancel();
+        previous?.Dispose();
         CancelAndDispose(ref _teamOfTheDayLoadCts);
+        CancelAndDispose(ref _playersLoadCts);
         IsTeamOfTheDayLoaded = false;
+        IsSpotlightLoading = false;
         OnDashboardRefreshing();
         var loadStartedAt = DateTimeOffset.UtcNow;
         var timestamp = Stopwatch.GetTimestamp();
         var acquired = false;
+        var loadCancelled = false;
+        DashboardSnapshot? coreSnapshotForBg = null;
 
         try
         {
@@ -503,54 +611,60 @@ public class HomeBase : ComponentBase, IDisposable
             ReferenceData = await ReferenceDataService.GetReferenceDataAsync(forceRefresh, next.Token);
             await LoadFilterScopesAsync(next.Token);
 
-            var filtersAdjusted = false;
+            var competitionsPruned = Filters.CompetitionIds
+                .Where(id => AvailableCompetitions.Any(item => item.CompetitionId == id))
+                .ToList();
+            var teamsPruned = Filters.TeamIds
+                .Where(id => AvailableTeams.Any(item => item.TeamId == id))
+                .ToList();
 
-            if (Filters.CompetitionId.HasValue && AvailableCompetitions.All(item => item.CompetitionId != Filters.CompetitionId.Value))
+            if (competitionsPruned.Count != Filters.CompetitionIds.Count
+                || teamsPruned.Count != Filters.TeamIds.Count)
             {
-                Filters.CompetitionId = null;
-                filtersAdjusted = true;
-            }
-
-            if (Filters.TeamId.HasValue && AvailableTeams.All(item => item.TeamId != Filters.TeamId.Value))
-            {
-                Filters.TeamId = null;
-                filtersAdjusted = true;
-            }
-
-            if (filtersAdjusted)
-            {
+                Filters.CompetitionIds = competitionsPruned;
+                Filters.TeamIds = teamsPruned;
                 await LoadFilterScopesAsync(next.Token);
             }
 
-            if (!string.IsNullOrWhiteSpace(Filters.Season) && !SeasonOptions.Contains(Filters.Season, StringComparer.OrdinalIgnoreCase))
+            Filters.Seasons = [.. MatchFilterCatalog.PruneToAvailable(Filters.Seasons, SeasonOptions)];
+
+            // The dashboard opens on the most recent season rather than on everything:
+            // its headline rates only read as "current form" against one season. But once
+            // the reader clears the season chips, empty means the full scope and stays
+            // empty — the default is an opening position, not a floor.
+            if (Filters.Seasons.Count == 0 && !_explicitAllSeasons && SeasonOptions.Count > 0)
             {
-                Filters.Season = null;
+                Filters.Seasons = [SeasonOptions[0]];
             }
 
-            if (!string.IsNullOrWhiteSpace(Filters.Day) && !DayOptions.Contains(Filters.Day, StringComparer.OrdinalIgnoreCase))
-            {
-                Filters.Day = null;
-            }
+            PruneTimeScope();
 
-            Snapshot = await DashboardService.LoadDashboardAsync(Filters, forceRefresh, next.Token);
+            Snapshot = await DashboardService.LoadCoreAsync(Filters, next.Token);
             next.Token.ThrowIfCancellationRequested();
             DashboardGeneratedAt = DateTimeOffset.UtcNow;
-            Filters.SpotlightPlayerId = Snapshot.Spotlight.PlayerId > 0 ? Snapshot.Spotlight.PlayerId : null;
-            SelectedZoneKey = ResolveActiveZoneKey();
+            IsSpotlightLoading = true;
+            coreSnapshotForBg = Snapshot;
+            OnDashboardLoaded();
 
 #if DEBUG
             Logger.LogInformation(
-                "Dashboard charge en {ElapsedMilliseconds} ms pour {MatchCount} matchs.",
+                "Dashboard (core) charge en {ElapsedMilliseconds} ms pour {MatchCount} matchs.",
                 Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds,
                 Snapshot.Overview.MatchCount);
 #endif
         }
         catch (OperationCanceledException) when (next.IsCancellationRequested)
         {
-            // Expected when a new filter supersedes this request or the component is disposed.
+            loadCancelled = true;
         }
         catch (ApiRequestException ex)
         {
+            if (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                AuthService.Logout();
+                Navigation.NavigateTo("/");
+                return;
+            }
             ErrorMessage = string.IsNullOrWhiteSpace(ex.CorrelationId)
                 ? ex.UserMessage
                 : $"{ex.UserMessage} Reference : {ex.CorrelationId}.";
@@ -581,41 +695,71 @@ public class HomeBase : ComponentBase, IDisposable
 
             next.Dispose();
         }
+
+        if (coreSnapshotForBg is not null && !loadCancelled)
+        {
+            var playersCts = new CancellationTokenSource();
+            _playersLoadCts = playersCts;
+            _ = LoadPlayersAndSpotlightInBackgroundAsync(Filters, coreSnapshotForBg, playersCts);
+        }
+    }
+
+    private async Task LoadPlayersAndSpotlightInBackgroundAsync(
+        DashboardFilterState filters,
+        DashboardSnapshot coreSnapshot,
+        CancellationTokenSource cts)
+    {
+        DashboardSnapshot? full = null;
+        try
+        {
+            full = await DashboardService.LoadPlayersAndSpotlightAsync(filters, coreSnapshot, cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+        catch (ApiRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            await InvokeAsync(() => { AuthService.Logout(); Navigation.NavigateTo("/"); });
+            return;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Background players/spotlight load failed.");
+        }
+        finally
+        {
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _playersLoadCts, null, cts), cts))
+            {
+                await InvokeAsync(() =>
+                {
+                    IsSpotlightLoading = false;
+                    if (full is not null)
+                    {
+                        Snapshot = full;
+                        Filters.SpotlightPlayerId = full.Spotlight.PlayerId > 0 ? full.Spotlight.PlayerId : null;
+                        SelectedZoneKey = ResolveActiveZoneKey();
+                    }
+                    StateHasChanged();
+                });
+            }
+
+            cts.Dispose();
+        }
     }
 
     private async Task LoadFilterScopesAsync(CancellationToken cancellationToken)
     {
-        var competitionScopeTask = MatchesApiClient.GetMatchesAsync(
-            teamId: Filters.TeamId,
+        // The whole match set is fetched once and narrowed here on purpose, not because
+        // the endpoint cannot do it: api/Matches accepts competitionIds, teamIds, seasons
+        // and days as CSV. The competition and team cascades have to offer values outside
+        // the current selection, which a server-narrowed list could not contain.
+        var allMatches = await MatchesApiClient.GetAllMatchesAsync(
             from: Filters.From,
             to: Filters.To,
             year: Filters.Year,
-            page: 1,
-            pageSize: 5000,
-            cancellationToken: cancellationToken);
-        var teamScopeTask = MatchesApiClient.GetMatchesAsync(
-            competitionId: Filters.CompetitionId,
-            from: Filters.From,
-            to: Filters.To,
-            year: Filters.Year,
-            page: 1,
-            pageSize: 5000,
-            cancellationToken: cancellationToken);
-        var contextScopeTask = MatchesApiClient.GetMatchesAsync(
-            competitionId: Filters.CompetitionId,
-            teamId: Filters.TeamId,
-            from: Filters.From,
-            to: Filters.To,
-            year: Filters.Year,
-            page: 1,
-            pageSize: 5000,
             cancellationToken: cancellationToken);
 
-        await Task.WhenAll(competitionScopeTask, teamScopeTask, contextScopeTask);
-
-        CompetitionOptionMatches = competitionScopeTask.Result;
-        TeamOptionMatches = teamScopeTask.Result;
-        FilterScopeMatches = contextScopeTask.Result;
+        CompetitionOptionMatches = MatchFilterCatalog.FilterByTeams(allMatches, Filters.TeamIds);
+        TeamOptionMatches = MatchFilterCatalog.FilterByCompetitions(allMatches, Filters.CompetitionIds);
+        FilterScopeMatches = MatchFilterCatalog.FilterByTeams(TeamOptionMatches, Filters.TeamIds);
     }
 
     private static string FormatPeriod(DateTime? from, DateTime? to)

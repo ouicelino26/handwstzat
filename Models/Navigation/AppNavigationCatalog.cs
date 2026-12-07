@@ -58,23 +58,29 @@ public static class AppNavigationCatalog
             NavLinkMatch.Prefix,
             """<svg viewBox="0 0 24 24"><path d="M8 3v5l-4 9a3 3 0 0 0 3 4h10a3 3 0 0 0 3-4l-4-9V3"></path><path d="M7 14h10M9 3h6"></path></svg>"""),
         new(
-            "position-profiles",
-            "Role benchmark",
-            "Cohort lab",
-            "Cohorte, mediane et axes normalises /60.",
-            "05B",
-            NavLinkMatch.Prefix,
-            """<svg viewBox="0 0 24 24"><path d="M12 3l7 4v10l-7 4-7-4V7l7-4Zm0 4.2-3.8 2.2v4.4L12 16l3.8-2.2V9.4L12 7.2Z" /></svg>""",
-            ShowOnMobile: false,
-            ShowInRail: false),
-        new(
             "export",
             "Export",
             "Data out",
             "Generer un classeur Excel avec les metriques analytiques du perimetre choisi.",
             "06",
             NavLinkMatch.Prefix,
-            """<svg viewBox="0 0 24 24"><path d="M14 3v4a1 1 0 0 0 1 1h4"></path><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z"></path><path d="M12 11v6m-3-3 3 3 3-3"></path></svg>""")
+            """<svg viewBox="0 0 24 24"><path d="M14 3v4a1 1 0 0 0 1 1h4"></path><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z"></path><path d="M12 11v6m-3-3 3 3 3-3"></path></svg>"""),
+        new(
+            "hall-of-legends",
+            "Legends",
+            "Hall of Fame",
+            "Les meilleures joueuses de toutes les saisons confondues.",
+            "07",
+            NavLinkMatch.Prefix,
+            """<svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path></svg>"""),
+        new(
+            "recruitment",
+            "Scouting",
+            "Talent",
+            "Profils types, similarites et recherche ciblee de joueuses.",
+            "08",
+            NavLinkMatch.Prefix,
+            """<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m15.6 15.6 5 5"></path><path d="m10.5 7.6 1 2.1 2.3.3-1.7 1.6.4 2.3-2-1.1-2 1.1.4-2.3-1.7-1.6 2.3-.3z"></path></svg>""")
     ];
 
     public static IReadOnlyList<AppNavigationItem> Primary { get; } =

@@ -1,0 +1,619 @@
+@page "/recruitment"
+@inherits RecruitmentBase
+@using HandWStat.Models.Recruitment
+@using HandWStat.Services.Recruitment
+
+<PageTitle>Scouting</PageTitle>
+
+@* ─────────────────────────────────────────────────────────────────────────────
+   Shell of the recruitment module: gating, cohort bar, three-tab bar and the
+   eight states of the brief.  The Profils body is the cluster map and the
+   profile cards below; Similarite is RecruitmentSimilarityPanel; Recherche is
+   RecruitmentSearchPanel.
+
+   The tab bar appears only once a cohort exists, and only the selected tab
+   claims an aria-controls, so the panel it names is always in the DOM.  The
+   four degenerate cohort states render inside that same panel.
+
+   Similarite and Recherche are the two exceptions to that last sentence:
+   ranking cosine distances and min-maxing weighted criteria both need a cohort
+   and neither needs a segmentation, so each panel is rendered ahead of the state
+   switch for any cohort that clears its own floor — MinCohortForSimilarity and
+   MinCohortForSearch, which are the same number.  That covers the CohortTooSmall,
+   InsufficientPlayingTime and NoValidClustering readings whenever the floor is
+   cleared; NoData never clears it, since it is the reading of a population of
+   zero.  Each panel says itself which filter the missing clustering takes away —
+   "meme profil type" there, "profil type" here — and nothing else changes.  The
+   four pre-cohort readings (gating, the two loaders and the API error) are
+   decided above the tab bar and are untouched.
+   ───────────────────────────────────────────────────────────────────────────── *@
+
+<div class="recruitment-workspace" data-workspace="recruitment">
+    @if (PageState == RecruitmentPageState.Unauthenticated)
+    {
+        <AccessRequiredCard Message="Connectez-vous pour ouvrir le module scouting : profils types, similarites et recherche ciblee de joueuses." />
+    }
+    else
+    {
+        <div class="studio-scene-heading">
+            <p class="studio-scene-heading__eyebrow">Talent</p>
+            <h1>Scouting</h1>
+            <p class="studio-scene-heading__sub">
+                Profils types, similarites et recherche ciblee, sur la cohorte du championnat.
+            </p>
+            <div class="studio-scene-heading__actions">
+                <a href="/position-profiles" class="btn btn-ghost btn-sm">&larr; Role benchmark</a>
+            </div>
+        </div>
+
+        <RecruitmentCohortBar ScopeLabel="@CohortScopeLabel"
+                              HighlightTeamName="@HighlightTeamName"
+                              Population="@Population"
+                              PopulationChanged="SetPopulationAsync"
+                              Mode="@Mode"
+                              ModeChanged="SetModeAsync"
+                              Preset="@Preset"
+                              PresetChanged="SetPresetAsync"
+                              TotalCount="@CohortBarTotalCount"
+                              EligibleCount="@CohortBarEligibleCount"
+                              ExcludedCount="@CohortBarExcludedCount"
+                              TimeCoverage="@CohortBarTimeCoverage"
+                              AlternateModeEligibleCount="@AlternateModeEligibleCount"
+                              IsPerMatchSuggested="@CohortBarPerMatchSuggested"
+                              MinCohortForClustering="@MinCohortForClustering"
+                              ExclusionBreakdown="@ExclusionBreakdown"
+                              GoalkeeperSplit="@GoalkeeperSplit"
+                              IsBusy="@IsBusy" />
+
+        @if (PageState == RecruitmentPageState.InitialLoad)
+        {
+            <PageLoader Kicker="Chargement"
+                        Title="Construction de la cohorte de recrutement"
+                        Message="Deux appels pour le perimetre, puis standardisation et entrainement du modele." />
+        }
+        else if (PageState == RecruitmentPageState.Reloading)
+        {
+            @* Both reload readings share the loader; only the copy differs, because a
+               scope change rebuilds from new rows while a cohort switch recomputes on
+               the rows already loaded. *@
+            @if (LoadReason == RecruitmentLoadReason.ScopeChange)
+            {
+                <PageLoader Kicker="Nouveau perimetre"
+                            Title="Rechargement apres changement de perimetre"
+                            Message="Le perimetre a change : la cohorte et les profils sont reconstruits." />
+            }
+            else
+            {
+                <PageLoader Kicker="Recalcul"
+                            Title="Recalcul de la cohorte"
+                            Message="Population, normalisation et prereglage se recalculent sur les donnees deja chargees." />
+            }
+        }
+        else if (PageState == RecruitmentPageState.ApiError)
+        {
+            <StateCard Kicker="Erreur"
+                       Title="@(IsScopeUnstableError
+                                 ? "Le perimetre a bouge pendant le chargement"
+                                 : "Impossible de charger la cohorte de recrutement")"
+                       Tone="error">
+                <ChildContent>
+                    <p>@ErrorMessage</p>
+                    @if (IsScopeUnstableError)
+                    {
+                        <p>
+                            Rien n'est casse : trois tentatives ont ete annulees parce que la
+                            competition, la saison ou la journee changeait pendant le chargement.
+                            Relancer suffit.
+                        </p>
+                    }
+                </ChildContent>
+                <Actions>
+                    <button type="button" class="primary-button" @onclick="RetryAsync" disabled="@IsBusy">
+                        Relancer le chargement
+                    </button>
+                </Actions>
+            </StateCard>
+        }
+        else
+        {
+            <nav class="tab-bar recruitment-workspace__tabs"
+                 role="tablist"
+                 aria-label="Vues du module scouting">
+                @foreach (var tab in AllTabs)
+                {
+                    var isActive = ActiveTab == tab;
+                    @* aria-controls is gated on isActive because only the selected panel is
+                       in the DOM, so only the selected tab may claim to control one.
+
+                       This comment belongs HERE, above the element, and never between two
+                       of its attributes: inside an attribute list the Razor compiler does
+                       not read a Razor comment as a comment, it emits the whole comment
+                       text as an attribute NAME.  The prerender tolerates that; the
+                       interactive circuit does not.  setAttribute threw
+                       InvalidCharacterError, the circuit died on its first render of this
+                       bar, and the page froze with no tab bar and no error anywhere.
+                       bUnit cannot see it: it renders to markup and never calls
+                       setAttribute, so only a real browser catches this. *@
+                    <button type="button"
+                            id="@TabId(tab)"
+                            class="tab @(isActive ? "active" : string.Empty)"
+                            role="tab"
+                            aria-selected="@(isActive ? "true" : "false")"
+                            aria-controls="@(isActive ? PanelId(tab) : null)"
+                            @onclick="() => SetActiveTab(tab)">
+                        @TabLabel(tab)
+                    </button>
+                }
+            </nav>
+
+            <div class="tab-panel active recruitment-workspace__panel"
+                 role="tabpanel"
+                 id="@PanelId(ActiveTab)"
+                 aria-labelledby="@TabId(ActiveTab)">
+                @if (ActiveTab == RecruitmentTab.Similarity && IsSimilaritySearchable)
+                {
+                    @* Ahead of the state switch on purpose: the Similarite view needs
+                       distances, not clusters, so three of the four degenerate cohort
+                       readings below do not stop it.  The panel says itself which filter
+                       the missing clustering takes away. *@
+                    <RecruitmentSimilarityPanel Model="@Model"
+                                                PlayerDirectory="@PlayerDirectory"
+                                                HighlightTeamId="@HighlightTeamId"
+                                                HighlightTeamName="@HighlightTeamName"
+                                                ReferencePlayerId="@SimilarityReferencePlayerId"
+                                                ReferencePlayerIdChanged="SetSimilarityReference"
+                                                Filters="@_similarityFilters"
+                                                FiltersChanged="SetSimilarityFilters" />
+                }
+                else if (ActiveTab == RecruitmentTab.Search && IsSearchScorable)
+                {
+                    @* Ahead of the state switch for the same reason, and it is the common
+                       case rather than a precaution: the compatibility score is a weighted
+                       min-max over the cohort, so it needs no clusters at all, and leaving
+                       this panel inside the Ready branch made two of the three tabs dead on
+                       a season whose matches carry no playing time.  Only the "profil type"
+                       criterion depends on the clustering, and the panel disables it and
+                       says why. *@
+                    <RecruitmentSearchPanel Model="@Model"
+                                            CohortScores="@SearchCohortScores"
+                                            PlayerDirectory="@PlayerDirectory"
+                                            HighlightTeamId="@HighlightTeamId"
+                                            HighlightTeamName="@HighlightTeamName"
+                                            Criteria="@_searchCriteria"
+                                            CriteriaChanged="SetSearchCriteria"
+                                            Weights="@SearchWeights"
+                                            WeightsChanged="SetSearchWeights"
+                                            SimilarityRequested="HandleSimilarityRequested" />
+                }
+                else
+                {
+                    @switch (PageState)
+                    {
+                        case RecruitmentPageState.NoData:
+                            <StateCard Kicker="Aucune donnee"
+                                       Title="@NoDataTitle"
+                                       Message="Elargissez le perimetre : retirez la journee, puis la saison, ou changez de competition. Le filtre equipe ne joue aucun role ici, il ne reduit pas la cohorte."
+                                       Tone="empty"
+                                       CssClass="recruitment-workspace__state" />
+                            break;
+
+                        case RecruitmentPageState.InsufficientPlayingTime:
+                            <StateCard Kicker="Temps de jeu insuffisant"
+                                       Title="@($"Le mode /60 ne retient que {EligibleCount} joueuses sur {PopulationCount}")"
+                                       Tone="warning"
+                                       CssClass="recruitment-workspace__state">
+                                <ChildContent>
+                                    <p>
+                                        Le mode /60 rapporte chaque statistique au temps de jeu, donc il
+                                        exige des matchs chronometres : au moins 0,9 de couverture pour
+                                        chaque joueuse. Mesuree sur l'ensemble de la population, la
+                                        couverture de ce perimetre vaut @CoverageText, et
+                                        @ExcludedCount joueuses sur @PopulationCount sont ecartees par
+                                        les regles de temps de jeu.
+                                    </p>
+                                    <p>
+                                        En mode /match, qui ne depend d'aucun chronometrage,
+                                        @AlternateModeEligibleCount joueuses seraient eligibles, soit au
+                                        moins les @MinCohortForClustering necessaires pour segmenter. La
+                                        bascule reste votre decision : elle n'est jamais automatique.
+                                    </p>
+                                    @if (ExclusionBreakdown.Count > 0)
+                                    {
+                                        <ul class="recruitment-reason-list">
+                                            @foreach (var group in ExclusionBreakdown)
+                                            {
+                                                <li><span>@group.Label</span><strong>@group.Count</strong></li>
+                                            }
+                                        </ul>
+                                    }
+                                </ChildContent>
+                                <Actions>
+                                    <button type="button"
+                                            class="primary-button"
+                                            disabled="@IsBusy"
+                                            @onclick="() => SetModeAsync(NormalizationMode.PerMatch)">
+                                        Basculer en /match
+                                    </button>
+                                </Actions>
+                            </StateCard>
+                            break;
+
+                        case RecruitmentPageState.CohortTooSmall:
+                            <StateCard Kicker="Cohorte trop petite"
+                                       Title="@($"{EligibleCount} joueuses eligibles sur {PopulationCount}, il en faut {MinCohortForClustering}")"
+                                       Tone="warning"
+                                       CssClass="recruitment-workspace__state">
+                                <ChildContent>
+                                    <p>
+                                        Sous @MinCohortForClustering eligibles, la segmentation n'est pas
+                                        tentee : c'est le plancher fixe par le cahier des charges, en
+                                        dessous duquel les groupes deviennent trop petits pour qu'un
+                                        staff puisse s'y appuyer.
+                                    </p>
+                                    <p>
+                                        Couverture temps du perimetre : @CoverageText. Normalisation
+                                        @ModeText, prereglage @PresetText.
+                                        @if (Preset == EligibilityPreset.Strict)
+                                        {
+                                            <span>Le prereglage Large abaisse les seuils d'eligibilite et elargit la cohorte.</span>
+                                        }
+                                        else
+                                        {
+                                            <span>Elargir le perimetre, en retirant la journee puis la saison, est le levier le plus direct.</span>
+                                        }
+                                    </p>
+                                    @if (ExclusionBreakdown.Count > 0)
+                                    {
+                                        <ul class="recruitment-reason-list">
+                                            @foreach (var group in ExclusionBreakdown)
+                                            {
+                                                <li><span>@group.Label</span><strong>@group.Count</strong></li>
+                                            }
+                                        </ul>
+                                    }
+                                </ChildContent>
+                            </StateCard>
+                            break;
+
+                        case RecruitmentPageState.NoValidClustering:
+                            <StateCard Kicker="Aucun clustering valide"
+                                       Title="@($"Les {EligibleCount} joueuses eligibles ne se segmentent pas proprement")"
+                                       Tone="warning"
+                                       CssClass="recruitment-workspace__state">
+                                <ChildContent>
+                                    <p>
+                                        Chaque nombre de clusters de 3 a 8 a ete essaye, et chacun produit
+                                        au moins un cluster de moins de 3 membres ou de moins de 3 % de la
+                                        cohorte. Le garde-fou les rejette tous, et il n'est jamais leve :
+                                        cette cohorte est trop desequilibree pour etre segmentee.
+                                    </p>
+                                    <table class="recruitment-k-trace">
+                                        <caption>Verdict par nombre de clusters</caption>
+                                        <thead>
+                                            <tr>
+                                                <th scope="col">k</th>
+                                                <th scope="col">Silhouette</th>
+                                                <th scope="col">Motif de rejet</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var candidate in Model!.KSelection.Trace)
+                                            {
+                                                <tr>
+                                                    <th scope="row">@candidate.K</th>
+                                                    <td>@(candidate.Silhouette?.ToString("0.###") ?? "n/a")</td>
+                                                    <td>@(candidate.RejectionReason ?? "Retenu")</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </ChildContent>
+                            </StateCard>
+                            break;
+
+                        default:
+                            @* Ready, and therefore the Profils body: the two branches above
+                               claim the other two tabs for every cohort that clears their
+                               shared floor, and a Ready cohort clears it with room to spare
+                               because Ready sits above the clustering floor, which is the
+                               higher of the two.  So Profils is the only tab that reaches
+                               this switch at all. *@
+                            <RecruitmentClusterMap Model="@Model"
+                                                   PlayerDirectory="@PlayerDirectory"
+                                                   HighlightTeamId="@HighlightTeamId"
+                                                   HighlightTeamName="@HighlightTeamName"
+                                                   SelectedClusterId="@SelectedClusterId"
+                                                   SelectionCleared="ClearSelectedCluster" />
+
+                            @* Rendered unconditionally: the list is empty exactly when the
+                               map above shows its state card, and an empty grid shows
+                               nothing.  ProfileCards is memoised, so a render that changed
+                               none of its three inputs rebuilds no card. *@
+                            <div class="recruitment-profiles__cards">
+                                @foreach (var card in ProfileCards)
+                                {
+                                    <RecruitmentClusterCard @key="card.ClusterId"
+                                                            Card="@card"
+                                                            IsSelected="@(SelectedClusterId == card.ClusterId)"
+                                                            HighlightTeamName="@HighlightTeamName"
+                                                            HighlightTeamId="@HighlightTeamId"
+                                                            SelectToggled="ToggleSelectedCluster"
+                                                            SimilarityRequested="HandleSimilarityRequested" />
+                                }
+                            </div>
+                            break;
+                    }
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private static readonly RecruitmentTab[] AllTabs =
+        [RecruitmentTab.Profiles, RecruitmentTab.Similarity, RecruitmentTab.Search];
+
+    // ── Profils: the highlighted profile ──────────────────────────────────────
+    // Selection lives here rather than in the base: it belongs to one sub-tab, and the
+    // base is the contract the three of them share.  null is "no profile highlighted";
+    // 0 is a real cluster id and never means absence.
+
+    private int? _selectedClusterId;
+
+    /// <summary>
+    /// The highlighted profile, dropped when the loaded model has no such cluster: a
+    /// population or preset switch retrains with its own k, and cluster 5 of the previous
+    /// model may simply not exist in the new one.
+    /// </summary>
+    private int? SelectedClusterId =>
+        _selectedClusterId is { } id
+        && Model is not null
+        && Model.Profiles.Any(profile => profile.ClusterId == id)
+            ? id
+            : null;
+
+    // What the cards were built from.  BuildCards walks the whole cohort and allocates a
+    // card graph, so it is memoised on the same three inputs RecruitmentClusterMap
+    // memoises BuildPlot on (RecruitmentClusterMap.razor:213-228) — and on nothing else,
+    // because those three are the only parameters BuildCards reads.  Highlighting a
+    // profile moves SelectedClusterId alone and so costs nothing in either path.
+    private IReadOnlyList<RecruitmentClusterCardModel> _profileCards = [];
+    private RecruitmentModel? _cardsFromModel;
+    private IReadOnlyDictionary<int, PlayerGlobalStatsDto>? _cardsFromDirectory;
+    private int? _cardsFromHighlightTeamId;
+    private bool _cardsBuilt;
+
+    /// <summary>
+    /// One card per profile, in the canonical order the model carries.  Empty when the
+    /// model has no clustering this view can show, which is also when the map renders its
+    /// own state card.
+    /// </summary>
+    private IReadOnlyList<RecruitmentClusterCardModel> ProfileCards
+    {
+        get
+        {
+            if (_cardsBuilt
+                && ReferenceEquals(Model, _cardsFromModel)
+                && ReferenceEquals(PlayerDirectory, _cardsFromDirectory)
+                && _cardsFromHighlightTeamId == HighlightTeamId)
+            {
+                return _profileCards;
+            }
+
+            _cardsFromModel = Model;
+            _cardsFromDirectory = PlayerDirectory;
+            _cardsFromHighlightTeamId = HighlightTeamId;
+            _cardsBuilt = true;
+            _profileCards = RecruitmentProfilesView.BuildCards(Model, HighlightTeamId, PlayerDirectory);
+
+            return _profileCards;
+        }
+    }
+
+    private void ToggleSelectedCluster(int clusterId) =>
+        _selectedClusterId = SelectedClusterId == clusterId ? null : clusterId;
+
+    private void ClearSelectedCluster() => _selectedClusterId = null;
+
+    // ── Similarite: the reference player and the three filters ────────────────
+    // Both belong to one sub-tab, and both live here rather than in the panel for the
+    // same reason SelectedClusterId does: the page owns the state its sub-tabs render,
+    // and the panel inherits nothing and injects nothing (Ruling 10-B).
+
+    /// <summary>
+    /// True when the Similarite view has something to rank.  It does not look at
+    /// <c>KSelection.K</c>: a cohort that refuses to segment still has distances, and
+    /// losing the clustering costs that view its "meme profil" filter and nothing else.
+    /// </summary>
+    private bool IsSimilaritySearchable =>
+        Model is not null
+        && Model.Cohort.Eligible.Count >= RecruitmentSimilarity.MinCohortForSimilarity;
+
+    /// <summary>
+    /// Set once the Similarite tab's own picker has been used, so that a later request
+    /// from the Profils tab can hand the seed back the lead.
+    /// </summary>
+    private bool _similarityReferenceChosen;
+
+    private int? _similarityReferenceChoice;
+
+    private SimilarityFilters _similarityFilters = SimilarityFilters.None;
+
+    /// <summary>
+    /// Reference player of the Similarite tab: the player the Profils tab last asked a
+    /// search for (<see cref="RecruitmentBase.SimilaritySeedPlayerId"/>), until this tab's
+    /// own picker chooses another one — including choosing none, which is why the choice
+    /// is a flag and a value rather than a nullable that would fall back to the seed.
+    /// A player who is not in the loaded cohort is reported by the panel as "no
+    /// reference"; this page does not second-guess the id it was given.
+    /// </summary>
+    private int? SimilarityReferencePlayerId =>
+        _similarityReferenceChosen ? _similarityReferenceChoice : SimilaritySeedPlayerId;
+
+    private void SetSimilarityReference(int? playerId)
+    {
+        _similarityReferenceChosen = true;
+        _similarityReferenceChoice = playerId;
+    }
+
+    private void SetSimilarityFilters(SimilarityFilters filters) => _similarityFilters = filters;
+
+    /// <summary>
+    /// The similarity button of a Profils card and of a Recherche candidate: the base
+    /// stores the seed and selects the Similarite tab, and the choice made in that tab is
+    /// released so the player just asked for is the reference that arrives there.
+    /// </summary>
+    private void HandleSimilarityRequested(int playerId)
+    {
+        _similarityReferenceChosen = false;
+        _similarityReferenceChoice = null;
+        RequestSimilarity(playerId);
+    }
+
+    // ── Recherche: the criteria, the weights and the cohort scores ────────────
+    // All three live here for the same reason the Similarite state does: the page owns
+    // what its sub-tabs render, and the panel inherits nothing and injects nothing
+    // (Ruling 10-B).
+
+    /// <summary>
+    /// One weight table per population, because a table of field codes cannot score
+    /// goalkeepers — <c>RecruitmentScoring.Score</c> rejects a weight key the population
+    /// does not define — and because a coach who tuned one population should find her
+    /// table again after looking at the other.
+    /// </summary>
+    private IReadOnlyDictionary<string, double> _fieldWeights =
+        RecruitmentSearch.DefaultWeights(RecruitmentPopulation.Field);
+
+    private IReadOnlyDictionary<string, double> _goalkeeperWeights =
+        RecruitmentSearch.DefaultWeights(RecruitmentPopulation.Goalkeeper);
+
+    private RecruitmentSearchCriteria _searchCriteria = RecruitmentSearchCriteria.None;
+
+    /// <summary>
+    /// True when the Recherche view has a cohort it can rank.  Like
+    /// <see cref="IsSimilaritySearchable"/> it does not look at <c>KSelection.K</c>: the
+    /// compatibility score is a weighted min-max over the eligible rows, so a cohort that
+    /// refuses to segment is still scorable, and losing the clustering costs this view its
+    /// "profil type" criterion and nothing else.  The floor is the cohort size below which
+    /// a min-max says more about the cohort than about the players
+    /// (<see cref="RecruitmentSearch.MinCohortForSearch"/>).
+    /// </summary>
+    private bool IsSearchScorable =>
+        Model is not null
+        && Model.Cohort.Eligible.Count >= RecruitmentSearch.MinCohortForSearch;
+
+    /// <summary>
+    /// Population the Recherche tab scores.  It is the LOADED cohort's, not the switch's:
+    /// the two differ for the length of a load, and scoring a cohort with the other
+    /// population's weight codes is what <c>RecruitmentScoring.Score</c> throws on.
+    /// </summary>
+    private RecruitmentPopulation SearchPopulation => Model?.Cohort.Population ?? Population;
+
+    /// <summary>The weight table of the population currently loaded.</summary>
+    private IReadOnlyDictionary<string, double> SearchWeights =>
+        SearchPopulation == RecruitmentPopulation.Goalkeeper ? _goalkeeperWeights : _fieldWeights;
+
+    // What the cohort scores were computed from.  This pair is the whole §7.6 guarantee at
+    // the page level: the scores depend on the model and the weight table and on nothing
+    // else, so changing a criterion cannot reach RecruitmentScoring.Score at all and no
+    // player's score moves because another player was filtered out.
+    private IReadOnlyList<ScoreBreakdown> _cohortScores = [];
+    private RecruitmentModel? _scoresFromModel;
+    private IReadOnlyDictionary<string, double>? _scoresFromWeights;
+    private bool _scoresBuilt;
+
+    /// <summary>
+    /// Compatibility scores of the whole eligible cohort, memoised on the model and the
+    /// weight table.  Empty while no model is loaded.
+    /// </summary>
+    private IReadOnlyList<ScoreBreakdown> SearchCohortScores
+    {
+        get
+        {
+            IReadOnlyDictionary<string, double> weights = SearchWeights;
+
+            if (_scoresBuilt
+                && ReferenceEquals(Model, _scoresFromModel)
+                && ReferenceEquals(weights, _scoresFromWeights))
+            {
+                return _cohortScores;
+            }
+
+            _scoresFromModel = Model;
+            _scoresFromWeights = weights;
+            _scoresBuilt = true;
+            _cohortScores = Model is null ? [] : RecruitmentSearch.ScoreCohort(Model, weights);
+
+            return _cohortScores;
+        }
+    }
+
+    private void SetSearchCriteria(RecruitmentSearchCriteria criteria) => _searchCriteria = criteria;
+
+    /// <summary>
+    /// Stores the edited table against the population it belongs to, which is also what
+    /// makes the next read of <see cref="SearchCohortScores"/> rescore the cohort.
+    /// </summary>
+    private void SetSearchWeights(IReadOnlyDictionary<string, double> weights)
+    {
+        if (SearchPopulation == RecruitmentPopulation.Goalkeeper)
+        {
+            _goalkeeperWeights = weights;
+        }
+        else
+        {
+            _fieldWeights = weights;
+        }
+    }
+
+    private bool IsScopeUnstableError =>
+        string.Equals(ErrorTechnicalCode, "RECRUITMENT_SCOPE_UNSTABLE", StringComparison.Ordinal);
+
+    private string NoDataTitle => Population == RecruitmentPopulation.Goalkeeper
+        ? "Aucune gardienne dans ce perimetre"
+        : "Aucune joueuse de champ dans ce perimetre";
+
+    /// <summary>Coverage as shown in prose, through the shared cohort formatter.</summary>
+    private string CoverageText => RecruitmentCohortFormat.Coverage(TimeCoverage);
+
+    // ── What the cohort bar is allowed to report ──────────────────────────────
+    // ScopeLabel and the three switches describe the cohort being LOADED: the setters
+    // and HandleScopeChanged apply them before the load starts.  Model keeps the
+    // previous cohort until the new one arrives, so for the length of a load its
+    // numbers belong to a different cohort than the heading printed above them.  The
+    // bar is therefore given no numbers for that window: null is NotApplicable, which
+    // it renders as "—" and "n/a".  A measured zero is passed through as zero — only
+    // the absence of a current reading is null.
+
+    private int? CohortBarTotalCount => IsBusy ? null : PopulationCount;
+
+    private int? CohortBarEligibleCount => IsBusy ? null : EligibleCount;
+
+    private int? CohortBarExcludedCount => IsBusy ? null : ExcludedCount;
+
+    private double? CohortBarTimeCoverage => IsBusy ? null : TimeCoverage;
+
+    /// <summary>
+    /// The §7.5 proposal, withheld while a load is in flight: it quotes the eligible
+    /// count of each mode, so it goes absent with the numbers it quotes instead of
+    /// proposing a switch on behalf of the cohort being replaced.  It is also the only
+    /// reader of <c>AlternateModeEligibleCount</c> in the bar, so that count is never
+    /// shown stale either.
+    /// </summary>
+    private bool CohortBarPerMatchSuggested => !IsBusy && IsPerMatchSwitchSuggested;
+
+    private string ModeText => Mode == NormalizationMode.Per60 ? "/60" : "/match";
+
+    private string PresetText => Preset == EligibilityPreset.Strict ? "Strict" : "Large";
+
+    private static string TabId(RecruitmentTab tab) => $"recruitment-tab-{tab}".ToLowerInvariant();
+
+    private static string PanelId(RecruitmentTab tab) => $"recruitment-panel-{tab}".ToLowerInvariant();
+
+    private static string TabLabel(RecruitmentTab tab) => tab switch
+    {
+        RecruitmentTab.Profiles => "Profils",
+        RecruitmentTab.Similarity => "Similarite",
+        _ => "Recherche"
+    };
+}

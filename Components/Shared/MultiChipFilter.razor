@@ -1,0 +1,134 @@
+@typeparam TValue
+
+@* ─────────────────────────────────────────────────────────────────────────────
+   MultiChipFilter<TValue> — accessible multi-select chip group.
+
+   Renders a role="group" labelled by Label, with one "all" chip and one chip
+   per option.  Every chip carries role="checkbox" and aria-checked.  When
+   Collapsible=true and options exceed two rows (2 × 5 = 10), overflow chips
+   are hidden and an expand/collapse toggle is offered.  Selected options are
+   always ordered first so they remain visible when collapsed.
+
+   The "all" chip is active when Selected is empty — no selection means no
+   constraint (the project-wide convention).  Clicking it clears the dimension.
+   Clicking any other chip toggles it via ChipFilterModel.Toggle.
+
+   Reuses the existing filter-chip / is-active CSS already present in app.css.
+   ─────────────────────────────────────────────────────────────────────────────
+   *@
+
+@using HandWStat.Models.Analytics
+
+<div class="chip-filter">
+    <div role="group" aria-labelledby="@_groupId">
+        <span id="@_groupId" class="chip-filter__label filter-section__label">@Label</span>
+        <div class="filter-chips">
+
+            @* ── "All" chip: active only when nothing is selected ── *@
+            <button type="button"
+                    role="checkbox"
+                    aria-checked="@BoolStr(Selected.Count == 0)"
+                    class="filter-chip @(Selected.Count == 0 ? "is-active" : string.Empty)"
+                    @onclick="HandleAllClickAsync">@AllLabel</button>
+
+            @* ── Option chips (selected first, then unselected) ── *@
+            @foreach (var option in VisibleOptions)
+            {
+                var isSelected = IsSelected(option.Value);
+                var capturedValue = option.Value;
+                <button type="button"
+                        role="checkbox"
+                        aria-checked="@BoolStr(isSelected)"
+                        class="filter-chip @(isSelected ? "is-active" : string.Empty)"
+                        @onclick="() => HandleChipClickAsync(capturedValue)">@option.Label</button>
+            }
+
+            @* ── Expand / collapse toggle ── *@
+            @if (ShowExpandButton)
+            {
+                <button type="button"
+                        class="filter-chip chip-filter__toggle"
+                        aria-expanded="@BoolStr(IsExpanded)"
+                        @onclick="ToggleExpanded">
+                    @(IsExpanded ? "Réduire" : $"+{OrderedOptions.Count - CollapseThreshold} autres")
+                </button>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    // ── Parameters ───────────────────────────────────────────────────────────
+
+    /// <summary>Visible label for the chip group (used for aria-labelledby).</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>All available options for this dimension.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ChipOption<TValue>> Options { get; set; } = [];
+
+    /// <summary>Currently selected values. Empty means "no constraint".</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<TValue> Selected { get; set; } = [];
+
+    /// <summary>Raised with the new selection after any chip click.</summary>
+    [Parameter]
+    public EventCallback<IReadOnlyList<TValue>> SelectedChanged { get; set; }
+
+    /// <summary>Label for the "select all / deselect" chip. Defaults to "Tous".</summary>
+    [Parameter]
+    public string AllLabel { get; set; } = "Tous";
+
+    /// <summary>
+    /// When true (default), dimensions with more than two rows of chips are collapsed.
+    /// Pass false for short dimensions (season, position) that should always show all.
+    /// </summary>
+    [Parameter]
+    public bool Collapsible { get; set; } = true;
+
+    // ── Layout constants ─────────────────────────────────────────────────────
+
+    private const int CollapsedRows = 2;
+    private const int PerRow = 5;
+    private const int CollapseThreshold = CollapsedRows * PerRow; // 10
+
+    // ── State ────────────────────────────────────────────────────────────────
+
+    private bool IsExpanded { get; set; }
+
+    // Stable per-instance ID so aria-labelledby always points to the right span.
+    private readonly string _groupId = $"chip-grp-{Guid.NewGuid():N}";
+
+    // ── Derived ──────────────────────────────────────────────────────────────
+
+    private IReadOnlyList<ChipOption<TValue>> OrderedOptions =>
+        ChipFilterModel.Order(Options, Selected);
+
+    private int CurrentVisibleCount =>
+        ChipFilterModel.VisibleCount(OrderedOptions.Count, CollapsedRows, PerRow, IsExpanded || !Collapsible);
+
+    private IEnumerable<ChipOption<TValue>> VisibleOptions =>
+        OrderedOptions.Take(CurrentVisibleCount);
+
+    private bool ShowExpandButton =>
+        Collapsible && OrderedOptions.Count > CollapseThreshold;
+
+    private bool IsSelected(TValue value) =>
+        Selected.Any(v => EqualityComparer<TValue>.Default.Equals(v, value));
+
+    // ── Event handlers ───────────────────────────────────────────────────────
+
+    private async Task HandleAllClickAsync() =>
+        await SelectedChanged.InvokeAsync([]);
+
+    private async Task HandleChipClickAsync(TValue value) =>
+        await SelectedChanged.InvokeAsync(ChipFilterModel.Toggle(Selected, value));
+
+    private void ToggleExpanded() =>
+        IsExpanded = !IsExpanded;
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private static string BoolStr(bool value) => value ? "true" : "false";
+}

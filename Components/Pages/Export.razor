@@ -5,9 +5,11 @@
 @inject ReferenceDataService RefData
 @inject PlayersApiClient PlayersClient
 @inject MatchesApiClient MatchesClient
+@inject ILogger<Export> Logger
+@inject IJSRuntime JS
 @implements IDisposable
 
-<PageTitle>Exporter les données</PageTitle>
+<PageTitle>Export</PageTitle>
 
 <div class="export-workspace" data-workspace="export">
     @if (!AuthService.Session.IsAuthenticated)
@@ -16,178 +18,89 @@
     }
     else
     {
-        <header class="lab-manifesto">
-            <div>
-                <span>Workspace 06</span>
-                <h2 data-page-title>Exporter les données</h2>
-                <p>Préparez un classeur à partir du périmètre actuellement analysé.</p>
+        <div class="wizard__steps" role="navigation" aria-label="Étapes d'export">
+            <div class="@WizardStepCss(1)">
+                <span class="wizard__step-num">1</span>
+                <span class="wizard__step-label">Cible</span>
             </div>
-        </header>
-
-        <section class="export-quick" aria-labelledby="season-export-heading">
-            <div class="export-quick__content">
-                <p class="section-kicker">Export recommandé</p>
-                <h3 id="season-export-heading">Bilan final de la saison</h3>
-                <p>
-                    Un seul fichier Excel avec une ligne par joueuse, ses totaux de saison,
-                    ses classements, les statistiques complètes du tableau global et les leaders.
-                </p>
-                <p class="export-quick__scope">@_scope.ToDisplayLine()</p>
-                <ul class="export-quick__metrics" aria-label="Statistiques incluses">
-                    <li>Buts et tirs</li>
-                    <li>Passes et pertes</li>
-                    <li>7 m et sanctions provoqués</li>
-                    <li>Interceptions, PF et neutralisations</li>
-                    <li>Arrêts des gardiennes</li>
-                </ul>
-                @if (string.IsNullOrWhiteSpace(_scope.Season))
-                {
-                    <p class="export-quick__notice" role="note">
-                        Sélectionnez une saison dans le périmètre pour activer cet export.
-                    </p>
-                }
-                @if (_errorMessage is not null)
-                {
-                    <p class="export-quick__error" role="alert">@_errorMessage</p>
-                }
-                @if (_status == ExportGenerationStatus.Completed && _generatedFileName is not null)
-                {
-                    <p class="export-quick__success" role="status">
-                        Fichier prêt : @_generatedFileName
-                        @if (FormattedFileSize is not null)
-                        {
-                            <span>(@FormattedFileSize)</span>
-                        }
-                    </p>
-                }
+            <div class="wizard__step-sep"></div>
+            <div class="@WizardStepCss(2)">
+                <span class="wizard__step-num">2</span>
+                <span class="wizard__step-label">Contenu</span>
             </div>
-            <div class="export-quick__actions">
-                <button type="button"
-                        class="export-btn export-btn--primary export-quick__button"
-                        disabled="@(IsBusy || string.IsNullOrWhiteSpace(_scope.Season))"
-                        aria-busy="@IsBusy"
-                        @onclick="ExportSeasonAsync">
-                    @(IsBusy ? GetStatusLabel() : "Exporter la saison")
-                </button>
-                @if (IsBusy)
-                {
-                    <button type="button" class="export-btn export-btn--secondary" @onclick="Cancel">
-                        Annuler
-                    </button>
-                }
+            <div class="wizard__step-sep"></div>
+            <div class="@WizardStepCss(3)">
+                <span class="wizard__step-num">3</span>
+                <span class="wizard__step-label">Options</span>
             </div>
-        </section>
+        </div>
 
-        <details class="export-custom-builder">
-            <summary class="export-custom-builder__summary">
-                <span>Créer un export personnalisé</span>
-                <small>Choisir la cible, les feuilles et les options avancées</small>
-            </summary>
+        @if (_exportStep == 1)
+        {
+            <div class="wizard__panel">
 
-        <div class="export-layout">
-
-            <!-- ── Left column: configuration ── -->
-            <div class="export-config">
-
-                <!-- 0. Scope summary ─────────────────────────────────────── -->
-                <section class="export-panel export-panel--scope">
-                    <div class="panel-head">
-                        <p class="section-kicker">Périmètre actuel</p>
-                    </div>
-                    <div class="scope-display">
-                        <p class="scope-display__line">@_scope.ToDisplayLine()</p>
-                        @if (!string.IsNullOrWhiteSpace(_scope.Day))
-                        {
-                            <p class="scope-display__day-note" role="note">
-                                <span class="scope-display__day-badge">@_scope.Day</span>
-                                Ce filtre est appliqué au fichier généré.
-                            </p>
-                        }
-                    </div>
-                    @if (_refData.Competitions.Count > 0)
-                    {
-                        <details class="export-scope-edit">
-                            <summary class="export-scope-edit__toggle">Modifier le périmètre</summary>
-                            <div class="export-scope-edit__body">
-                                <div class="scope-field">
-                                    <label class="scope-field__label" for="exp-competition">Compétition</label>
-                                    <select id="exp-competition"
-                                            class="scope-field__select"
-                                            value="@_scope.CompetitionId"
-                                            @onchange="OnCompetitionChangedAsync">
-                                        <option value="">— Toutes les compétitions —</option>
-                                        @foreach (var c in _refData.Competitions)
-                                        {
-                                            <option value="@c.CompetitionId">@c.CompetitionName</option>
-                                        }
-                                    </select>
-                                </div>
-                                <div class="scope-field">
-                                    <label class="scope-field__label" for="exp-team">Équipe</label>
-                                    <select id="exp-team"
-                                            class="scope-field__select"
-                                            value="@_scope.TeamId"
-                                            @onchange="OnTeamChangedAsync">
-                                        <option value="">— Toutes les équipes —</option>
-                                        @foreach (var t in _scope.GetFilteredTeams(_refData))
-                                        {
-                                            <option value="@t.TeamId">@t.TeamName</option>
-                                        }
-                                    </select>
-                                </div>
-                                @if (_availableSeasons.Count > 0)
-                                {
-                                    <div class="scope-field">
-                                        <label class="scope-field__label" for="exp-season">Saison</label>
-                                        <select id="exp-season"
-                                                class="scope-field__select"
-                                                value="@_scope.Season"
-                                                @onchange="OnSeasonChangedAsync">
-                                            <option value="">— Toutes les saisons —</option>
-                                            @foreach (var s in _availableSeasons)
-                                            {
-                                                <option value="@s">@s</option>
-                                            }
-                                        </select>
-                                    </div>
-                                }
-                                else
-                                {
-                                    <div class="scope-field">
-                                        <label class="scope-field__label" for="exp-season-text">Saison</label>
-                                        <input id="exp-season-text"
-                                               class="scope-field__input"
-                                               type="text"
-                                               placeholder="ex : 2025-2026"
-                                               value="@_scope.Season"
-                                               @oninput="OnSeasonInputAsync" />
-                                    </div>
-                                }
-                                @if (_availableDays.Count > 0)
-                                {
-                                    <div class="scope-field">
-                                        <label class="scope-field__label" for="exp-day">Journée</label>
-                                        <select id="exp-day"
-                                                class="scope-field__select"
-                                                value="@_scope.Day"
-                                                @onchange="OnDayChanged">
-                                            <option value="">— Toutes les journées —</option>
-                                            @foreach (var d in _availableDays)
-                                            {
-                                                <option value="@d">@d</option>
-                                            }
-                                        </select>
-                                    </div>
-                                }
-                                <button type="button" class="export-scope-edit__reset" @onclick="ResetScopeAsync">
-                                    Reprendre le périmètre actuel
-                                </button>
+                <!-- Scope selectors -->
+                @if (_refData.Competitions.Count > 0)
+                {
+                    <div class="export-scope-edit">
+                        <div class="export-scope-edit__body">
+                            <div class="scope-field">
+                                <MultiChipFilter TValue="int"
+                                                 Label="Compétition"
+                                                 Options="@CompetitionChips"
+                                                 Selected="@_scope.CompetitionIds"
+                                                 SelectedChanged="OnCompetitionsChangedAsync" />
                             </div>
-                        </details>
-                    }
-                </section>
+                            <div class="scope-field">
+                                <MultiChipFilter TValue="int"
+                                                 Label="Équipe"
+                                                 Options="@TeamChips"
+                                                 Selected="@_scope.TeamIds"
+                                                 SelectedChanged="OnTeamsChangedAsync" />
+                            </div>
+                            <div class="scope-field">
+                                <MultiChipFilter TValue="string"
+                                                 Label="Saison"
+                                                 Options="@SeasonChips"
+                                                 Selected="@_scope.Seasons"
+                                                 Collapsible="false"
+                                                 SelectedChanged="OnSeasonsChangedAsync" />
+                            </div>
+                            @if (_availableDays.Count > 0)
+                            {
+                                <div class="scope-field">
+                                    <MultiChipFilter TValue="string"
+                                                     Label="Journée"
+                                                     Options="@DayChips"
+                                                     Selected="@_scope.Days"
+                                                     SelectedChanged="OnDaysChangedAsync" />
+                                </div>
+                            }
+                            <button type="button" class="export-scope-edit__reset" @onclick="ResetScopeAsync">
+                                Reprendre le périmètre actuel
+                            </button>
+                        </div>
+                    </div>
+                }
+                @if (_scope.Days.Count == 1)
+                {
+                    <p class="scope-display__day-note" role="note">
+                        <span class="scope-display__day-badge">@_scope.Days[0]</span>
+                        Ce filtre est appliqué au fichier généré.
+                    </p>
+                }
+                @* The export contract carries one value per dimension and no month at
+                   all, so a wider selection is widened to "no constraint" rather than
+                   narrowed to an arbitrary value. Saying so here is the point: without
+                   it the reader is shown a narrow scope and handed a wide workbook. *@
+                @if (ScopeWideningWarning is not null)
+                {
+                    <div class="export-warnings export-warnings--scope" role="status" aria-live="polite">
+                        <p class="export-warnings__item">⚠ @ScopeWideningWarning</p>
+                    </div>
+                }
 
-                <!-- 1. Target ────────────────────────────────────────────── -->
+                <!-- 1. Target -->
                 <section class="export-panel" aria-labelledby="target-heading">
                     <div class="panel-head">
                         <p class="section-kicker">Étape 1</p>
@@ -230,10 +143,11 @@
                                     <button type="button" class="picker-action" @onclick="ClearPlayerSelection">Aucune</button>
                                 </div>
                                 <ul class="picker-list" role="listbox" aria-multiselectable="true"
-                                    aria-label="Liste des joueuses">
-                                    @foreach (var p in FilteredPlayers)
-                                    {
-                                        var isSelected = _selectedPlayerIds.Contains(p.PlayerId);
+                                    aria-label="Liste des joueuses" style="height: 50vh; overflow-y: auto;">
+                                    <Virtualize Items="FilteredPlayers.ToList()" TItem="PlayerListItemDto" Context="p" OverscanCount="10">
+                                        @{
+                                            var isSelected = _selectedPlayerIds.Contains(p.PlayerId);
+                                        }
                                         <li class="picker-item @(isSelected ? "is-selected" : "")"
                                             role="option"
                                             aria-selected="@isSelected"
@@ -248,7 +162,7 @@
                                                 {<span class="picker-item__pos"> · @p.PositionCode</span>}
                                             </span>
                                         </li>
-                                    }
+                                    </Virtualize>
                                     @if (FilteredPlayers.Count == 0 && !_scope.PlayersLoading)
                                     {
                                         <li class="picker-empty">Aucune joueuse trouvée.</li>
@@ -326,7 +240,18 @@
                     }
                 </section>
 
-                <!-- 2. Content ───────────────────────────────────────────── -->
+                <div class="wizard__nav">
+                    <span></span>
+                    <button class="btn btn-primary" @onclick='() => _exportStep = 2' type="button" data-testid="export-next-1">Suivant →</button>
+                </div>
+
+            </div>
+        }
+        else if (_exportStep == 2)
+        {
+            <div class="wizard__panel">
+
+                <!-- 2. Content -->
                 <section class="export-panel" aria-labelledby="content-heading">
                     <div class="panel-head">
                         <p class="section-kicker">Étape 2</p>
@@ -381,7 +306,18 @@
                     }
                 </section>
 
-                <!-- 3. Advanced options ──────────────────────────────────── -->
+                <div class="wizard__nav">
+                    <button class="btn btn-ghost" @onclick='() => _exportStep = 1' type="button">← Retour</button>
+                    <button class="btn btn-primary" @onclick='() => _exportStep = 3' type="button" data-testid="export-next-2">Suivant →</button>
+                </div>
+
+            </div>
+        }
+        else if (_exportStep == 3)
+        {
+            <div class="wizard__panel">
+
+                <!-- 3. Advanced options -->
                 <section class="export-panel">
                     <details class="advanced-options">
                         <summary class="advanced-options__toggle">
@@ -428,55 +364,16 @@
                             </div>
                         </div>
                     </details>
-                </section>
 
-            </div><!-- end .export-config -->
-
-            <!-- ── Right column: summary + action ── -->
-            <aside class="export-summary" aria-label="Résumé de l'export">
-
-                <section class="export-panel export-panel--summary" aria-labelledby="summary-heading">
-                    <h3 id="summary-heading" class="export-summary__title">Résumé de l'export</h3>
-
-                    <dl class="export-summary__list">
-                        <div class="export-summary__row">
-                            <dt>Périmètre</dt>
-                            <dd>@_scope.ToDisplayLine()</dd>
+                    @* Repeated here, beside the button that actually generates the file:
+                       step 1 is where the scope is chosen, step 3 is where it is acted on. *@
+                    @if (ScopeWideningWarning is not null)
+                    {
+                        <div class="export-warnings export-warnings--scope" role="status" aria-live="polite">
+                            <p class="export-warnings__title">Périmètre du classeur</p>
+                            <p class="export-warnings__item">⚠ @ScopeWideningWarning</p>
                         </div>
-                        <div class="export-summary__row">
-                            <dt>Cible</dt>
-                            <dd>@GetPreview().TargetLabel</dd>
-                        </div>
-                        @if (GetPreview().PlayerCount > 0)
-                        {
-                            <div class="export-summary__row">
-                                <dt>Joueuses</dt>
-                                <dd>@GetPreview().PlayerCount sélectionnée(s)</dd>
-                            </div>
-                        }
-                        @if (GetPreview().MatchCount > 0)
-                        {
-                            <div class="export-summary__row">
-                                <dt>Matchs</dt>
-                                <dd>@GetPreview().MatchCount sélectionné(s)</dd>
-                            </div>
-                        }
-                        <div class="export-summary__row">
-                            <dt>Contenu</dt>
-                            <dd>@GetPreview().SectionCount feuille(s)</dd>
-                        </div>
-                        <div class="export-summary__row">
-                            <dt>Options</dt>
-                            <dd>
-                                @(GetPreview().IncludeDataQuality ? "✓" : "✗") Qualité des données<br />
-                                @(GetPreview().IncludeRawEvents ? "✓" : "✗") Événements bruts
-                            </dd>
-                        </div>
-                        <div class="export-summary__row">
-                            <dt>Format</dt>
-                            <dd>@GetPreview().FormatLabel</dd>
-                        </div>
-                    </dl>
+                    }
 
                     <!-- Validation errors -->
                     @if (_validationErrors.Count > 0)
@@ -547,47 +444,49 @@
                             }
                         </div>
                     }
-
-                    <!-- Action button -->
-                    <div class="export-actions">
-                        @if (_status is ExportGenerationStatus.Generating or
-                                        ExportGenerationStatus.Downloading or
-                                        ExportGenerationStatus.Saving or
-                                        ExportGenerationStatus.Validating)
-                        {
-                            <button type="button"
-                                    class="export-btn export-btn--primary is-loading"
-                                    disabled
-                                    aria-busy="true">
-                                <span class="export-spinner" aria-hidden="true"></span>
-                                <span aria-live="polite">@GetStatusLabel()</span>
-                            </button>
-                            <button type="button"
-                                    class="export-btn export-btn--secondary"
-                                    @onclick="Cancel">
-                                Annuler
-                            </button>
-                        }
-                        else
-                        {
-                            <button type="button"
-                                    class="export-btn export-btn--primary @(HasValidationErrors ? "is-disabled" : "")"
-                                    disabled="@HasValidationErrors"
-                                    @onclick="GenerateAndDownloadAsync">
-                                Exporter la sélection
-                            </button>
-                        }
-                    </div>
-
-                    <button type="button" class="export-reset" @onclick="ResetExportAsync">
-                        Réinitialiser l'export
-                    </button>
                 </section>
 
-            </aside>
+                <!-- Progress / Cancel si génération en cours -->
+                @if (IsBusy)
+                {
+                    <div class="export-actions">
+                        <button type="button"
+                                class="export-btn export-btn--primary is-loading"
+                                disabled
+                                aria-busy="true">
+                            <span class="export-spinner" aria-hidden="true"></span>
+                            <span aria-live="polite">@GetStatusLabel()</span>
+                        </button>
+                        <button type="button"
+                                class="export-btn export-btn--secondary"
+                                @onclick="Cancel">
+                            Annuler
+                        </button>
+                    </div>
+                }
 
-        </div><!-- end .export-layout -->
-        </details>
+                <div class="wizard__nav">
+                    <button class="btn btn-ghost" @onclick='() => _exportStep = 2' type="button">← Retour</button>
+                    @if (!IsBusy)
+                    {
+                        <button class="btn btn-primary" @onclick="GenerateAndDownloadAsync" type="button" data-testid="export-generate">
+                            Générer l'export
+                        </button>
+                    }
+                </div>
+
+            </div>
+        }
+
+        @if (_showExportSuccessToast)
+        {
+            <div class="toast toast--success" role="status" aria-live="polite">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="20 6 9 17 4 12"/>
+                </svg>
+                @_exportSuccessMessage
+            </div>
+        }
     }
 </div>
 
@@ -617,6 +516,7 @@
 
     private ExportScopeState _scope = new();
     private AnalyticsReferenceData _refData = AnalyticsReferenceData.Empty;
+    private int _exportStep = 1; // 1 = Cible, 2 = Contenu, 3 = Options
 
     private ExportTargetType _target = ExportTargetType.FullScope;
     private ExportPreset _preset = ExportPreset.FullAnalysis;
@@ -647,9 +547,13 @@
     private string? _generatedAtUtc;
 
     private CancellationTokenSource? _cts;
+    private CancellationTokenSource? _scopeLoadCts;
+    private bool _showExportSuccessToast = false;
+    private string _exportSuccessMessage = "";
 
     // Stale-response protection: each generation attempt gets a unique token.
     private int _generationToken;
+    private bool _disposed;
 
     // Scope change tracking
     private int _outOfScopePlayersRemoved;
@@ -661,6 +565,17 @@
 
     // ── Computed ───────────────────────────────────────────────────────────────
 
+    private IReadOnlyList<ChipOption<int>>    CompetitionChips => ScopeChipOptions.FromCompetitions(_refData.Competitions);
+    private IReadOnlyList<ChipOption<int>>    TeamChips        => ScopeChipOptions.FromTeams(_scope.GetFilteredTeams(_refData));
+    private IReadOnlyList<ChipOption<string>> SeasonChips      => ScopeChipOptions.FromStrings(_availableSeasons);
+    private IReadOnlyList<ChipOption<string>> DayChips         => ScopeChipOptions.FromStrings(_availableDays);
+
+    /// <summary>
+    /// Names the dimensions the generated workbook will cover in full because the export
+    /// contract cannot express the selection, or null when the file will match the chips.
+    /// </summary>
+    private string? ScopeWideningWarning => _scope.UnexportableScopeWarning(_target);
+
     private bool HasValidationErrors => _validationErrors.Count > 0;
     private bool IsBusy => _status is ExportGenerationStatus.Validating
         or ExportGenerationStatus.Generating
@@ -671,10 +586,18 @@
         ? $"{((_generatedFileSizeRaw.Value + 512) / 1024):N0} Ko"
         : null;
 
+    // Cache key fields for FilteredPlayers — invalidated when search, target, or available list changes.
+    private (string search, ExportTargetType target, IReadOnlyList<PlayerListItemDto> available) _filteredPlayersCacheKey;
+    private IReadOnlyList<PlayerListItemDto>? _filteredPlayersCache;
+
     private IReadOnlyList<PlayerListItemDto> FilteredPlayers
     {
         get
         {
+            var key = (_playerSearch, _target, _scope.AvailablePlayers);
+            if (_filteredPlayersCache is not null && key == _filteredPlayersCacheKey)
+                return _filteredPlayersCache;
+
             IEnumerable<PlayerListItemDto> players = _scope.AvailablePlayers;
             if (_target == ExportTargetType.Goalkeepers)
             {
@@ -689,7 +612,9 @@
                     || (p.PositionName?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)
                     || (p.PositionCode?.Contains(term, StringComparison.OrdinalIgnoreCase) == true));
             }
-            return players.ToList();
+            _filteredPlayersCache = players.ToList();
+            _filteredPlayersCacheKey = key;
+            return _filteredPlayersCache;
         }
     }
 
@@ -700,9 +625,11 @@
             IEnumerable<MatchListItemDto> matches = _scope.AvailableMatches;
 
             // Keep the picker consistent with the day that is also sent to the API.
-            if (!string.IsNullOrWhiteSpace(_scope.Day))
+            // When a single day is selected, filter to that day; multi-value → show all.
+            var singleDay = _scope.Days.Count == 1 ? _scope.Days[0] : null;
+            if (singleDay is not null)
             {
-                matches = MatchFilterCatalog.ApplySeasonAndDay(matches.ToList(), null, _scope.Day);
+                matches = MatchFilterCatalog.ApplySeasonAndDay(matches.ToList(), null, singleDay);
             }
 
             if (!string.IsNullOrWhiteSpace(_matchSearch))
@@ -733,10 +660,17 @@
             .Select(k => ExportSectionCatalog.ByKey[k].Label)
             .ToList();
 
+        var teamLabel = _scope.TeamNames.Count switch
+        {
+            0 => "Équipe",
+            1 => _scope.TeamNames[0],
+            _ => string.Join(", ", _scope.TeamNames),
+        };
+
         var targetLabel = _target switch
         {
             ExportTargetType.FullScope => "Tout le périmètre",
-            ExportTargetType.Team => string.IsNullOrWhiteSpace(_scope.TeamName) ? "Équipe" : _scope.TeamName,
+            ExportTargetType.Team => teamLabel,
             ExportTargetType.Players => "Joueuses sélectionnées",
             ExportTargetType.Goalkeepers => "Gardiennes",
             ExportTargetType.Matches => "Matchs sélectionnés",
@@ -757,7 +691,7 @@
             IncludeDataQuality = _includeDataQuality,
             FormatLabel = "Excel (.xlsx)",
             DayFilterIsDisplayOnly = false,
-            DayDisplayValue = _scope.Day,
+            DayDisplayValue = _scope.Days.Count > 0 ? string.Join(", ", _scope.Days) : null,
         };
     }
 
@@ -785,30 +719,31 @@
         _refData = await RefData.GetReferenceDataAsync();
         _scope = ExportScopeState.FromSnapshot(ScopeService.Current);
 
-        // Derive seasons/days from initial match pool if scope has context
-        if (_scope.CompetitionId.HasValue || !string.IsNullOrWhiteSpace(_scope.Season))
-        {
-            await LoadMatchesAsync();
-            _availableSeasons = MatchFilterCatalog.GetSeasons(_scope.AvailableMatches);
-            _availableDays = MatchFilterCatalog.GetDays(_scope.AvailableMatches, _scope.Season);
-        }
+        // Always load matches so scope selectors and pickers are populated on first visit
+        await LoadMatchesAsync();
+        _availableSeasons = MatchFilterCatalog.GetSeasons(_scope.AvailableMatches);
+        _availableDays = _scope.GetDays();
 
         _validationErrors = RunValidation();
     }
 
     public void Dispose()
     {
+        _disposed = true;
         ScopeService.Changed -= OnGlobalScopeChanged;
         _cts?.Cancel();
         _cts?.Dispose();
+        var scopeCts = Interlocked.Exchange(ref _scopeLoadCts, null);
+        scopeCts?.Cancel();
+        scopeCts?.Dispose();
     }
 
     private void OnGlobalScopeChanged()
     {
-        InvokeAsync(async () =>
+        _ = InvokeAsync(async () =>
         {
             await ApplyGlobalScopeAsync();
-            StateHasChanged();
+            if (!_disposed) StateHasChanged();
         });
     }
 
@@ -842,6 +777,7 @@
         _includeRawEvents = false;
         _includeShotCoordinates = false;
         _includeDataQuality = true;
+        _exportStep = 1;
         _playerSearch = "";
         _matchSearch = "";
         _outOfScopePlayersRemoved = 0;
@@ -860,9 +796,15 @@
 
     private async Task RefreshScopeDataAsync()
     {
-        await LoadMatchesAsync();
+        var previous = Interlocked.Exchange(ref _scopeLoadCts, new CancellationTokenSource());
+        previous?.Cancel();
+        previous?.Dispose();
+        var ct = _scopeLoadCts.Token;
+
+        await LoadMatchesAsync(ct);
+        if (ct.IsCancellationRequested) return;
         _availableSeasons = MatchFilterCatalog.GetSeasons(_scope.AvailableMatches);
-        _availableDays = MatchFilterCatalog.GetDays(_scope.AvailableMatches, _scope.Season);
+        _availableDays = _scope.GetDays();
 
         // Prune stale player selections
         if (_target is ExportTargetType.Players or ExportTargetType.Goalkeepers
@@ -884,46 +826,45 @@
         }
     }
 
-    private async Task OnCompetitionChangedAsync(ChangeEventArgs e)
+    // ── Chip handlers ─────────────────────────────────────────────────────────
+    // An empty list means "no constraint", never "no result".
+
+    private async Task OnCompetitionsChangedAsync(IReadOnlyList<int> values)
     {
-        _scope.CompetitionId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
-        _scope.CompetitionName = _refData.Competitions
-            .FirstOrDefault(c => c.CompetitionId == _scope.CompetitionId)?.CompetitionName;
-        _scope.TeamId = null;
-        _scope.TeamName = null;
+        _scope.CompetitionIds   = [.. values];
+        _scope.CompetitionNames = [.. values.Select(id => _refData.Competitions
+            .FirstOrDefault(c => c.CompetitionId == id)?.CompetitionName).OfType<string>()];
+        // Clear teams when competition changes — their available set may shrink
+        _scope.TeamIds   = [];
+        _scope.TeamNames = [];
         await RefreshScopeDataAsync();
         _validationErrors = RunValidation();
     }
 
-    private async Task OnTeamChangedAsync(ChangeEventArgs e)
+    private async Task OnTeamsChangedAsync(IReadOnlyList<int> values)
     {
-        _scope.TeamId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
-        _scope.TeamName = _refData.Teams
-            .FirstOrDefault(t => t.TeamId == _scope.TeamId)?.TeamName;
+        _scope.TeamIds   = [.. values];
+        _scope.TeamNames = [.. values.Select(id => _refData.Teams
+            .FirstOrDefault(t => t.TeamId == id)?.TeamName).OfType<string>()];
         await RefreshScopeDataAsync();
         _validationErrors = RunValidation();
     }
 
-    private async Task OnSeasonChangedAsync(ChangeEventArgs e)
+    private Task OnSeasonsChangedAsync(IReadOnlyList<string> values)
     {
-        _scope.Season = MatchFilterCatalog.NormalizeSelection(e.Value?.ToString());
-        _availableDays = MatchFilterCatalog.GetDays(_scope.AvailableMatches, _scope.Season);
-        await Task.CompletedTask;
+        _scope.Seasons  = [.. values];
+        _availableDays  = _scope.GetDays();
+        // Prune days that are no longer available after season change
+        _scope.Days = [.. MatchFilterCatalog.PruneToAvailable(_scope.Days, _availableDays)];
         _validationErrors = RunValidation();
+        return Task.CompletedTask;
     }
 
-    private async Task OnSeasonInputAsync(ChangeEventArgs e)
+    private Task OnDaysChangedAsync(IReadOnlyList<string> values)
     {
-        _scope.Season = MatchFilterCatalog.NormalizeSelection(e.Value?.ToString());
-        _availableDays = MatchFilterCatalog.GetDays(_scope.AvailableMatches, _scope.Season);
-        await Task.CompletedTask;
+        _scope.Days = [.. values];
         _validationErrors = RunValidation();
-    }
-
-    private void OnDayChanged(ChangeEventArgs e)
-    {
-        _scope.Day = MatchFilterCatalog.NormalizeSelection(e.Value?.ToString());
-        _validationErrors = RunValidation();
+        return Task.CompletedTask;
     }
 
     // ── Target handlers ────────────────────────────────────────────────────────
@@ -1052,39 +993,59 @@
 
     // ── Lazy loading ───────────────────────────────────────────────────────────
 
-    private async Task LoadPlayersAsync()
+    private async Task LoadPlayersAsync(CancellationToken ct = default)
     {
         _scope.PlayersLoading = true;
         StateHasChanged();
         try
         {
+            // api/Players takes the whole selection as CSV and applies it before it
+            // paginates. It used to be given one value per dimension or none, so two
+            // selected teams meant no team filter at all and a picker cut down to the
+            // first page of the full table. Same three dimensions as before, in the
+            // plural form — position and month are left out deliberately: narrowing the
+            // picker by them would hide a player the reader may want to export.
             var players = await PlayersClient.GetPlayersAsync(
-                competitionId: _scope.CompetitionId,
-                teamId: _scope.TeamId,
-                season: _scope.Season,
-                pageSize: 300,
-                cancellationToken: CancellationToken.None);
+                pageSize: PlayersApiClient.MaxPageSize,
+                competitionIds: _scope.CompetitionIds,
+                teamIds:        _scope.TeamIds,
+                seasons:        _scope.Seasons,
+                cancellationToken: ct);
             _scope.AvailablePlayers = players.OrderBy(p => p.FullName).ToList();
         }
-        catch { _scope.AvailablePlayers = []; }
+        catch (OperationCanceledException) { _scope.AvailablePlayers = []; return; }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to load players for export scope.");
+            _scope.AvailablePlayers = [];
+        }
         finally { _scope.PlayersLoading = false; }
     }
 
-    private async Task LoadMatchesAsync()
+    private async Task LoadMatchesAsync(CancellationToken ct = default)
     {
         _scope.MatchesLoading = true;
         StateHasChanged();
         try
         {
+            // api/Matches does accept the plural CSV form, but MatchesApiClient.GetMatchesAsync
+            // does not expose it yet, so a multi-value dimension is widened to null here. That
+            // widening plus pageSize 300 can truncate the match picker — pre-existing, and
+            // out of this wave's scope; see the final fix report.
             var matches = await MatchesClient.GetMatchesAsync(
-                competitionId: _scope.CompetitionId,
-                teamId: _scope.TeamId,
-                season: _scope.Season,
+                competitionId: _scope.CompetitionIds.Count == 1 ? _scope.CompetitionIds[0] : null,
+                teamId:        _scope.TeamIds.Count == 1        ? _scope.TeamIds[0]        : null,
+                season:        _scope.Seasons.Count == 1        ? _scope.Seasons[0]        : null,
                 pageSize: 300,
-                cancellationToken: CancellationToken.None);
+                cancellationToken: ct);
             _scope.AvailableMatches = matches.OrderByDescending(m => m.Date).ToList();
         }
-        catch { _scope.AvailableMatches = []; }
+        catch (OperationCanceledException) { _scope.AvailableMatches = []; return; }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to load matches for export scope.");
+            _scope.AvailableMatches = [];
+        }
         finally { _scope.MatchesLoading = false; }
     }
 
@@ -1092,9 +1053,11 @@
 
     private List<string> RunValidation()
     {
+        // Team export requires exactly one team; multi-value → user must narrow down
+        var selectedTeamId = _scope.TeamIds.Count == 1 ? _scope.TeamIds[0] : (int?)null;
         var result = ExportRequestValidator.Validate(
             _target,
-            _scope.TeamId,
+            selectedTeamId,
             _selectedPlayerIds,
             _selectedMatchIds,
             _scope.DateFrom,
@@ -1110,9 +1073,10 @@
         _validationErrors = RunValidation();
         if (_validationErrors.Count > 0) return;
 
+        var selectedTeamId = _scope.TeamIds.Count == 1 ? _scope.TeamIds[0] : (int?)null;
         var request = ExportRequestBuilder.Build(
             _scope, _target,
-            _scope.TeamId,
+            selectedTeamId,
             _selectedPlayerIds,
             _selectedMatchIds,
             new HashSet<string>(GetEffectiveSections(), StringComparer.OrdinalIgnoreCase),
@@ -1123,9 +1087,13 @@
 
     private async Task ExportSeasonAsync()
     {
-        if (string.IsNullOrWhiteSpace(_scope.Season))
+        // This is the one place where the project's "widen on multi-value" convention
+        // is intentionally reversed: a season bilan is defined for exactly one season.
+        // Widening would emit SeasonLabel = null and produce an all-seasons workbook
+        // that misrepresents itself. Any count other than 1 is an error here.
+        if (_scope.Seasons.Count != 1)
         {
-            _errorMessage = "Sélectionnez une saison avant de lancer le bilan final.";
+            _errorMessage = "Sélectionnez une seule saison avant de lancer le bilan final.";
             return;
         }
 
@@ -1142,6 +1110,8 @@
         _generatedSha256 = null;
 
         var token = ++_generationToken;
+        _cts?.Cancel();
+        _cts?.Dispose();
         _cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         _status = ExportGenerationStatus.Validating;
 
@@ -1167,7 +1137,7 @@
             }
 
             _status = ExportGenerationStatus.Saving;
-            StateHasChanged();
+            if (!_disposed) StateHasChanged();
 
             fileName ??= $"HandWStat_Export_{DateTime.Now:yyyyMMdd}.xlsx";
             contentType ??= "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -1182,6 +1152,7 @@
             if (token != _generationToken) return;
 
             _status = ExportGenerationStatus.Completed;
+            await ShowExportToast("Export généré avec succès.");
         }
         catch (OperationCanceledException)
         {
@@ -1195,7 +1166,9 @@
         {
             if (token == _generationToken)
             {
-                _errorMessage = ex.UserMessage;
+                Logger.LogError("Export API error: Status={Status} Code={Code} Message={Message} CorrelationId={CorrelationId}",
+                    ex.StatusCode, ex.TechnicalCode, ex.UserMessage, ex.CorrelationId);
+                _errorMessage = $"[{(int?)ex.StatusCode} {ex.TechnicalCode}] {ex.UserMessage}";
                 _status = ExportGenerationStatus.Error;
             }
         }
@@ -1203,7 +1176,8 @@
         {
             if (token == _generationToken)
             {
-                _errorMessage = $"Erreur inattendue : {ex.Message}";
+                Logger.LogError(ex, "Export unexpected error: {Type} {Message}", ex.GetType().Name, ex.Message);
+                _errorMessage = $"Erreur inattendue ({ex.GetType().Name}) : {ex.Message}";
                 _status = ExportGenerationStatus.Error;
             }
         }
@@ -1221,6 +1195,7 @@
     private void Cancel()
     {
         _cts?.Cancel();
+        _cts?.Dispose();
         _cts = null;
         _status = ExportGenerationStatus.Ready;
         _errorMessage = "Export annulé.";
@@ -1233,15 +1208,22 @@
             _status = ExportGenerationStatus.Ready;
     }
 
+    private async Task ShowExportToast(string message)
+    {
+        _exportSuccessMessage = message;
+        _showExportSuccessToast = true;
+        await InvokeAsync(StateHasChanged);
+        await Task.Delay(4000);
+        if (!_disposed)
+        {
+            _showExportSuccessToast = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
     private async Task SaveFileAsync(byte[] content, string fileName, string contentType)
     {
-        var path = Path.Combine(FileSystem.AppDataDirectory, fileName);
-        await File.WriteAllBytesAsync(path, content);
-        await Share.RequestAsync(new ShareFileRequest
-        {
-            Title = "Partager le classeur analytique",
-            File = new ShareFile(path, contentType),
-        });
+        await JS.InvokeVoidAsync("handwstatExports.downloadBinaryFile", fileName, contentType, content);
     }
 
     // ── Formatting helpers ─────────────────────────────────────────────────────
@@ -1267,4 +1249,11 @@
         ExportGenerationStatus.Saving      => "Enregistrement…",
         _ => "En cours…",
     };
+
+    private string WizardStepCss(int step)
+    {
+        if (_exportStep == step) return "wizard__step wizard__step--active";
+        if (_exportStep > step)  return "wizard__step wizard__step--done";
+        return "wizard__step";
+    }
 }

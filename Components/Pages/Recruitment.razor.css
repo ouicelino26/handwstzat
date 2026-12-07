@@ -1,0 +1,1589 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Recruitment (Scouting) workspace — scoped styles.
+   Desktop-first, with breakpoints at 900 px and 560 px like the neighbouring
+   pages.  Everything the shared cohort bar needs lives here under ::deep,
+   because it is a child component and gets no scope attribute of its own.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/* ── Layout ─────────────────────────────────────────────────────────────────── */
+
+.recruitment-workspace {
+    min-width: 0;
+    display: grid;
+    gap: clamp(0.9rem, 1.8vw, 1.35rem);
+    padding-bottom: 4rem;
+}
+
+.recruitment-workspace__tabs {
+    margin-top: 0.25rem;
+}
+
+.recruitment-workspace__panel {
+    min-width: 0;
+    display: grid;
+    gap: clamp(0.9rem, 1.8vw, 1.35rem);
+    padding-top: clamp(0.9rem, 1.8vw, 1.35rem);
+}
+
+.recruitment-workspace ::deep .recruitment-workspace__state {
+    min-width: 0;
+}
+
+/* ── Cohort bar ─────────────────────────────────────────────────────────────── */
+
+.recruitment-workspace ::deep .recruitment-cohort-bar {
+    display: grid;
+    gap: clamp(0.85rem, 1.6vw, 1.15rem);
+    padding: clamp(1rem, 1.8vw, 1.4rem);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background:
+        linear-gradient(145deg, color-mix(in srgb, var(--surface-raised), transparent 8%), transparent 70%),
+        var(--surface);
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar.is-loading {
+    opacity: 0.72;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__scope {
+    display: grid;
+    gap: 0.2rem;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__scope h2 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: clamp(1.3rem, 2.4vw, 1.85rem);
+    line-height: 1.08;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__note {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.74rem;
+    line-height: 1.5;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__note strong {
+    color: var(--text-body);
+}
+
+/* ── Switches: population, normalisation, preset ────────────────────────────── */
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__switches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem 1.4rem;
+}
+
+.recruitment-workspace ::deep .recruitment-switch {
+    display: grid;
+    gap: 0.3rem;
+}
+
+.recruitment-workspace ::deep .recruitment-switch__label {
+    color: var(--text-muted);
+    font-size: 0.64rem;
+    font-weight: 850;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-switch__options {
+    display: inline-flex;
+    gap: 0.25rem;
+    padding: 0.22rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-soft);
+}
+
+.recruitment-workspace ::deep .recruitment-switch__option {
+    padding: 0.42rem 0.9rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-xs);
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-family: var(--font-body);
+    font-size: 0.8rem;
+    font-weight: 700;
+    transition: color var(--transition-fast), background var(--transition-fast);
+}
+
+.recruitment-workspace ::deep .recruitment-switch__option:hover:not(:disabled) {
+    color: var(--text-body);
+}
+
+.recruitment-workspace ::deep .recruitment-switch__option:focus-visible {
+    outline: 2px solid var(--court-400);
+    outline-offset: 2px;
+}
+
+.recruitment-workspace ::deep .recruitment-switch__option.is-active {
+    border-color: color-mix(in srgb, var(--court-400) 30%, transparent);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-soft);
+    color: var(--text);
+}
+
+.recruitment-workspace ::deep .recruitment-switch__option:disabled {
+    cursor: default;
+    opacity: 0.55;
+}
+
+/* ── Cohort counters ───────────────────────────────────────────────────────── */
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    gap: 0.6rem;
+    margin: 0;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--line);
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__metric {
+    display: grid;
+    gap: 0.15rem;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__metric dt {
+    color: var(--text-muted);
+    font-size: 0.64rem;
+    font-weight: 850;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__metric dd {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: clamp(1.1rem, 2vw, 1.5rem);
+    line-height: 1.05;
+}
+
+/* ── The /60 → /match proposal (§7.5): offered, never applied ───────────────── */
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__suggestion {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid color-mix(in srgb, var(--warning-400) 38%, var(--line));
+    border-radius: var(--radius-sm);
+    background: var(--warning-soft);
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__suggestion-copy {
+    display: grid;
+    gap: 0.25rem;
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__suggestion-copy strong {
+    color: var(--text);
+    font-size: 0.86rem;
+    line-height: 1.3;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__suggestion-copy span {
+    color: var(--text-body);
+    font-size: 0.76rem;
+    line-height: 1.5;
+}
+
+/* ── Method and diagnostics disclosure ─────────────────────────────────────── */
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__method {
+    border-top: 1px solid var(--line);
+    padding-top: 0.7rem;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__method > summary {
+    color: var(--text-body);
+    cursor: pointer;
+    font-size: 0.74rem;
+    font-weight: 750;
+    letter-spacing: 0.02em;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__method > summary:focus-visible {
+    outline: 2px solid var(--court-400);
+    outline-offset: 3px;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__method-body {
+    display: grid;
+    gap: 0.7rem;
+    padding-top: 0.7rem;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__method-body p {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.74rem;
+    line-height: 1.55;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__method-body strong {
+    color: var(--text-body);
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__method-block h3 {
+    margin: 0 0 0.35rem;
+    color: var(--text-muted);
+    font-size: 0.64rem;
+    font-weight: 850;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__method-block ul {
+    display: grid;
+    gap: 0.2rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__method-block li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.75rem;
+    padding: 0.28rem 0.5rem;
+    border-radius: var(--radius-xs);
+    background: color-mix(in srgb, var(--surface-soft), transparent 35%);
+    color: var(--text-body);
+    font-size: 0.74rem;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-bar__method-block li strong {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ── Exclusion reasons inside a state card ─────────────────────────────────── */
+
+.recruitment-reason-list {
+    display: grid;
+    gap: 0.2rem;
+    margin: 0.3rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.recruitment-reason-list li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.75rem;
+    padding: 0.3rem 0.55rem;
+    border-radius: var(--radius-xs);
+    background: color-mix(in srgb, var(--surface-soft), transparent 30%);
+    color: var(--text-body);
+    font-size: 0.76rem;
+}
+
+.recruitment-reason-list li strong {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ── k-selection trace (the "no valid clustering" state) ───────────────────── */
+
+.recruitment-k-trace {
+    width: 100%;
+    margin-top: 0.5rem;
+    border-collapse: collapse;
+    font-size: 0.74rem;
+}
+
+.recruitment-k-trace caption {
+    padding-bottom: 0.35rem;
+    color: var(--text-muted);
+    font-size: 0.64rem;
+    font-weight: 850;
+    letter-spacing: 0.08em;
+    text-align: left;
+    text-transform: uppercase;
+}
+
+.recruitment-k-trace th,
+.recruitment-k-trace td {
+    padding: 0.32rem 0.55rem;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+}
+
+.recruitment-k-trace thead th {
+    color: var(--text-muted);
+    font-size: 0.64rem;
+    font-weight: 850;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+.recruitment-k-trace tbody th {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    width: 2.5rem;
+}
+
+.recruitment-k-trace tbody td {
+    color: var(--text-body);
+}
+
+/* ── Profils: cluster map ──────────────────────────────────────────────────── */
+/* The map and the cards are child components with no stylesheet of their own, so
+   their rules live here under ::deep, like the cohort bar above.  Both read the
+   cluster colour from the --cluster-color custom property the components set
+   inline, which is how one value drives fill, accent and legend swatch. */
+
+.recruitment-workspace ::deep .recruitment-map {
+    display: grid;
+    gap: clamp(0.8rem, 1.5vw, 1.1rem);
+    min-width: 0;
+    padding: clamp(1rem, 1.8vw, 1.4rem);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+}
+
+.recruitment-workspace ::deep .recruitment-map__head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 1rem;
+}
+
+.recruitment-workspace ::deep .recruitment-map__head-copy {
+    display: grid;
+    gap: 0.25rem;
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-map__head-copy h3 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: clamp(1.05rem, 1.9vw, 1.4rem);
+    line-height: 1.1;
+}
+
+.recruitment-workspace ::deep .recruitment-map__note {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.74rem;
+    line-height: 1.55;
+}
+
+.recruitment-workspace ::deep .recruitment-map__note strong {
+    color: var(--text-body);
+}
+
+.recruitment-workspace ::deep .recruitment-map__filter {
+    display: grid;
+    gap: 0.4rem;
+    justify-items: end;
+    color: var(--text-body);
+    font-size: 0.76rem;
+}
+
+.recruitment-workspace ::deep .recruitment-map__filter strong {
+    color: var(--text);
+}
+
+.recruitment-workspace ::deep .recruitment-map__plot {
+    width: 100%;
+    height: auto;
+    border-radius: var(--radius-sm);
+    background: var(--surface-soft);
+}
+
+.recruitment-workspace ::deep .recruitment-map__frame {
+    fill: none;
+    stroke: var(--line-strong);
+    stroke-width: 1;
+}
+
+.recruitment-workspace ::deep .recruitment-map__mean {
+    stroke: var(--line-strong);
+    stroke-dasharray: 5 5;
+    stroke-width: 1;
+}
+
+.recruitment-workspace ::deep .recruitment-map__axis-title {
+    fill: var(--text-body);
+    font-family: var(--font-body);
+    font-size: 15px;
+    font-weight: 750;
+}
+
+.recruitment-workspace ::deep .recruitment-map__axis-note {
+    fill: var(--text-muted);
+    font-family: var(--font-body);
+    font-size: 12px;
+}
+
+.recruitment-workspace ::deep .recruitment-map__series {
+    transition: opacity var(--transition-base);
+}
+
+.recruitment-workspace ::deep .recruitment-map__series.is-muted {
+    opacity: 0.16;
+}
+
+.recruitment-workspace ::deep .recruitment-map__point {
+    fill: var(--cluster-color);
+    stroke: var(--surface-soft);
+    stroke-width: 1.2;
+    opacity: 0.85;
+}
+
+/* Followed team: a bigger marker with a contrasting outline, so it is not the
+   colour that carries "this one is ours". */
+.recruitment-workspace ::deep .recruitment-map__point.is-followed {
+    stroke: var(--text);
+    stroke-width: 1.6;
+    opacity: 1;
+}
+
+.recruitment-workspace ::deep .recruitment-map__centroid {
+    fill: var(--cluster-color);
+    fill-opacity: 0.35;
+    stroke: var(--cluster-color);
+    stroke-width: 1.3;
+}
+
+.recruitment-workspace ::deep .recruitment-map__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 1.1rem;
+    margin: 0;
+    padding: 0.7rem 0 0;
+    border-top: 1px solid var(--line);
+    list-style: none;
+}
+
+.recruitment-workspace ::deep .recruitment-map__legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--text-body);
+    font-size: 0.78rem;
+}
+
+.recruitment-workspace ::deep .recruitment-map__legend-item.is-muted {
+    opacity: 0.45;
+}
+
+.recruitment-workspace ::deep .recruitment-map__legend-marker {
+    width: 1.05rem;
+    height: 1.05rem;
+    flex: 0 0 auto;
+}
+
+.recruitment-workspace ::deep .recruitment-map__legend-marker path {
+    fill: var(--cluster-color);
+    stroke: var(--surface);
+    stroke-width: 1;
+}
+
+.recruitment-workspace ::deep .recruitment-map__legend-name {
+    color: var(--text);
+    font-weight: 700;
+}
+
+.recruitment-workspace ::deep .recruitment-map__legend-meta {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ── Profils: cluster cards ────────────────────────────────────────────────── */
+
+.recruitment-profiles__cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(23rem, 1fr));
+    gap: clamp(0.8rem, 1.5vw, 1.15rem);
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-card {
+    display: grid;
+    align-content: start;
+    gap: 0.85rem;
+    min-width: 0;
+    padding: clamp(0.9rem, 1.6vw, 1.2rem);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--cluster-color);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+}
+
+.recruitment-workspace ::deep .recruitment-card.is-selected {
+    border-color: var(--cluster-color);
+    box-shadow: var(--shadow-soft);
+}
+
+.recruitment-workspace ::deep .recruitment-card__head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.recruitment-workspace ::deep .recruitment-card__marker {
+    width: 1.6rem;
+    height: 1.6rem;
+}
+
+.recruitment-workspace ::deep .recruitment-card__marker path {
+    fill: var(--cluster-color);
+    stroke: var(--surface);
+    stroke-width: 0.8;
+}
+
+.recruitment-workspace ::deep .recruitment-card__identity {
+    display: grid;
+    gap: 0.1rem;
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-card__identity h3 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: clamp(1rem, 1.8vw, 1.25rem);
+    line-height: 1.12;
+}
+
+.recruitment-workspace ::deep .recruitment-card__meta {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.recruitment-workspace ::deep .recruitment-card__position {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0.6rem 0;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+}
+
+.recruitment-workspace ::deep .recruitment-card__position dt {
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-card__position dd {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 1.1rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.recruitment-workspace ::deep .recruitment-card__block {
+    display: grid;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-card__block h4 {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-card__hint {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    line-height: 1.5;
+}
+
+.recruitment-workspace ::deep .recruitment-card__axes {
+    display: grid;
+    gap: 0.3rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.recruitment-workspace ::deep .recruitment-card__axes li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 6rem 3.2rem;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.76rem;
+}
+
+.recruitment-workspace ::deep .recruitment-card__axis-label {
+    color: var(--text-body);
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-card__axis-flag {
+    display: inline-block;
+    margin-left: 0.3rem;
+    padding: 0.05rem 0.35rem;
+    border-radius: var(--radius-xs);
+    background: color-mix(in srgb, var(--cluster-color) 22%, transparent);
+    color: var(--text);
+    font-size: 0.62rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.recruitment-workspace ::deep .recruitment-card__axis-bar {
+    position: relative;
+    height: 0.45rem;
+    border-radius: 999px;
+    background: var(--surface-soft);
+}
+
+/* Diverging bar: the mid-point is the cohort mean, so a positive score grows
+   right of centre and a negative one grows left. */
+.recruitment-workspace ::deep .recruitment-card__axis-fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: var(--cluster-color);
+    border-radius: 999px;
+}
+
+.recruitment-workspace ::deep .recruitment-card__axis-fill.is-positive {
+    left: 50%;
+}
+
+.recruitment-workspace ::deep .recruitment-card__axis-fill.is-negative {
+    right: 50%;
+}
+
+.recruitment-workspace ::deep .recruitment-card__axis-score {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.recruitment-workspace ::deep .recruitment-card__players {
+    display: grid;
+    gap: 0.3rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.recruitment-workspace ::deep .recruitment-card__player {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.5rem;
+    border-radius: var(--radius-xs);
+    background: color-mix(in srgb, var(--surface-soft), transparent 35%);
+    font-size: 0.76rem;
+}
+
+.recruitment-workspace ::deep .recruitment-card__player.is-followed {
+    box-shadow: inset 2px 0 0 0 var(--cluster-color);
+}
+
+.recruitment-workspace ::deep .recruitment-card__player-name {
+    color: var(--text);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-card__player-team {
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-card__player-actions {
+    display: inline-flex;
+    gap: 0.3rem;
+}
+
+.recruitment-workspace ::deep .recruitment-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.recruitment-workspace ::deep .recruitment-card__action,
+.recruitment-workspace ::deep .recruitment-map__action {
+    font-size: 0.72rem;
+    padding: 0.3rem 0.6rem;
+}
+
+/* Keyboard path: every action of this sub-tab is one of these, and each one has to
+   show where the focus is. */
+.recruitment-workspace ::deep .recruitment-card__action:focus-visible,
+.recruitment-workspace ::deep .recruitment-map__action:focus-visible {
+    outline: 2px solid var(--court-400);
+    outline-offset: 2px;
+}
+
+/* ── Similarite sub-tab ────────────────────────────────────────────────────── */
+/* RecruitmentSimilarityPanel is a child component with no stylesheet of its own,
+   so its rules live here under ::deep, like the map and the cards above. */
+
+.recruitment-workspace ::deep .recruitment-similarity {
+    display: grid;
+    gap: clamp(0.8rem, 1.5vw, 1.1rem);
+    min-width: 0;
+    padding: clamp(1rem, 1.8vw, 1.4rem);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__head {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__head h3 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: clamp(1.05rem, 2vw, 1.4rem);
+    line-height: 1.12;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__note,
+.recruitment-workspace ::deep .recruitment-similarity__hint {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.74rem;
+    line-height: 1.55;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__note strong {
+    color: var(--text);
+}
+
+/* The missing-clustering explanation is a reading of the cohort, not a failure, so it
+   borrows the warning tone and not the error one. */
+.recruitment-workspace ::deep .recruitment-similarity__notice {
+    margin: 0;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--warning-400);
+    border-radius: var(--radius-sm);
+    background: var(--warning-soft);
+    color: var(--text-body);
+    font-size: 0.76rem;
+    line-height: 1.55;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__notice strong {
+    color: var(--text);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__empty {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    line-height: 1.55;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__empty strong {
+    color: var(--text);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__controls {
+    display: grid;
+    grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+    padding: 0.8rem 0;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__picker {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__picker label {
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__select {
+    width: 100%;
+    min-width: 0;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-xs);
+    background: var(--surface-raised);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: 0.8rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__select:focus-visible {
+    outline: 2px solid var(--court-400);
+    outline-offset: 2px;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__filters legend {
+    padding: 0;
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--text-body);
+    font-size: 0.78rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__filter input:focus-visible {
+    outline: 2px solid var(--court-400);
+    outline-offset: 2px;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__count {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__top {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: clamp(0.7rem, 1.4vw, 1rem);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__card {
+    display: grid;
+    gap: 0.55rem;
+    height: 100%;
+    min-width: 0;
+    padding: 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-soft);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__card.is-followed {
+    border-color: var(--court-400);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__card-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__rank {
+    display: inline-grid;
+    place-items: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 50%;
+    background: var(--surface-soft);
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 0.9rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__identity {
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__identity h4 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 0.98rem;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__meta {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__index {
+    display: grid;
+    gap: 0.1rem;
+    margin: 0;
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__index strong {
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__index-label {
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__gaps {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__gaps li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 3.6rem;
+    align-items: baseline;
+    gap: 0.4rem;
+    font-size: 0.74rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__gap-label {
+    color: var(--text-body);
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__gap-delta {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__gap-delta.is-negative {
+    color: var(--warning-400);
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.4rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__action {
+    font-size: 0.72rem;
+    padding: 0.3rem 0.6rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__action:focus-visible {
+    outline: 2px solid var(--court-400);
+    outline-offset: 2px;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__more > summary {
+    cursor: pointer;
+    color: var(--text);
+    font-size: 0.76rem;
+    font-weight: 700;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__more > summary:focus-visible {
+    outline: 2px solid var(--court-400);
+    outline-offset: 2px;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__table {
+    width: 100%;
+    margin-top: 0.6rem;
+    border-collapse: collapse;
+    font-size: 0.74rem;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__table caption {
+    margin-bottom: 0.4rem;
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    text-align: left;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__table th,
+.recruitment-workspace ::deep .recruitment-similarity__table td {
+    padding: 0.35rem 0.5rem;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__table thead th {
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__table tbody th {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+.recruitment-workspace ::deep .recruitment-similarity__table tbody tr.is-followed {
+    box-shadow: inset 2px 0 0 0 var(--court-400);
+}
+
+/* ── Recherche sub-tab ─────────────────────────────────────────────────────── */
+/* RecruitmentSearchPanel and RecruitmentWeightEditor are child components with no
+   stylesheet of their own, so their rules live here under ::deep, like the map, the
+   cards and the similarity panel above. */
+
+.recruitment-workspace ::deep .recruitment-search {
+    display: grid;
+    gap: clamp(0.8rem, 1.5vw, 1.1rem);
+    min-width: 0;
+    padding: clamp(1rem, 1.8vw, 1.4rem);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+}
+
+.recruitment-workspace ::deep .recruitment-search__head {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-search__head h3 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: clamp(1.05rem, 2vw, 1.4rem);
+    line-height: 1.12;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-search__note,
+.recruitment-workspace ::deep .recruitment-search__hint {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.74rem;
+    line-height: 1.55;
+}
+
+.recruitment-workspace ::deep .recruitment-search__note strong {
+    color: var(--text);
+}
+
+/* The missing-clustering explanation is a reading of the cohort, not a failure, so it
+   borrows the warning tone and not the error one — same rule as the Similarite panel. */
+.recruitment-workspace ::deep .recruitment-search__notice {
+    margin: 0;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--warning-400);
+    border-radius: var(--radius-sm);
+    background: var(--warning-soft);
+    color: var(--text-body);
+    font-size: 0.76rem;
+    line-height: 1.55;
+}
+
+.recruitment-workspace ::deep .recruitment-search__notice strong {
+    color: var(--text);
+}
+
+.recruitment-workspace ::deep .recruitment-search__empty {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    line-height: 1.55;
+}
+
+.recruitment-workspace ::deep .recruitment-search__count {
+    margin: 0;
+    color: var(--text);
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+/* ── The criteria bar and the weight editor ─────────────────────────────────── */
+
+.recruitment-workspace ::deep .recruitment-search__controls {
+    display: grid;
+    gap: 0.9rem;
+    padding: 0.8rem 0;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+}
+
+.recruitment-workspace ::deep .recruitment-search__criteria,
+.recruitment-workspace ::deep .recruitment-search__thresholds,
+.recruitment-workspace ::deep .recruitment-weights {
+    min-width: 0;
+    margin: 0;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-soft);
+}
+
+.recruitment-workspace ::deep .recruitment-search__criteria legend,
+.recruitment-workspace ::deep .recruitment-search__thresholds legend,
+.recruitment-workspace ::deep .recruitment-weights legend {
+    padding: 0 0.3rem;
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-search__criteria {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    gap: 0.75rem;
+}
+
+.recruitment-workspace ::deep .recruitment-search__criterion {
+    display: grid;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
+/* The club chips need the full row: there is one per club in the cohort. */
+.recruitment-workspace ::deep .recruitment-search__criterion--wide {
+    grid-column: 1 / -1;
+}
+
+.recruitment-workspace ::deep .recruitment-search__criterion > label,
+.recruitment-workspace ::deep .recruitment-search__threshold-list label,
+.recruitment-workspace ::deep .recruitment-weights__row > label {
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-search__select,
+.recruitment-workspace ::deep .recruitment-search__number {
+    min-width: 0;
+    padding: 0.4rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 0.78rem;
+}
+
+.recruitment-workspace ::deep .recruitment-search__select:disabled,
+.recruitment-workspace ::deep .recruitment-search__number:disabled {
+    color: var(--text-muted);
+    cursor: not-allowed;
+}
+
+.recruitment-workspace ::deep .recruitment-search__threshold-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: 0.6rem;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.recruitment-workspace ::deep .recruitment-search__threshold-list li {
+    display: grid;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-weights__list {
+    display: grid;
+    gap: 0.45rem;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.recruitment-workspace ::deep .recruitment-weights__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(6rem, 10rem) 3.5rem;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-weights__slider {
+    width: 100%;
+    accent-color: var(--court-400);
+}
+
+.recruitment-workspace ::deep .recruitment-weights__share {
+    color: var(--text);
+    font-size: 0.74rem;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.recruitment-workspace ::deep .recruitment-weights__note,
+.recruitment-workspace ::deep .recruitment-weights__empty {
+    margin: 0.35rem 0 0;
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    line-height: 1.55;
+}
+
+.recruitment-workspace ::deep .recruitment-weights__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 0.6rem;
+}
+
+.recruitment-workspace ::deep .recruitment-weights__state {
+    color: var(--text-muted);
+    font-size: 0.7rem;
+}
+
+/* ── The ranking ───────────────────────────────────────────────────────────── */
+
+.recruitment-workspace ::deep .recruitment-search__results {
+    display: grid;
+    gap: 0.7rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.recruitment-workspace ::deep .recruitment-search__card {
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0.8rem 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+}
+
+/* Followed team: a left edge in the court tone, the same marker the Similarite
+   ranking uses, so the two sub-tabs read the same way. */
+.recruitment-workspace ::deep .recruitment-search__card.is-followed {
+    box-shadow: inset 3px 0 0 0 var(--court-400);
+}
+
+.recruitment-workspace ::deep .recruitment-search__card-head {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.6rem;
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-search__rank {
+    color: var(--text-muted);
+    font-family: var(--font-display);
+    font-size: 1.2rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.recruitment-workspace ::deep .recruitment-search__identity {
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-search__identity h4 {
+    margin: 0;
+    color: var(--text);
+    font-size: 0.92rem;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-search__meta {
+    margin: 0.15rem 0 0;
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-search__score {
+    display: grid;
+    gap: 0.1rem;
+    justify-items: end;
+    margin: 0;
+    text-align: right;
+}
+
+.recruitment-workspace ::deep .recruitment-search__score strong {
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.recruitment-workspace ::deep .recruitment-search__score-label {
+    max-width: 11rem;
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    letter-spacing: 0.04em;
+    line-height: 1.3;
+}
+
+.recruitment-workspace ::deep .recruitment-search__coverage,
+.recruitment-workspace ::deep .recruitment-search__complete {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    line-height: 1.5;
+}
+
+.recruitment-workspace ::deep .recruitment-search__coverage strong {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Missing data is the reason a score may not be the player's own, so it carries the
+   warning tone rather than the muted one the rest of the card uses. */
+.recruitment-workspace ::deep .recruitment-search__missing {
+    margin: 0;
+    padding: 0.45rem 0.6rem;
+    border-left: 3px solid var(--warning-400);
+    background: var(--warning-soft);
+    color: var(--text-body);
+    font-size: 0.72rem;
+    line-height: 1.5;
+}
+
+.recruitment-workspace ::deep .recruitment-search__breakdown > summary {
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 0.72rem;
+}
+
+.recruitment-workspace ::deep .recruitment-search__table {
+    width: 100%;
+    margin-top: 0.5rem;
+    border-collapse: collapse;
+    font-size: 0.74rem;
+}
+
+.recruitment-workspace ::deep .recruitment-search__table caption {
+    margin-bottom: 0.4rem;
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    text-align: left;
+}
+
+.recruitment-workspace ::deep .recruitment-search__table th,
+.recruitment-workspace ::deep .recruitment-search__table td {
+    padding: 0.3rem 0.45rem;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-search__table thead th {
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-search__table tbody td {
+    font-variant-numeric: tabular-nums;
+}
+
+/* An imputed row is the cohort median standing in for a value the player has none of,
+   so it is dimmed: the number in it is not hers. */
+.recruitment-workspace ::deep .recruitment-search__table tbody tr.is-imputed {
+    color: var(--text-muted);
+}
+
+.recruitment-workspace ::deep .recruitment-search__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+/* ── Responsive ────────────────────────────────────────────────────────────── */
+
+@media (max-width: 900px) {
+    .recruitment-workspace ::deep .recruitment-cohort-bar__suggestion {
+        grid-template-columns: minmax(0, 1fr);
+        align-items: stretch;
+    }
+
+    .recruitment-workspace ::deep .recruitment-map__head {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .recruitment-workspace ::deep .recruitment-map__filter {
+        justify-items: start;
+    }
+
+    .recruitment-profiles__cards {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .recruitment-workspace ::deep .recruitment-similarity__controls {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .recruitment-workspace ::deep .recruitment-search__criteria {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .recruitment-workspace ::deep .recruitment-search__card-head {
+        grid-template-columns: 2rem minmax(0, 1fr);
+    }
+
+    /* The score moves under the identity rather than being squeezed next to it, and
+       keeps its label: the label is what says what the number is. */
+    .recruitment-workspace ::deep .recruitment-search__score {
+        grid-column: 2;
+        justify-items: start;
+        text-align: left;
+    }
+}
+
+@media (max-width: 560px) {
+    .recruitment-workspace ::deep .recruitment-cohort-bar {
+        padding: 0.9rem;
+    }
+
+    .recruitment-workspace ::deep .recruitment-cohort-bar__switches {
+        display: grid;
+        gap: 0.65rem;
+    }
+
+    .recruitment-workspace ::deep .recruitment-switch__options {
+        width: 100%;
+    }
+
+    .recruitment-workspace ::deep .recruitment-switch__option {
+        flex: 1 1 0;
+        padding: 0.45rem 0.5rem;
+    }
+
+    .recruitment-workspace ::deep .recruitment-cohort-bar__metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .recruitment-k-trace {
+        font-size: 0.7rem;
+    }
+
+    .recruitment-workspace ::deep .recruitment-map {
+        padding: 0.9rem;
+    }
+
+    .recruitment-workspace ::deep .recruitment-card__axes li {
+        grid-template-columns: minmax(0, 1fr) 3.2rem;
+    }
+
+    /* The bar is decorative — the score next to it is the reading — so it is the
+       first thing dropped when the card gets narrow. */
+    .recruitment-workspace ::deep .recruitment-card__axis-bar {
+        display: none;
+    }
+
+    .recruitment-workspace ::deep .recruitment-card__player {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.2rem;
+    }
+
+    .recruitment-workspace ::deep .recruitment-similarity {
+        padding: 0.9rem;
+    }
+
+    .recruitment-workspace ::deep .recruitment-similarity__top {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .recruitment-workspace ::deep .recruitment-similarity__table {
+        font-size: 0.7rem;
+    }
+
+    .recruitment-workspace ::deep .recruitment-search {
+        padding: 0.9rem;
+    }
+
+    .recruitment-workspace ::deep .recruitment-search__table {
+        font-size: 0.7rem;
+    }
+
+    /* The slider takes its own full-width row under the criterion's name and share: at
+       this width the three columns leave it too short to aim at. */
+    .recruitment-workspace ::deep .recruitment-weights__row {
+        grid-template-columns: minmax(0, 1fr) 3.5rem;
+    }
+
+    .recruitment-workspace ::deep .recruitment-weights__row > label {
+        grid-row: 1;
+        grid-column: 1;
+    }
+
+    .recruitment-workspace ::deep .recruitment-weights__share {
+        grid-row: 1;
+        grid-column: 2;
+    }
+
+    .recruitment-workspace ::deep .recruitment-weights__slider {
+        grid-row: 2;
+        grid-column: 1 / -1;
+    }
+}
+
+.recruitment-workspace ::deep .recruitment-card__empty {
+    margin: 0 0 0.4rem;
+    color: var(--text-muted);
+    font-size: 0.74rem;
+    line-height: 1.55;
+}

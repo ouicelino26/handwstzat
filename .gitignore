@@ -19,6 +19,8 @@ run.*.txt
 tmp_*.png
 tmp_*.svg
 publish-*/
+publish/
+*.lnk
 audit_reports/
 *_backup_*.json
 .ai-context/
@@ -47,3 +49,6 @@ release-manifest.local.json
 # OS files
 .DS_Store
 Thumbs.db
+
+# Playwright E2E artifacts
+playwright-artifacts/

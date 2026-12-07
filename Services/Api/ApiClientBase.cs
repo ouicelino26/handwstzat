@@ -16,6 +16,7 @@ public abstract class ApiClientBase
     };
 
     private readonly ConcurrentDictionary<string, string> _etagCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, object?> _responseCache = new(StringComparer.Ordinal);
     private readonly HttpClient _httpClient;
     private readonly ApiSettings _settings;
     private readonly IApiAuthService _authService;
@@ -49,7 +50,15 @@ public abstract class ApiClientBase
 
     protected async Task<IReadOnlyList<T>> GetListAsync<T>(string relativePath, ApiQueryBuilder? query = null, CancellationToken cancellationToken = default)
     {
-        return await GetAsync<List<T>>(relativePath, query, cancellationToken) ?? [];
+        var result = await GetAsync<List<T>>(relativePath, query, cancellationToken);
+        if (result is null)
+            throw new ApiRequestException(
+                "Le serveur a retourné une réponse inattendue.",
+                "API_NULL_RESPONSE",
+                correlationId: null,
+                retryable: false,
+                statusCode: null);
+        return result;
     }
 
     protected async Task<T?> PostAsync<TRequest, T>(string relativePath, TRequest requestBody, CancellationToken cancellationToken = default)
@@ -130,6 +139,10 @@ public abstract class ApiClientBase
         {
             if (response.StatusCode == HttpStatusCode.NotModified)
             {
+                if (cacheKey is not null && _responseCache.TryGetValue(cacheKey, out var cached))
+                {
+                    return ApiGetResult<T>.NotModifiedWithValue((T?)cached);
+                }
                 return ApiGetResult<T>.NotModified();
             }
 
@@ -138,12 +151,14 @@ public abstract class ApiClientBase
                 throw await CreateRequestExceptionAsync(request, response, cancellationToken);
             }
 
+            var value = await response.Content.ReadFromJsonAsync<T>(SerializerOptions, cancellationToken);
+
             if (cacheKey is not null && response.Headers.ETag is { Tag: { Length: > 0 } etag })
             {
                 _etagCache[cacheKey] = etag;
+                _responseCache[cacheKey] = value;
             }
 
-            var value = await response.Content.ReadFromJsonAsync<T>(SerializerOptions, cancellationToken);
             return ApiGetResult<T>.Ok(value);
         }
     }
@@ -174,7 +189,7 @@ public abstract class ApiClientBase
             HttpStatusCode.BadRequest =>
                 !string.IsNullOrWhiteSpace(problemDetail)
                     ? problemDetail.Trim()
-                    : "Le filtre statistique n'a pas pu etre traite. Verifiez le perimetre choisi.",
+                    : TryReadProblemErrors(details) ?? "Le filtre statistique n'a pas pu etre traite. Verifiez le perimetre choisi.",
             HttpStatusCode.NotFound =>
                 "Les donnees demandees sont introuvables dans ce perimetre.",
             HttpStatusCode.TooManyRequests =>
@@ -216,6 +231,34 @@ public abstract class ApiClientBase
             return seconds > 0 ? (int)Math.Ceiling(seconds) : 0;
         }
 
+        return null;
+    }
+
+    private static string? TryReadProblemErrors(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("errors", out var errors)
+                && errors.ValueKind == JsonValueKind.Object)
+            {
+                var parts = new System.Text.StringBuilder();
+                foreach (var field in errors.EnumerateObject())
+                {
+                    parts.Append(field.Name).Append(": ");
+                    if (field.Value.ValueKind == JsonValueKind.Array)
+                    {
+                        parts.Append(string.Join(", ", field.Value.EnumerateArray().Select(v => v.GetString())));
+                    }
+                    parts.Append("; ");
+                }
+                var result = parts.ToString().TrimEnd(' ', ';');
+                return string.IsNullOrEmpty(result) ? null : result;
+            }
+        }
+        catch (JsonException) { }
         return null;
     }
 
@@ -282,4 +325,8 @@ public readonly struct ApiGetResult<T>
     public static ApiGetResult<T> Ok(T? value) => new(value, notModified: false);
 
     public static ApiGetResult<T> NotModified() => new(default, notModified: true);
+
+    // 304 with cached value: preserves IsNotModified flag so callers can skip re-processing,
+    // but Value carries the previously received data so callers that only read Value get it.
+    public static ApiGetResult<T> NotModifiedWithValue(T? value) => new(value, notModified: true);
 }

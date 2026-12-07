@@ -93,7 +93,27 @@ internal static class ApiTestHelpers
             Passing = playerIds.Select(id => new PlayerPassingStatsDto { PlayerId = id }).ToList(),
             Technical = playerIds.Select(id => new PlayerTechnicalStatsDto { PlayerId = id }).ToList(),
             Sanctions = playerIds.Select(id => new PlayerSanctionStatsDto { PlayerId = id }).ToList(),
-            Goalkeeper = playerIds.Select(id => new PlayerGoalkeeperStatsDto { PlayerId = id }).ToList()
+            // The goalkeeper block carries coherent, per-id-varying exposure rather
+            // than the type's default zeros. The production endpoint returns this
+            // block for EVERY requested player, so an all-zero block is not a
+            // realistic payload: it is the signature of a keeper whose save events
+            // are missing, which RecruitmentFeatureSet.Evaluate now excludes from
+            // the goalkeeper cohort. Fixtures that left it at zero made every
+            // goalkeeper-population test train on an empty cohort while still
+            // appearing to pass. TirsSubis is kept equal to the sum of its four
+            // components so GK_SAVE_RATE stays in [0, 100].
+            Goalkeeper = playerIds.Select(id => new PlayerGoalkeeperStatsDto
+            {
+                PlayerId = id,
+                Arrets = 20 + id % 7,
+                ArretsPenalty = 2 + id % 3,
+                ButsPris = 10 + id % 5,
+                ButsPenalty = 1 + id % 2,
+                TirsSubis = (20 + id % 7) + (2 + id % 3) + (10 + id % 5) + (1 + id % 2),
+                PerteDeBalle = id % 4,
+                MauvaisePasse = id % 3,
+                PasseDecisives = id % 5
+            }).ToList()
         };
     }
 
@@ -168,7 +188,24 @@ internal static class ApiTestHelpers
 internal sealed class MockMessageHandler : HttpMessageHandler
 {
     private readonly Queue<HttpResponseMessage> _responses;
+    private readonly object _sync = new();
+
     public List<HttpRequestMessage> Requests { get; } = [];
+
+    /// <summary>
+    /// Request bodies read at send time, index-aligned with <see cref="Requests"/>;
+    /// <c>null</c> for a request without content.
+    /// Captured here because <c>ApiClientBase</c> wraps its <see cref="HttpRequestMessage"/>
+    /// in <c>using</c>, so the content is disposed by the time the call returns and
+    /// <c>Requests[i].Content.ReadAsStringAsync()</c> throws <see cref="ObjectDisposedException"/>.
+    /// <para>
+    /// Both lists and the response queue are updated inside one lock, so two overlapping
+    /// sends cannot misalign the two indexes or take each other's queued response. Their
+    /// order is then body-read completion order, not call order, and neither list is safe
+    /// to read while a send is still in flight.
+    /// </para>
+    /// </summary>
+    public List<string?> RequestBodies { get; } = [];
 
     public MockMessageHandler(Queue<HttpResponseMessage> responses)
     {
@@ -181,18 +218,31 @@ internal sealed class MockMessageHandler : HttpMessageHandler
         _responses.Enqueue(single);
     }
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Requests.Add(request);
-        if (_responses.Count > 0)
+
+        // Read outside the lock — await is not allowed inside one — then record the
+        // request, its body and its response together so the indexes stay aligned.
+        string? body = request.Content is null
+            ? null
+            : await request.Content.ReadAsStringAsync(cancellationToken);
+
+        lock (_sync)
         {
-            return Task.FromResult(_responses.Dequeue());
+            Requests.Add(request);
+            RequestBodies.Add(body);
+
+            if (_responses.Count > 0)
+            {
+                return _responses.Dequeue();
+            }
         }
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+
+        return new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("null", Encoding.UTF8, "application/json")
-        });
+        };
     }
 }
 

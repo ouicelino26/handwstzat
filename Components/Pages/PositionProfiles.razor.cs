@@ -2,6 +2,7 @@ using HandWStat.Components.Shared;
 using HandWStat.Models.Analytics;
 using HandWStat.Models.Contracts;
 using HandWStat.Services;
+using HandWStat.Services.Analytics;
 using HandWStat.Services.Api;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
@@ -23,6 +24,9 @@ public class PositionProfilesBase : ComponentBase, IDisposable
 
     [Inject]
     protected MatchesApiClient MatchesApiClient { get; set; } = default!;
+
+    [Inject]
+    protected StatsApiClient StatsApiClient { get; set; } = default!;
 
     [Inject]
     protected IApiAuthService AuthService { get; set; } = default!;
@@ -47,6 +51,9 @@ public class PositionProfilesBase : ComponentBase, IDisposable
     protected IReadOnlyList<PlayerListItemDto> PlayerDirectory { get; set; } = [];
 
     protected PositionProfileResponseDto? PositionProfile { get; set; }
+
+    // B6.10 — Backend benchmark overlay (parallel to position profile)
+    protected PlayerBenchmarkDto? BackendBenchmark { get; set; }
 
     protected PositionProfileResponseDto? PositionProfileComparison { get; set; }
 
@@ -82,17 +89,20 @@ public class PositionProfilesBase : ComponentBase, IDisposable
 
     protected string Search { get; set; } = string.Empty;
 
-    protected int? CompetitionId { get; set; }
+    protected List<int> CompetitionIds { get; set; } = [];
 
-    protected int? TeamId { get; set; }
+    protected List<int> TeamIds { get; set; } = [];
 
-    protected int? PositionId { get; set; }
+    protected List<int> PositionIds { get; set; } = [];
 
     protected int? Year { get; set; }
 
-    protected string? Season { get; set; }
+    protected List<string> Seasons { get; set; } = [];
 
-    protected string? Day { get; set; }
+    protected List<string> Days { get; set; } = [];
+
+    // The bar has no month picker; Months travels in from the global scope and narrows.
+    protected List<string> Months { get; set; } = [];
 
     protected int? SelectedPlayerId { get; set; }
 
@@ -109,6 +119,7 @@ public class PositionProfilesBase : ComponentBase, IDisposable
     protected string PositionProfileComparisonKey { get; set; } = string.Empty;
 
     private CancellationTokenSource? _searchDebounceCts;
+    private readonly ScopeDebouncer _scopeDebouncer = new();
     private bool _publishingScope;
     private bool _preserveDeepLinkedPlayer;
 
@@ -116,36 +127,56 @@ public class PositionProfilesBase : ComponentBase, IDisposable
 
     protected IReadOnlyList<string> SeasonOptions => MatchFilterCatalog.GetSeasons(ScopedMatches);
 
-    protected IReadOnlyList<string> DayOptions => MatchFilterCatalog.GetDays(ScopedMatches, Season);
+    protected IReadOnlyList<string> DayOptions => MatchFilterCatalog.GetDays(ScopedMatches, Seasons);
 
     protected IReadOnlyList<CompetitionDto> AvailableCompetitions => SmartFilterCatalog.GetCompetitions(
         ReferenceData,
-        MatchFilterCatalog.ApplySeasonAndDay(CompetitionOptionMatches, Season, Day),
-        TeamId.HasValue || !string.IsNullOrWhiteSpace(Season) || !string.IsNullOrWhiteSpace(Day));
+        ScopedOptionMatches(CompetitionOptionMatches),
+        TeamIds.Count > 0 || Seasons.Count > 0 || Days.Count > 0 || Months.Count > 0);
 
     protected IReadOnlyList<TeamDto> AvailableTeams => SmartFilterCatalog.GetTeams(
         ReferenceData,
-        MatchFilterCatalog.ApplySeasonAndDay(TeamOptionMatches, Season, Day),
-        CompetitionId.HasValue || !string.IsNullOrWhiteSpace(Season) || !string.IsNullOrWhiteSpace(Day));
+        ScopedOptionMatches(TeamOptionMatches),
+        CompetitionIds.Count > 0 || Seasons.Count > 0 || Days.Count > 0 || Months.Count > 0);
 
+    // Narrowed to the positions actually present in the directory — except while a
+    // position is selected, because the directory is then itself position-filtered and
+    // would offer only the selected chip, making a two-position scope unreachable.
     protected IReadOnlyList<LookupItemDto> AvailablePositions => SmartFilterCatalog.GetPositions(
         ReferenceData.Positions,
         PlayerDirectory,
-        HasDirectoryCriteria);
+        HasDirectoryCriteria && PositionIds.Count == 0);
 
-    protected bool HasDirectoryCriteria => CompetitionId.HasValue
-        || TeamId.HasValue
-        || PositionId.HasValue
-        || !string.IsNullOrWhiteSpace(Season)
-        || !string.IsNullOrWhiteSpace(Day)
+    private IReadOnlyList<MatchListItemDto> ScopedOptionMatches(IReadOnlyList<MatchListItemDto> matches) =>
+        MatchFilterCatalog.ApplyScope(matches, Seasons, Days, Months).Matches;
+
+    // ── Chip options and scope labels ────────────────────────────────────────
+
+    protected IReadOnlyList<ChipOption<int>> CompetitionChips => ScopeChipOptions.FromCompetitions(AvailableCompetitions);
+
+    protected IReadOnlyList<ChipOption<int>> TeamChips => ScopeChipOptions.FromTeams(AvailableTeams);
+
+    protected IReadOnlyList<ChipOption<int>> PositionChips => ScopeChipOptions.FromLookups(AvailablePositions);
+
+    protected IReadOnlyList<ChipOption<string>> SeasonChips => ScopeChipOptions.FromStrings(SeasonOptions);
+
+    protected IReadOnlyList<ChipOption<string>> DayChips => ScopeChipOptions.FromStrings(DayOptions);
+
+    private string SeasonScopeLabel => ScopeChipOptions.Summarize(Seasons, "saisons");
+
+    // Deep links out of this page carry one value per dimension; the target page reads
+    // one. Several selected values travel as no constraint, never as a wrong one.
+    protected int? LinkCompetitionId => CompetitionIds.Count == 1 ? CompetitionIds[0] : null;
+
+    protected string? LinkSeason => Seasons.Count == 1 ? Seasons[0] : null;
+
+    protected bool HasDirectoryCriteria => CompetitionIds.Count > 0
+        || TeamIds.Count > 0
+        || PositionIds.Count > 0
+        || Seasons.Count > 0
+        || Days.Count > 0
+        || Months.Count > 0
         || !string.IsNullOrWhiteSpace(Search);
-
-    protected bool IsCompetitionOnlyDirectoryFilter => CompetitionId.HasValue
-        && !TeamId.HasValue
-        && !PositionId.HasValue
-        && string.IsNullOrWhiteSpace(Season)
-        && string.IsNullOrWhiteSpace(Day)
-        && string.IsNullOrWhiteSpace(Search);
 
     protected override async Task OnInitializedAsync()
     {
@@ -163,47 +194,68 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         await DebounceSearchAsync();
     }
 
-    protected Task OnCompetitionChangedAsync(int? value)
+    // ── Chip handlers ─────────────────────────────────────────────────────────
+    // An empty list means "no constraint", never "no result".
+
+    protected Task OnCompetitionsChangedAsync(IReadOnlyList<int> values)
     {
-        CompetitionId = value;
-        PublishGlobalScope();
-        return ApplyFiltersAsync();
+        CompetitionIds = [.. values];
+        return OnScopeSelectionChangedAsync();
     }
 
-    protected Task OnTeamChangedAsync(int? value)
+    protected Task OnTeamsChangedAsync(IReadOnlyList<int> values)
     {
-        TeamId = value;
-        PublishGlobalScope();
-        return ApplyFiltersAsync();
+        TeamIds = [.. values];
+        return OnScopeSelectionChangedAsync();
     }
 
-    protected Task OnPositionChangedAsync(int? value)
+    protected Task OnPositionsChangedAsync(IReadOnlyList<int> values)
     {
-        PositionId = value;
-        return ApplyFiltersAsync();
+        PositionIds = [.. values];
+        return OnScopeSelectionChangedAsync();
     }
 
-    protected Task OnSeasonChangedAsync(string? value)
+    protected Task OnSeasonsChangedAsync(IReadOnlyList<string> values)
     {
-        Season = string.IsNullOrWhiteSpace(value) ? null : value;
-        PublishGlobalScope();
-        return ApplyFiltersAsync();
+        Seasons = [.. values];
+        PruneTimeScope();
+        return OnScopeSelectionChangedAsync();
     }
 
-    protected Task OnDayChangedAsync(string? value)
+    protected Task OnDaysChangedAsync(IReadOnlyList<string> values)
     {
-        Day = string.IsNullOrWhiteSpace(value) ? null : value;
-        PublishGlobalScope();
-        return ApplyFiltersAsync();
+        Days = [.. values];
+        return OnScopeSelectionChangedAsync();
     }
+
+    /// <summary>
+    /// Drops day and month selections the new season scope no longer offers. Silent on
+    /// purpose: keeping a day outside the chosen seasons would return nothing the reader
+    /// asked for. A dimension emptied this way is unconstrained, not empty.
+    /// </summary>
+    private void PruneTimeScope()
+    {
+        Days = [.. MatchFilterCatalog.PruneToAvailable(Days, DayOptions)];
+        Months = [.. MatchFilterCatalog.PruneToAvailable(
+            Months,
+            MatchFilterCatalog.GetMonths(ScopedMatches, Seasons).Select(month => month.Key))];
+    }
+
+    private Task OnScopeSelectionChangedAsync() =>
+        _scopeDebouncer.RunAsync(async token =>
+        {
+            PublishGlobalScope();
+            await ApplyFiltersAsync(token);
+        });
 
     protected async Task ResetFiltersAsync()
     {
-        CompetitionId = null;
-        TeamId = null;
-        PositionId = null;
-        Season = null;
-        Day = null;
+        CompetitionIds = [];
+        TeamIds = [];
+        PositionIds = [];
+        Seasons = [];
+        Days = [];
+        Months = [];
         Search = string.Empty;
         SelectedPlayerId = null;
         IsPlayerListOpen = true;
@@ -314,6 +366,7 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         var cts = Interlocked.Exchange(ref _searchDebounceCts, null);
         cts?.Cancel();
         cts?.Dispose();
+        _scopeDebouncer.Dispose();
     }
 
     private void HandleGlobalScopeChanged()
@@ -334,10 +387,12 @@ public class PositionProfilesBase : ComponentBase, IDisposable
 
     private void ApplyGlobalScope()
     {
-        CompetitionId = ScopeService.Current.CompetitionId;
-        TeamId = ScopeService.Current.TeamId;
-        Season = ScopeService.Current.Season;
-        Day = ScopeService.Current.Day;
+        CompetitionIds = [.. ScopeService.Current.CompetitionIds];
+        TeamIds        = [.. ScopeService.Current.TeamIds];
+        PositionIds    = [.. ScopeService.Current.PositionIds];
+        Seasons        = [.. ScopeService.Current.Seasons];
+        Days           = [.. ScopeService.Current.Days];
+        Months         = [.. ScopeService.Current.Months];
     }
 
     private void PublishGlobalScope()
@@ -345,13 +400,14 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         _publishingScope = true;
         try
         {
-            ScopeService.Update(new AnalysisScopeSnapshot(
-                CompetitionId,
-                AvailableCompetitions.FirstOrDefault(item => item.CompetitionId == CompetitionId)?.CompetitionName,
-                TeamId,
-                AvailableTeams.FirstOrDefault(item => item.TeamId == TeamId)?.TeamName,
-                Season,
-                Day));
+            // This page carries all six groups, so it owns all six dimensions.
+            ScopeService.PublishOwned(
+                competitions: (CompetitionIds, ScopeChipOptions.NamesOf(CompetitionIds, CompetitionChips)),
+                teams:        (TeamIds, ScopeChipOptions.NamesOf(TeamIds, TeamChips)),
+                positionIds:  PositionIds,
+                seasons:      Seasons,
+                days:         Days,
+                months:       Months);
         }
         finally
         {
@@ -383,14 +439,14 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         await ApplyFiltersAsync();
     }
 
-    private async Task ApplyFiltersAsync()
+    private async Task ApplyFiltersAsync(CancellationToken cancellationToken = default)
     {
         SelectedPlayerId = null;
         ResetPositionProfileCompareSelections();
-        await LoadAsync(refreshReferenceData: false);
+        await LoadAsync(refreshReferenceData: false, cancellationToken);
     }
 
-    private async Task LoadAsync(bool refreshReferenceData)
+    private async Task LoadAsync(bool refreshReferenceData, CancellationToken cancellationToken = default)
     {
         if (!AuthService.Session.IsAuthenticated)
         {
@@ -416,18 +472,24 @@ public class PositionProfilesBase : ComponentBase, IDisposable
                 return;
             }
 
-            await LoadFilterScopesAsync();
+            await LoadFilterScopesAsync(cancellationToken);
             SanitizeDirectoryFilters();
 
-            PlayerDirectory = await PlayersApiClient.GetPlayersAsync(
-                teamId: TeamId,
-                positionId: PositionId,
-                competitionId: CompetitionId,
+            PlayerDirectory = await PlayersApiClient.GetPlayersInScopeAsync(
+                competitionIds: CompetitionIds,
+                teamIds: TeamIds,
+                positionIds: PositionIds,
+                seasons: Seasons,
+                days: Days,
                 year: Year,
-                season: Season,
-                day: Day,
                 search: Search,
-                pageSize: IsCompetitionOnlyDirectoryFilter ? 1000 : 250);
+                // pageSize left at the client's maximum: the server filters every
+                // dimension before it paginates, so one full page is the whole directory
+                // for any scope. It used to be the other way round — 1000 only when
+                // nothing but the competition was selected — because the team and position
+                // filters ran client-side over page one, where a bigger page merely hid
+                // the truncation instead of removing it.
+                cancellationToken: cancellationToken);
 
             SelectedPlayerId ??= PlayerDirectory.FirstOrDefault()?.PlayerId;
             if (SelectedPlayerId.HasValue
@@ -437,8 +499,12 @@ public class PositionProfilesBase : ComponentBase, IDisposable
                 SelectedPlayerId = PlayerDirectory.FirstOrDefault()?.PlayerId;
             }
 
-            await LoadPositionProfileAsync(manageBusyState: false);
+            await LoadPositionProfileAsync(manageBusyState: false, cancellationToken);
             _preserveDeepLinkedPlayer = false;
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer scope selection superseded this load; it owns the page state now.
         }
         catch (Exception ex)
         {
@@ -446,15 +512,19 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         }
         finally
         {
-            await BusyUiHelper.ExitAsync(() => IsBusy = false, () => InvokeAsync(StateHasChanged), loadStartedAt);
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                await BusyUiHelper.ExitAsync(() => IsBusy = false, () => InvokeAsync(StateHasChanged), loadStartedAt);
+            }
         }
     }
 
-    private async Task LoadPositionProfileAsync(bool manageBusyState = true)
+    private async Task LoadPositionProfileAsync(bool manageBusyState = true, CancellationToken cancellationToken = default)
     {
         if (!SelectedPlayerId.HasValue)
         {
-            PositionProfile = null;
+            PositionProfile  = null;
+            BackendBenchmark = null;
             PositionProfileComparison = null;
             PositionProfileComparisonPlayers = [];
             PositionProfileComparisonPreviewPlayers = [];
@@ -472,9 +542,20 @@ public class PositionProfilesBase : ComponentBase, IDisposable
             }
 
             ErrorMessage = null;
-            PositionProfile = await PlayersApiClient.GetPlayerPositionProfileAsync(SelectedPlayerId.Value, BuildPositionProfileOptions());
+            // B6.10: call position profile and benchmark in parallel (POSITIONPROFILES_API_CALLS: 2)
+            var posProfileTask = PlayersApiClient.GetPlayerPositionProfileAsync(SelectedPlayerId.Value, BuildPositionProfileOptions(), cancellationToken);
+            // The benchmark endpoint derives the cohort from the player's own position, so
+            // it takes the scope without a position constraint.
+            var benchmarkTask  = StatsApiClient.GetPlayerBenchmarkAsync(SelectedPlayerId.Value, BuildScopeOptions(), cancellationToken);
+            await Task.WhenAll(posProfileTask, benchmarkTask);
+            PositionProfile  = posProfileTask.Result;
+            BackendBenchmark = benchmarkTask.Result;
             SyncPositionProfileComparisonFromPrimary();
             RebuildPositionProfileDerivedState();
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer scope selection superseded this load.
         }
         catch (Exception ex)
         {
@@ -482,83 +563,83 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         }
         finally
         {
-            if (manageBusyState)
+            if (manageBusyState && !cancellationToken.IsCancellationRequested)
             {
                 await BusyUiHelper.ExitAsync(() => IsBusy = false, () => InvokeAsync(StateHasChanged), loadStartedAt);
             }
         }
     }
 
-    private async Task LoadFilterScopesAsync()
+    private async Task LoadFilterScopesAsync(CancellationToken cancellationToken = default)
     {
-        var competitionScopeTask = MatchesApiClient.GetMatchesAsync(teamId: TeamId, year: Year, page: 1, pageSize: 5000);
-        var teamScopeTask = MatchesApiClient.GetMatchesAsync(competitionId: CompetitionId, year: Year, page: 1, pageSize: 5000);
-        var contextScopeTask = MatchesApiClient.GetMatchesAsync(competitionId: CompetitionId, teamId: TeamId, year: Year, page: 1, pageSize: 5000);
+        // The whole match set is fetched once and narrowed here on purpose, not because
+        // the endpoint cannot do it: api/Matches accepts competitionIds, teamIds, seasons
+        // and days as CSV. The competition and team cascades have to offer values outside
+        // the current selection, which a server-narrowed list could not contain.
+        var allMatches = await MatchesApiClient.GetAllMatchesAsync(year: Year, cancellationToken: cancellationToken);
 
-        await Task.WhenAll(competitionScopeTask, teamScopeTask, contextScopeTask);
-
-        CompetitionOptionMatches = competitionScopeTask.Result;
-        TeamOptionMatches = teamScopeTask.Result;
-        ScopedMatches = contextScopeTask.Result;
+        CompetitionOptionMatches = MatchFilterCatalog.FilterByTeams(allMatches, TeamIds);
+        TeamOptionMatches = MatchFilterCatalog.FilterByCompetitions(allMatches, CompetitionIds);
+        ScopedMatches = MatchFilterCatalog.FilterByTeams(TeamOptionMatches, TeamIds);
     }
 
     private void SanitizeDirectoryFilters()
     {
-        if (CompetitionId.HasValue && AvailableCompetitions.All(item => item.CompetitionId != CompetitionId.Value))
-        {
-            CompetitionId = null;
-        }
-
-        if (TeamId.HasValue && AvailableTeams.All(item => item.TeamId != TeamId.Value))
-        {
-            TeamId = null;
-        }
-
-        if (!string.IsNullOrWhiteSpace(Season) && !SeasonOptions.Contains(Season, StringComparer.OrdinalIgnoreCase))
-        {
-            Season = null;
-        }
-
-        if (!string.IsNullOrWhiteSpace(Day) && !DayOptions.Contains(Day, StringComparer.OrdinalIgnoreCase))
-        {
-            Day = null;
-        }
+        CompetitionIds = [.. CompetitionIds.Where(id => AvailableCompetitions.Any(item => item.CompetitionId == id))];
+        TeamIds = [.. TeamIds.Where(id => AvailableTeams.Any(item => item.TeamId == id))];
+        Seasons = [.. MatchFilterCatalog.PruneToAvailable(Seasons, SeasonOptions)];
+        PruneTimeScope();
     }
+
+    /// <summary>
+    /// The current scope as a query, plural fields only, so nothing narrows the cumulated
+    /// selection. Callers add their own position or team rule and finish with
+    /// WithScalarShorthand, which must run last so the scalar fields are derived from the
+    /// lists in their final state. The scalar form is now redundant (all endpoints read
+    /// the plural CSV scope) and is kept as a safety net; see ScopeScalarShorthand.
+    /// </summary>
+    private StatsQueryOptionsDto BuildScopeOptions() => new()
+    {
+        CompetitionIds = [.. CompetitionIds],
+        TeamIds        = [.. TeamIds],
+        Year           = Year,
+        Seasons        = [.. Seasons],
+        Days           = [.. Days],
+        Months         = [.. Months],
+    };
 
     private StatsQueryOptionsDto BuildOptions()
     {
-        return new StatsQueryOptionsDto
-        {
-            CompetitionId = CompetitionId,
-            TeamId = TeamId,
-            PositionId = PositionId,
-            Year = Year,
-            Season = Season,
-            Day = Day
-        };
+        var options = BuildScopeOptions();
+        options.PositionIds = [.. PositionIds];
+        return options.WithScalarShorthand();
     }
 
     private StatsQueryOptionsDto BuildPositionProfileOptions()
     {
-        return new StatsQueryOptionsDto
-        {
-            CompetitionId = CompetitionId,
-            PositionId = ResolveSelectedPlayerPositionId(),
-            Year = Year,
-            Season = Season,
-            Day = Day
-        };
+        var options = BuildScopeOptions();
+        // The cohort is one position: the selected player's own, or the filter when no
+        // player is selected yet. The team filter picks the player, it does not reduce
+        // the cohort, so it stays out of this query — and out of the scalar shorthand,
+        // which is why the shorthand runs after the lists are final.
+        options.TeamIds = [];
+        options.PositionIds = ResolveCohortPositionIds();
+        return options.WithScalarShorthand();
     }
 
-    private int? ResolveSelectedPlayerPositionId()
+    private List<int> ResolveCohortPositionIds()
     {
-        if (!SelectedPlayerId.HasValue)
+        if (SelectedPlayerId.HasValue)
         {
-            return PositionId;
+            var playerPosition = PlayerDirectory
+                .FirstOrDefault(player => player.PlayerId == SelectedPlayerId.Value)?.PositionId;
+            if (playerPosition.HasValue)
+            {
+                return [playerPosition.Value];
+            }
         }
 
-        return PlayerDirectory.FirstOrDefault(player => player.PlayerId == SelectedPlayerId.Value)?.PositionId
-            ?? PositionId;
+        return [.. PositionIds];
     }
 
     private void SyncPositionProfileComparisonFromPrimary()
@@ -621,11 +702,12 @@ public class PositionProfilesBase : ComponentBase, IDisposable
             var request = new PositionProfileCompareRequestDto
             {
                 PlayerIds = [SelectedPlayerId.Value, .. comparePlayerIds],
-                CompetitionId = CompetitionId,
-                PositionId = ResolveSelectedPlayerPositionId(),
+                CompetitionIds = [.. CompetitionIds],
+                PositionIds = ResolveCohortPositionIds(),
                 Year = Year,
-                Season = Season,
-                Day = Day
+                Seasons = [.. Seasons],
+                Days = [.. Days],
+                Months = [.. Months]
             };
 
             PositionProfileComparison = await PlayersApiClient.ComparePositionProfilesAsync(request) ?? PositionProfile;
@@ -692,13 +774,20 @@ public class PositionProfilesBase : ComponentBase, IDisposable
             .ToList();
 
         ScatterBounds = BuildScatterBounds(orderedAxes);
-        PositionProfileAxes = BuildPositionProfileAxisViewModels(orderedAxes, ScatterBounds);
+        // B6.10: build benchmark overlay for non-BackendGap metrics
+        var _benchmarkLookup = BuildBenchmarkLookup(BackendBenchmark);
+        PositionProfileAxes = BuildPositionProfileAxisViewModels(orderedAxes, ScatterBounds, _benchmarkLookup);
         PositionProfileDetailRows = PositionProfileAxes
             .OrderByDescending(axis => axis.Impact)
             .ThenBy(axis => axis.Label, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        var benchmarkPosition = AnalyticsPositionResolver.Resolve(
+            PositionProfile!.PositionCode,
+            PositionProfile.PositionName,
+            PositionProfile.IsGoalkeeperProfile);
+
         PositionProfileChartRows = PositionProfileAxes
-            .Where(axis => !IsRadarHistogramExcludedAxis(axis))
+            .Where(axis => !IsRadarHistogramExcludedAxis(axis, benchmarkPosition))
             .ToList();
         PositionProfileCoachRows = PositionProfileChartRows
             .OrderByDescending(axis => axis.DirectionalPercentile)
@@ -713,7 +802,8 @@ public class PositionProfilesBase : ComponentBase, IDisposable
             PositionProfile,
             PositionProfileAxes,
             PositionProfileChartRows,
-            Season);
+            // A label, not a filter: null lets the engine say "Toutes les saisons".
+            Seasons.Count == 0 ? null : SeasonScopeLabel);
         PositionProfileCoachTakeaway = !string.IsNullOrWhiteSpace(PositionProfileInsights.QuickSummary)
             ? PositionProfileInsights.QuickSummary
             : BuildCoachTakeaway(PositionProfileChartRows);
@@ -744,6 +834,7 @@ public class PositionProfilesBase : ComponentBase, IDisposable
 
     private void ClearAnalysisState()
     {
+        BackendBenchmark = null;
         PositionProfileCandidates = [];
         PositionProfileAxes = [];
         PositionProfileDetailRows = [];
@@ -773,7 +864,7 @@ public class PositionProfilesBase : ComponentBase, IDisposable
             new("Cohorte", $"{PositionProfile.CohortPlayerCount} joueuses"),
             new("Matchs", PositionProfile.SelectedPlayer.MatchesPlayed.ToString()),
             new("Equipe", PositionProfile.SelectedPlayer.TeamName ?? "Non renseignee"),
-            new("Saison", string.IsNullOrWhiteSpace(Season) ? "Toutes" : Season)
+            new("Saison", SeasonScopeLabel)
         ];
     }
 
@@ -812,7 +903,8 @@ public class PositionProfilesBase : ComponentBase, IDisposable
 
     private IReadOnlyList<PositionProfileAxisViewModel> BuildPositionProfileAxisViewModels(
         IReadOnlyList<PositionProfileAxisDto> axes,
-        PositionProfileScatterBounds bounds)
+        PositionProfileScatterBounds bounds,
+        IReadOnlyDictionary<string, MetricBenchmarkDto>? benchmarkLookup = null)
     {
         if (axes.Count == 0)
         {
@@ -825,12 +917,24 @@ public class PositionProfilesBase : ComponentBase, IDisposable
 
         foreach (var axis in axes)
         {
-            var direction = GetScatterDirection(axis.Value, axis.MedianValue, axis.Format);
+            // B6.10: apply backend benchmark overlay when available and not a backend gap
+            var percentile  = axis.Percentile;
+            var medianValue = axis.MedianValue;
+            if (benchmarkLookup is not null
+                && benchmarkLookup.TryGetValue(axis.Key, out var bench)
+                && bench.Applicable
+                && !bench.BackendGap)
+            {
+                if (bench.Percentile.HasValue) percentile  = bench.Percentile.Value;
+                if (bench.Median.HasValue)     medianValue = bench.Median.Value;
+            }
+
+            var direction = GetScatterDirection(axis.Value, medianValue, axis.Format);
             var summary = BuildAxisSummary(axis, direction);
             var directionLabel = direction > 0 ? "Au-dessus" : direction < 0 ? "Sous" : "Au niveau";
             var displayValue = FormatPositionProfileAxisValue(axis.Value, axis.Format);
-            var displayMedian = FormatPositionProfileAxisValue(axis.MedianValue, axis.Format);
-            var delta = FormatScatterDelta(axis.Value - axis.MedianValue, axis.Format);
+            var displayMedian = FormatPositionProfileAxisValue(medianValue, axis.Format);
+            var delta = FormatScatterDelta(axis.Value - medianValue, axis.Format);
             var offset = offsets.TryGetValue(axis.Key, out var jitter)
                 ? jitter
                 : (PlayerOffset: 0d, MedianOffset: 0d);
@@ -842,8 +946,8 @@ public class PositionProfilesBase : ComponentBase, IDisposable
                 axis.HigherIsBetter,
                 axis.Format,
                 axis.Value,
-                axis.MedianValue,
-                axis.Percentile,
+                medianValue,
+                percentile,
                 axis.Tone,
                 displayValue,
                 displayMedian,
@@ -852,7 +956,7 @@ public class PositionProfilesBase : ComponentBase, IDisposable
                 summary,
                 GetPositionProfileCoachLegend(axis),
                 Math.Clamp(axis.Value + offset.PlayerOffset, bounds.Min, bounds.Max),
-                Math.Clamp(axis.MedianValue + offset.MedianOffset, bounds.Min, bounds.Max),
+                Math.Clamp(medianValue + offset.MedianOffset, bounds.Min, bounds.Max),
                 axis.MinValue,
                 axis.MaxValue,
                 axis.IsEvaluative,
@@ -860,6 +964,59 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         }
 
         return result;
+    }
+
+    // ── B6.10 — Benchmark lookup helpers ────────────────────────────────────
+
+    /// <summary>
+    /// Maps PositionProfileAxisDto.Key to CAT metric codes used by PlayerBenchmarkDto.
+    /// Best-effort: axes not in this table fall back to the position profile API values.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> s_axisKeyToCatCode =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["goals_created_per60"]         = "CAT-01",
+            ["open_goals_per60"]            = "CAT-01",
+            ["open_play_shot_success_rate"] = "CAT-04",
+            ["open_shot_success"]           = "CAT-04",
+            ["assist_turnover_ratio"]       = "CAT-05",
+            ["turnovers_per60"]             = "CAT-08",
+            ["interceptions_per60"]         = "CAT-09",
+            ["defensive_impact_per60"]      = "CAT-10",
+            ["sanctions_per60"]             = "CAT-11",
+            ["saves_per60"]                 = "CAT-15",
+            ["gk_saves_per60"]              = "CAT-15",
+            ["penalty_stops_per60"]         = "CAT-14",
+            ["gk_penalty_save_rate"]        = "CAT-14",
+            ["save_rate"]                   = "CAT-21",
+            ["goalkeeper_total_save_rate"]  = "CAT-21",
+            ["shots_faced_per60"]           = "CAT-16",
+            ["gk_shots_faced_per60"]        = "CAT-16",
+            ["goals_conceded_per60"]        = "CAT-22",
+            ["goalkeeper_goals_conceded_per60"] = "CAT-22",
+        };
+
+    // BACKEND_FALLBACK_METRICS: CAT-17A (goals_share_pct) — BackendGap=true,
+    // requires team data not available in cohort context.
+
+    private static IReadOnlyDictionary<string, MetricBenchmarkDto>? BuildBenchmarkLookup(PlayerBenchmarkDto? benchmark)
+    {
+        if (benchmark is null || benchmark.Metrics.Count == 0) return null;
+
+        var metricsIndex = benchmark.Metrics
+            .Where(m => !string.IsNullOrWhiteSpace(m.MetricCode))
+            .ToDictionary(m => m.MetricCode, m => m, StringComparer.OrdinalIgnoreCase);
+
+        var result = new Dictionary<string, MetricBenchmarkDto>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (axisKey, catCode) in s_axisKeyToCatCode)
+        {
+            if (metricsIndex.TryGetValue(catCode, out var metricDto))
+            {
+                result.TryAdd(axisKey, metricDto);
+            }
+        }
+
+        return result.Count == 0 ? null : result;
     }
 
     private static Dictionary<string, (double PlayerOffset, double MedianOffset)> BuildScatterOffsets(
@@ -898,21 +1055,11 @@ public class PositionProfilesBase : ComponentBase, IDisposable
             return [];
         }
 
-        var lookup = sourceAxes
-            .Where(axis => !string.IsNullOrWhiteSpace(axis.Key))
-            .ToDictionary(axis => axis.Key, axis => axis, StringComparer.OrdinalIgnoreCase);
-
+        // Median reference on a percentile radar is always 50 (the 50th percentile).
+        // Do not compute from raw values — the reference line anchors at the center.
         return referenceAxes
             .Where(axis => !string.IsNullOrWhiteSpace(axis.Key))
-            .Select(axis =>
-            {
-                if (!lookup.TryGetValue(axis.Key, out var sourceAxis))
-                {
-                    return new MetricPlotPoint(axis.Label, axis.RadarMedianValue);
-                }
-
-                return new MetricPlotPoint(axis.Label, NormalizeRadarValue(sourceAxis));
-            })
+            .Select(axis => new MetricPlotPoint(axis.Label, 50.0))
             .ToList();
     }
 
@@ -926,24 +1073,6 @@ public class PositionProfilesBase : ComponentBase, IDisposable
             < 0 => "Sous la mediane, controle du risque correct mais a surveiller.",
             _ => "Cale sur la mediane du poste, zone de stabilite."
         };
-    }
-
-    private static double NormalizeRadarValue(PositionProfileAxisDto axis)
-    {
-        if (!double.IsFinite(axis.MinValue) || !double.IsFinite(axis.MaxValue) || axis.MaxValue <= axis.MinValue)
-        {
-            // The API percentile is already oriented so that a higher score is favorable.
-            return Math.Clamp(axis.Percentile, 0d, 100d);
-        }
-
-        var normalized = (axis.Value - axis.MinValue) * 100d / (axis.MaxValue - axis.MinValue);
-
-        if (!axis.HigherIsBetter)
-        {
-            normalized = 100d - normalized;
-        }
-
-        return Math.Clamp(Math.Round(normalized, 1, MidpointRounding.AwayFromZero), 0d, 100d);
     }
 
     private static int GetAxisSortRank(PositionProfileAxisDto axis)
@@ -1041,18 +1170,17 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         return "profil intermediaire: interessant dans son coeur de role, avec quelques axes de regulation selon le contexte.";
     }
 
-    private static string BuildPositionProfileRadarKey(PositionProfileResponseDto? profile, string? season, int? competitionId, int? teamId, int? year, string? day)
+    private static string BuildPositionProfileRadarKey(PositionProfileResponseDto? profile, string scopeKey)
     {
-        _ = teamId;
         var playerId = profile?.SelectedPlayer?.PlayerId ?? 0;
         var positionId = profile?.PositionId ?? 0;
-        return $"position-radar-page-{playerId}-{positionId}-{competitionId ?? 0}-{season}-{year}-{day}";
+        return $"position-radar-page-{playerId}-{positionId}-{scopeKey}";
     }
 
     private string BuildPositionProfileRadarKey()
     {
         return string.Join('|',
-            BuildPositionProfileRadarKey(PositionProfile, Season, CompetitionId, TeamId, Year, Day),
+            BuildPositionProfileRadarKey(PositionProfile, BuildProfileFilterSignature()),
             PositionProfileChartRows.Count,
             BuildAxisSignature(PositionProfileChartRows));
     }
@@ -1084,10 +1212,23 @@ public class PositionProfilesBase : ComponentBase, IDisposable
             BuildComparisonSignature(PositionProfileComparisonPlayers));
     }
 
+    /// <summary>
+    /// Chart-identity signature. Every selected value belongs in it: keyed on the first
+    /// element only, adding a second season would look like the same scope and the chart
+    /// would keep its stale geometry.
+    /// </summary>
     private string BuildProfileFilterSignature()
     {
-        var positionId = PositionProfile?.PositionId ?? PositionId ?? 0;
-        return $"{SelectedPlayerId ?? 0}-{CompetitionId ?? 0}-{positionId}-{Year ?? 0}-{Season ?? "all"}-{Day ?? "all"}";
+        var positionId = PositionProfile?.PositionId ?? PositionIds.FirstOrDefault();
+        return string.Join('-',
+            SelectedPlayerId ?? 0,
+            string.Join(',', CompetitionIds),
+            string.Join(',', TeamIds),
+            positionId,
+            Year ?? 0,
+            string.Join(',', Seasons),
+            string.Join(',', Days),
+            string.Join(',', Months));
     }
 
     private static string BuildAxisSignature(IReadOnlyList<PositionProfileAxisViewModel> axes)
@@ -1118,14 +1259,13 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         }));
     }
 
-    private static bool IsRadarHistogramExcludedAxis(PositionProfileAxisViewModel axis)
+    private static bool IsRadarHistogramExcludedAxis(PositionProfileAxisViewModel axis, AnalyticsPosition position)
     {
         if (string.Equals(axis.Key, "open_shot_success", StringComparison.OrdinalIgnoreCase))
-        {
             return true;
-        }
-
-        return string.Equals(axis.Label?.Trim(), "% jeu", StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(axis.Label?.Trim(), "% jeu", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return PositionBenchmarkBuilder.IsBackendGapAxis(position, axis.Label ?? string.Empty);
     }
 
     private void UpdatePositionProfileComparisonPreviewPlayers()
@@ -1152,7 +1292,7 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         return string.Join("\n", new[]
         {
             $"Profil poste - {player.FullName}",
-            $"Poste: {PositionProfile.PositionName ?? player.PositionName ?? "Non renseigne"} | Equipe: {player.TeamName ?? "Non renseignee"} | Saison: {(string.IsNullOrWhiteSpace(Season) ? "Toutes" : Season)}",
+            $"Poste: {PositionProfile.PositionName ?? player.PositionName ?? "Non renseigne"} | Equipe: {player.TeamName ?? "Non renseignee"} | Saison: {SeasonScopeLabel}",
             $"Cohorte analysee: {PositionProfile.CohortPlayerCount} joueuses",
             $"Niveau: {PositionProfileInsights.PerformanceLevel} | Profil: {PositionProfileInsights.ProfileType}",
             string.IsNullOrWhiteSpace(PositionProfileInsights.QuickSummary) ? "Synthese coach: non disponible" : "Synthese coach: " + PositionProfileInsights.QuickSummary,
@@ -1499,7 +1639,7 @@ public class PositionProfilesBase : ComponentBase, IDisposable
 
     private string BuildPositionProfileHeaderNote()
     {
-        var seasonLabel = string.IsNullOrWhiteSpace(Season) ? "Toutes saisons" : Season!;
+        var seasonLabel = Seasons.Count == 0 ? "Toutes saisons" : SeasonScopeLabel;
         var positionLabel = PositionProfile?.PositionName ?? PositionProfile?.SelectedPlayer?.PositionName ?? "Poste";
         return $"Filtre: {positionLabel} - {seasonLabel} | Cohorte poste: {PositionProfile?.CohortPlayerCount ?? 0}";
     }
@@ -1521,7 +1661,7 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         var player = PositionProfile!.SelectedPlayer!;
         var playerSlug = Slugify(player.FullName);
         var positionSlug = Slugify(PositionProfile.PositionName ?? player.PositionName ?? "poste");
-        var seasonSlug = Slugify(string.IsNullOrWhiteSpace(Season) ? "toutes-saisons" : Season!);
+        var seasonSlug = Slugify(Seasons.Count == 0 ? "toutes-saisons" : string.Join("-", Seasons));
         return $"profil-poste-{playerSlug}-{positionSlug}-{seasonSlug}.{extension}";
     }
 
@@ -1530,7 +1670,7 @@ public class PositionProfilesBase : ComponentBase, IDisposable
         var player = PositionProfile!.SelectedPlayer!;
         var playerSlug = Slugify(player.FullName);
         var positionSlug = Slugify(PositionProfile.PositionName ?? player.PositionName ?? "poste");
-        var seasonSlug = Slugify(string.IsNullOrWhiteSpace(Season) ? "toutes-saisons" : Season!);
+        var seasonSlug = Slugify(Seasons.Count == 0 ? "toutes-saisons" : string.Join("-", Seasons));
         return $"profil-poste-{variant}-{playerSlug}-{positionSlug}-{seasonSlug}.{extension}";
     }
 
