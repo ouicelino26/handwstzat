@@ -876,6 +876,28 @@
     font-size: 0.78rem;
 }
 
+/* app.css:1569-1571 resets `input, select, textarea` to width:100% and
+   min-height:2.7rem — written for text fields, but it catches a checkbox too, and
+   these three rendered as 43 px slabs whose width varied with the label beside
+   them (47 px and 78 px, measured) because flex shared the leftover space. Never
+   seen before now: this panel had never been rendered with a reference player
+   selected, so the controls had never been on screen.
+
+   Export.razor.css:398-404 is the house override and most of this follows it.
+   min-height is the part it does not carry, and height alone cannot win against
+   a min-height — so without the line below the box stays 2.7rem tall. Whether
+   Export has that same problem is unverified: its checkboxes only exist under a
+   preset the fixture host never reaches, so they could not be measured. */
+.recruitment-workspace ::deep .recruitment-similarity__filter input[type="checkbox"] {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    min-height: 0;
+    padding: 0;
+    accent-color: var(--court-400);
+    cursor: pointer;
+}
+
 .recruitment-workspace ::deep .recruitment-similarity__filter input:focus-visible {
     outline: 2px solid var(--court-400);
     outline-offset: 2px;
