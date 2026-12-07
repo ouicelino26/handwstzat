@@ -164,4 +164,18 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Task 15: frozen scikit-learn reference values, read at runtime from
+         AppContext.BaseDirectory by RecruitmentPythonParityTests.
+         gen_parity.py is the script that produced them; it ships alongside so
+         the numbers can be regenerated and audited. See
+         docs/recruitment/PYTHON_PARITY.md.
+         Update, not Include: the SDK already globs .json into Content and
+         everything else into None, so including them again is a duplicate. -->
+    <None Update="Fixtures\recruitment-parity-*.csv"
+          CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="Fixtures\recruitment-parity-reference.json"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
