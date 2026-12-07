@@ -642,7 +642,7 @@ public sealed class RecruitmentProfilesRenderTests : BunitContext
         // The fixture is only worth anything if the axis really has zero range.
         var (xCode, _) = RecruitmentPlotAxes.AxisCodes(RecruitmentPopulation.Field);
         double[] xs = [.. model.Profiles.Select(profile => profile.AxisScores[xCode])];
-        Assert.Equal(1, xs.Distinct().Count());
+        Assert.Single(xs.Distinct());
 
         return (model, directory);
     }

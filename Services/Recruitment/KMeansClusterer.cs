@@ -333,7 +333,17 @@ public static class KMeansClusterer
     /// distance from its assigned centroid; lowest canonical row index breaks
     /// ties (achieved by forward iteration with strict greater-than update).
     /// After each reseed the chosen point's dists2 entry is zeroed so that
-    /// a second empty cluster cannot duplicate the same point.
+    /// a second empty cluster normally cannot duplicate the same point.
+    /// <para>
+    /// That prevention has one limit: when every dists2 entry is ALREADY zero —
+    /// the converged case, each point sitting exactly on its centroid — zeroing
+    /// the chosen one changes nothing and every empty cluster reseeds to index 0.
+    /// The outcome is contained and covered by <see cref="Fit"/>'s own contract,
+    /// which warns that <c>Labels.Distinct().Count()</c> may be under k on a
+    /// degenerate cohort: duplicate centroids just mean one of them loses every
+    /// assignment tie to the lower index and stays empty.
+    /// ComputeCentroids_EmptyClustersWithAllDistancesZero_ShareOnePoint pins it.
+    /// </para>
     /// </summary>
     internal static double[][] ComputeCentroids(
         double[][] xs,

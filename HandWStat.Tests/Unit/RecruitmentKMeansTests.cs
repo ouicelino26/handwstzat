@@ -213,30 +213,121 @@ public sealed class RecruitmentKMeansTests
         Assert.Null(ex);
     }
 
-    // ── 5. Empty-cluster reseed is deterministic ──────────────────────────────
+    // ── 5. Empty-cluster reseed ───────────────────────────────────────────────
     //
-    // 5 points near (0, 0), 5 near (5, 0), plus 1 isolated outlier at (100, 0);
-    // k = 4 (more centroids than natural groups).  One cluster will be empty
-    // during some iteration.  When ComputeCentroids searches for the furthest
-    // point, the outlier at (100, 0) has a genuinely non-zero dists2 (≈ 10 000)
-    // while the spread-out near-points have small but positive dists2.  Running
-    // twice with the same input must produce identical results.
+    // This replaces a test that asserted only r1.Labels == r2.Labels and
+    // r1.Inertia == r2.Inertia for two calls of a pure, fixed-seed static over
+    // the same array. That cannot fail: it proved the function is pure, which the
+    // seed already guarantees and Fit_SameInput_ProducesIdenticalPartitionAcrossRuns
+    // already covers. Its comment described a mechanism ("the outlier at (100, 0)
+    // has a genuinely non-zero dists2") that the assertions never observed, so the
+    // reseed branch of ComputeCentroids — the furthest-point choice, the
+    // lowest-canonical-index tie-break and the duplicate-reseed prevention — had
+    // no coverage anywhere. Verified by breaking all three at once: every one of
+    // the 1746 tests still passed.
+    //
+    // That path is not exotic. It is reached by the degenerate cohorts this
+    // project treats as the ordinary 2025-2026 reading, where k exceeds the number
+    // of natural groups.
+    //
+    // ComputeCentroids is called directly rather than through Fit, because only a
+    // forced label assignment makes a cluster reliably empty; driving it through
+    // K-Means++ would leave the test hoping the branch is reached, which is the
+    // defect being corrected.
 
     [Fact]
-    public void Fit_EmptyClusterDuringIteration_IsReseededDeterministically()
+    public void ComputeCentroids_EmptyCluster_ReseedsToTheFurthestPointWithoutDuplicating()
     {
+        double[][] xs = [[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [3.0, 0.0]];
+
+        // Every point in cluster 0; clusters 1 and 2 are empty and must be reseeded.
+        int[] labels = [0, 0, 0, 0];
+
+        // Deliberately tied at the maximum on indices 1 and 2, so the tie-break is
+        // observed and not merely assumed.
+        double[] dists2 = [1.0, 5.0, 5.0, 2.0];
+
+        double[][] centroids =
+            KMeansClusterer.ComputeCentroids(xs, labels, dists2, n: 4, k: 3, d: 2);
+
+        // Cluster 0 is the mean of all four points.
+        Assert.Equal(1.5, centroids[0][0], precision: 12);
+        Assert.Equal(0.0, centroids[0][1], precision: 12);
+
+        // Cluster 1 takes the furthest point. Indices 1 and 2 tie at 5.0, and the
+        // forward scan with a strict > keeps the lower canonical index.
+        Assert.Equal(1.0, centroids[1][0], precision: 12);
+
+        // Cluster 2 must NOT take the same point again: index 1's dists2 was zeroed
+        // after being chosen, so the next maximum is index 2. Without that, two
+        // clusters would start from one point and one of them would stay empty for
+        // every remaining iteration.
+        Assert.Equal(2.0, centroids[2][0], precision: 12);
+
+        // The chosen points are copies, not aliases: a later iteration mutates
+        // centroids in place and must not write through into the data.
+        Assert.NotSame(xs[1], centroids[1]);
+        Assert.NotSame(xs[2], centroids[2]);
+    }
+
+    [Fact]
+    public void ComputeCentroids_EmptyClustersWithAllDistancesZero_ShareOnePoint()
+    {
+        // The limit of the duplicate prevention, pinned so nobody trusts the
+        // guarantee further than it goes. Zeroing dists2[furthest] cannot separate
+        // two empty clusters when every entry is ALREADY zero — the converged case,
+        // where each point sits exactly on its centroid. Both then reseed to index 0.
+        //
+        // The consequence is contained and already documented one level up: Fit's
+        // own summary warns that Labels.Distinct().Count() may be under k on a
+        // degenerate cohort. Two identical centroids simply mean one of them keeps
+        // losing every assignment tie to the lower index and stays empty. Left as
+        // is on purpose: changing reseed semantics is riskier than an outcome the
+        // public contract already covers.
+        double[][] xs = [[0.0], [1.0], [2.0]];
+        int[] labels = [0, 0, 0];
+        double[] dists2 = [0.0, 0.0, 0.0];
+
+        double[][] centroids =
+            KMeansClusterer.ComputeCentroids(xs, labels, dists2, n: 3, k: 3, d: 1);
+
+        Assert.Equal(1.0, centroids[0][0], precision: 12);   // mean of 0, 1, 2
+        Assert.Equal(0.0, centroids[1][0], precision: 12);   // index 0, all tied at 0
+        Assert.Equal(0.0, centroids[2][0], precision: 12);   // index 0 again
+
+        // Distinct arrays even though the values coincide, so a later in-place
+        // update of one centroid cannot silently move the other.
+        Assert.NotSame(centroids[1], centroids[2]);
+    }
+
+    [Fact]
+    public void Fit_MoreClustersThanNaturalGroups_ConvergesWithoutNaN()
+    {
+        // The end-to-end reading of the same path: k = 4 over two tight groups and a
+        // far outlier forces at least one empty cluster during iteration. Asserted on
+        // the output's finiteness and shape rather than on run-to-run equality, which
+        // the seed already guarantees and which proves nothing about the reseed.
         double[][] x =
         [
             [0.0, 0.0], [0.5, 0.0], [0.0, 0.5], [0.5, 0.5], [0.25, 0.25],  // near (0,0)
             [5.0, 0.0], [5.5, 0.0], [5.0, 0.5], [5.5, 0.5], [5.25, 0.25],  // near (5,0)
-            [100.0, 0.0],                                                     // far outlier
+            [100.0, 0.0],                                                   // far outlier
         ];
 
-        var r1 = KMeansClusterer.Fit(x, k: 4);
-        var r2 = KMeansClusterer.Fit(x, k: 4);
+        var result = KMeansClusterer.Fit(x, k: 4);
 
-        Assert.Equal(r1.Labels,  r2.Labels);
-        Assert.Equal(r1.Inertia, r2.Inertia);
+        Assert.Equal(4, result.Centroids.Length);
+        Assert.All(result.Centroids, centroid =>
+            Assert.All(centroid, value => Assert.True(double.IsFinite(value))));
+        Assert.True(double.IsFinite(result.Inertia));
+        Assert.All(result.Labels, label => Assert.InRange(label, 0, 3));
+
+        // The outlier is 100 units from everything else, so any partition that does
+        // not isolate it carries an inertia above 1000. This is what makes the test
+        // sensitive to a reseed that picks an arbitrary point instead of the
+        // furthest one.
+        Assert.True(result.Inertia < 100.0,
+            $"inertia {result.Inertia:R} suggests the outlier was not isolated");
     }
 
     // ── 6. Tie-breaking goes to the lowest centroid index — direct test ───────
