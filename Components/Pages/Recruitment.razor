@@ -2,6 +2,8 @@
 @inherits RecruitmentBase
 @using HandWStat.Models.Recruitment
 @using HandWStat.Services.Recruitment
+@using HandWStat.Services
+@inject CommandBarService CommandBar
 
 <PageTitle>Scouting</PageTitle>
 
@@ -188,7 +190,9 @@
                                             CriteriaChanged="SetSearchCriteria"
                                             Weights="@SearchWeights"
                                             WeightsChanged="SetSearchWeights"
-                                            SimilarityRequested="HandleSimilarityRequested" />
+                                            SimilarityRequested="HandleSimilarityRequested"
+                                            IsFilterDrawerOpen="@_isSearchDrawerOpen"
+                                            IsFilterDrawerOpenChanged="SetSearchDrawerOpen" />
                 }
                 else
                 {
@@ -503,6 +507,63 @@
     /// a min-max says more about the cohort than about the players
     /// (<see cref="RecruitmentSearch.MinCohortForSearch"/>).
     /// </summary>
+    // ── The criteria drawer and the command bar ──────────────────────────────
+    //
+    // CommandBarService is how Dashboard, Matches, Players, Teams, Compare and Home all
+    // expose their filters: the page registers an open action, and MainLayout renders the
+    // house "Filtrer" button with a count badge in studio-scene-heading__tools. This page
+    // was the only one that never registered, so its 19 search controls had nowhere to go
+    // but the main column.
+
+    private bool _isSearchDrawerOpen;
+
+    private Task SetSearchDrawerOpen(bool open)
+    {
+        _isSearchDrawerOpen = open;
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Keeps the command bar's filter button in step with the active tab, from
+    /// OnAfterRender so it also follows a load completing or a cohort switch.
+    /// <para>
+    /// Guarded against the obvious loop: Register raises CommandBarService.Changed,
+    /// MainLayout re-renders on it, and re-rendering the layout re-renders this page. The
+    /// comparison below makes the second pass a no-op, so the cycle terminates instead of
+    /// spinning.
+    /// </para>
+    /// <para>
+    /// The badge counts eligible players, not active criteria, which is the house
+    /// semantic — Players passes its directory count. The number of active criteria is on
+    /// the chip row instead, computed from the same ActiveCriteria call that builds the
+    /// chips, so the count and the names can never disagree.
+    /// </para>
+    /// </summary>
+    protected override void OnAfterRender(bool firstRender)
+    {
+        bool shouldOffer = ActiveTab == RecruitmentTab.Search && IsSearchScorable;
+
+        if (!shouldOffer)
+        {
+            if (CommandBar.HasFilter)
+            {
+                CommandBar.Clear();
+            }
+
+            return;
+        }
+
+        int? eligible = Model?.Cohort.Eligible.Count is > 0 ? Model!.Cohort.Eligible.Count : null;
+
+        if (!CommandBar.HasFilter || CommandBar.ItemCount != eligible)
+        {
+            CommandBar.Register(
+                () => SetSearchDrawerOpen(true),
+                eligible,
+                "eligibles");
+        }
+    }
+
     private bool IsSearchScorable =>
         Model is not null
         && Model.Cohort.Eligible.Count >= RecruitmentSearch.MinCohortForSearch;

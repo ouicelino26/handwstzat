@@ -1587,3 +1587,269 @@
     font-size: 0.74rem;
     line-height: 1.55;
 }
+
+
+/* ── Criteria drawer and the active-criteria chip row ────────────────────────
+   The drawer is the house pattern, copied from Players.razor.css rather than
+   reinvented: .filter-drawer-overlay / .filter-drawer / .filter-section /
+   .filter-drawer__{head,title,close,body,foot,foot-actions}. Dashboard, Matches,
+   Players and Teams each carry their own copy of these rules, because they live in
+   per-page scoped CSS and not in app.css — so this is the fifth copy, which is a
+   duplication worth promoting into app.css once the in-flight app.css work lands.
+   Promoting it now would mean editing a file that carries uncommitted changes.
+
+   The declarations follow the house copies rather than improving on them: the point
+   of adopting the pattern is that the drawer looks like every other drawer in the
+   studio, and a "small improvement" here would be the fifth variant instead.
+
+   The one place the copies disagree is the overlay inset, and this follows the
+   majority. Dashboard, Matches and Teams offset the overlay by --command-height;
+   Players alone uses inset: 0, which slides the drawer head under the command bar.
+   Measured at 375x812, inset: 0 puts the head at y=13..74 beneath a 60px-tall bar,
+   so the title and the close button land under the account avatar and the avatar
+   wins the hit test. The drawer stays escapable there (the scrim and Appliquer both
+   close it), but the close button is unreachable. Players has the same defect.
+   ────────────────────────────────────────────────────────────────────────────── */
+
+.recruitment-workspace ::deep .filter-drawer-overlay {
+    position: fixed;
+    inset: var(--command-height) 0 0 0;
+    background: rgba(0, 0, 0, 0.4);
+    z-index: 400;
+    display: flex;
+    align-items: stretch;
+    justify-content: flex-end;
+}
+
+.recruitment-workspace ::deep .filter-drawer {
+    width: 22rem;
+    max-width: 100vw;
+    background: var(--surface);
+    border-left: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.recruitment-workspace ::deep .filter-section {
+    margin-bottom: 1.25rem;
+}
+
+/* MultiChipFilter labels itself with this class, so omitting it left the Clubs
+   heading unstyled next to the criteria above it. */
+.recruitment-workspace ::deep .filter-section__label {
+    display: block;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-muted);
+    margin-bottom: 0.5rem;
+}
+
+.recruitment-workspace ::deep .filter-drawer__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+}
+
+.recruitment-workspace ::deep .filter-drawer__title {
+    font-size: 0.9375rem;
+    font-weight: 700;
+    color: var(--text);
+    margin: 0;
+}
+
+.recruitment-workspace ::deep .filter-drawer__close {
+    background: none;
+    border: none;
+    font-size: 1.25rem;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 0.25rem;
+    line-height: 1;
+}
+
+.recruitment-workspace ::deep .filter-drawer__body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 1rem 1.25rem;
+}
+
+.recruitment-workspace ::deep .filter-drawer__foot {
+    padding: 0.75rem 1.25rem;
+    border-top: 1px solid var(--line);
+    flex-shrink: 0;
+}
+
+.recruitment-workspace ::deep .filter-drawer__foot-actions {
+    display: flex;
+    gap: 0.75rem;
+    justify-content: flex-end;
+}
+
+/* The criteria block inside the drawer stacks instead of laying its criteria out in
+   a row: the drawer is 22 rem wide, which is the house width, and three side-by-side
+   selects do not fit it. */
+.recruitment-workspace ::deep .filter-drawer__body .recruitment-search__criteria {
+    display: grid;
+    gap: 0.85rem;
+    grid-template-columns: 1fr;
+    border: 0;
+    padding: 0;
+    margin: 0 0 1.1rem;
+}
+
+.recruitment-workspace ::deep .filter-drawer__body .recruitment-search__criterion {
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .filter-drawer__body .recruitment-search__thresholds {
+    grid-template-columns: 1fr;
+}
+
+/* ── The chip row ───────────────────────────────────────────────────────────── */
+
+.recruitment-workspace ::deep .recruitment-search__active {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0 0 0.75rem;
+}
+
+.recruitment-workspace ::deep .recruitment-search__criteria-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    /* 2.75 rem on coarse pointers, per the WCAG 2.5.5 floor the app.css work applies
+       to the studio icon buttons. */
+    min-height: 2rem;
+}
+
+.recruitment-workspace ::deep .recruitment-search__active-empty {
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
+/* Borrows the tokens of the house .position-chip so the row reads as the same family
+   as the filter chips elsewhere, with a remove affordance the selector chips do not
+   need. */
+.recruitment-workspace ::deep .recruitment-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.25rem 0.55rem;
+    transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.recruitment-workspace ::deep .recruitment-chip:hover {
+    border-color: var(--electric-400);
+}
+
+.recruitment-workspace ::deep .recruitment-chip__remove {
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    line-height: 1;
+}
+
+.recruitment-workspace ::deep .recruitment-chip:hover .recruitment-chip__remove {
+    color: var(--text);
+}
+
+.recruitment-workspace ::deep .recruitment-chip--clear {
+    background: transparent;
+    border-style: dashed;
+    color: var(--text-muted);
+}
+
+.recruitment-workspace ::deep .recruitment-chip--clear:hover {
+    color: var(--text);
+}
+
+@media (pointer: coarse) {
+    .recruitment-workspace ::deep .recruitment-chip,
+    .recruitment-workspace ::deep .recruitment-search__criteria-trigger {
+        min-height: 2.75rem;
+    }
+
+    .recruitment-workspace ::deep .filter-drawer__close {
+        min-width: 2.75rem;
+        min-height: 2.75rem;
+    }
+}
+
+/* ── The one-line cohort readout ───────────────────────────────────────────── */
+
+.recruitment-workspace ::deep .recruitment-cohort-readout {
+    display: grid;
+    gap: 0.6rem;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-readout__line {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    line-height: 1.55;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-readout__suggestion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-raised);
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-readout__suggestion-copy {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-readout__method > summary {
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-readout__method-body {
+    display: grid;
+    gap: 0.6rem;
+    padding: 0.7rem 0 0;
+    font-size: 0.76rem;
+    line-height: 1.6;
+    color: var(--text-muted);
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-readout__method-block ul {
+    list-style: none;
+    margin: 0.35rem 0 0;
+    padding: 0;
+    display: grid;
+    gap: 0.2rem;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-readout__method-block li {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+}

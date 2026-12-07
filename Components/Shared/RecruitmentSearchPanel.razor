@@ -70,107 +70,157 @@ else
             </p>
         </header>
 
-        <div class="recruitment-search__controls">
-            <fieldset class="recruitment-search__criteria">
-                <legend>Criteres de recherche</legend>
+        @* ── Criteria, in the house filter drawer ──────────────────────────────
+           These 19 controls used to sit in this column, above the results: measured
+           on a populated cohort the first player sat at y=1785 px on a 900 px
+           viewport, and 2907 px at 375 px wide. They now open from the command bar's
+           "Filtrer" button, which is the pattern Dashboard, Matches, Players and
+           Teams already use through CommandBarService — this page was the only one
+           that never registered, which is a large part of why it read as foreign.
 
-                <div class="recruitment-search__criterion">
-                    <label for="recruitment-search-position">Poste</label>
-                    <select id="recruitment-search-position"
-                            class="recruitment-search__select"
-                            @onchange="OnPositionChangedAsync">
-                        <option value="" selected="@(Panel.EffectiveCriteria.PositionCode is null)">
-                            Tous les postes
-                        </option>
-                        @foreach (ChipOption<string> option in Panel.PositionChoices)
-                        {
-                            <option value="@option.Value" selected="@IsSelectedPosition(option.Value)">
-                                @option.Label
-                            </option>
-                        }
-                    </select>
+           Batch, not live: an explicit "Appliquer" rather than re-ranking on every
+           keystroke. NN/g recommends batch filtering with an Apply button, and here
+           it is also forced — recomputing refits K-Means and re-standardises the
+           cohort behind a full-page loader, so live updates would strobe the page.
+           ──────────────────────────────────────────────────────────────────────── *@
+        @if (IsFilterDrawerOpen)
+        {
+            <div class="filter-drawer-overlay"
+                 @onclick="CloseDrawerAsync"
+                 role="dialog"
+                 aria-modal="true"
+                 aria-label="Criteres de recherche">
+                <div class="filter-drawer" @onclick:stopPropagation="true">
+                    <header class="filter-drawer__head">
+                        <h3 class="filter-drawer__title">Criteres de recherche</h3>
+                        <button type="button"
+                                class="filter-drawer__close"
+                                @onclick="CloseDrawerAsync"
+                                aria-label="Fermer">&times;</button>
+                    </header>
+                    <div class="filter-drawer__body page-filters">
+                <div class="recruitment-search__controls">
+                    <fieldset class="recruitment-search__criteria">
+                        @* Names the group, not the drawer: the drawer header already
+                           reads "Criteres de recherche", and repeating it stacked two
+                           identical titles at the top of the panel and announced the
+                           same name twice to a screen reader. *@
+                        <legend>Qui chercher ?</legend>
+
+                        <div class="recruitment-search__criterion">
+                            <label for="recruitment-search-position">Poste</label>
+                            <select id="recruitment-search-position"
+                                    class="recruitment-search__select"
+                                    @onchange="OnPositionChangedAsync">
+                                <option value="" selected="@(Panel.EffectiveCriteria.PositionCode is null)">
+                                    Tous les postes
+                                </option>
+                                @foreach (ChipOption<string> option in Panel.PositionChoices)
+                                {
+                                    <option value="@option.Value" selected="@IsSelectedPosition(option.Value)">
+                                        @option.Label
+                                    </option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="recruitment-search__criterion">
+                            <label for="recruitment-search-max-age">Age maximum</label>
+                            <input type="number"
+                                   id="recruitment-search-max-age"
+                                   class="recruitment-search__number"
+                                   min="@MinAgeText"
+                                   max="@MaxAgeText"
+                                   step="1"
+                                   placeholder="Tous les ages"
+                                   value="@AgeText"
+                                   @onchange="OnMaxAgeChangedAsync" />
+                            <span class="recruitment-search__hint">
+                                Une joueuse dont l'age n'est pas renseigne ne passe pas ce critere.
+                            </span>
+                        </div>
+
+                        <div class="recruitment-search__criterion">
+                            <label for="recruitment-search-cluster">Profil type</label>
+                            <select id="recruitment-search-cluster"
+                                    class="recruitment-search__select"
+                                    disabled="@(!Panel.IsClusterFilterAvailable)"
+                                    aria-describedby="@(Panel.IsClusterFilterAvailable ? null : "recruitment-search-cluster-off")"
+                                    @onchange="OnClusterChangedAsync">
+                                <option value="" selected="@(Panel.EffectiveCriteria.ClusterId is null)">
+                                    Tous les profils
+                                </option>
+                                @foreach (ChipOption<int> option in Panel.ClusterChoices)
+                                {
+                                    <option value="@option.Value"
+                                            selected="@(Panel.EffectiveCriteria.ClusterId == option.Value)">
+                                        @option.Label
+                                    </option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="recruitment-search__criterion recruitment-search__criterion--wide">
+                            <MultiChipFilter TValue="int"
+                                             Label="Clubs"
+                                             AllLabel="Tous les clubs"
+                                             Options="@Panel.TeamChoices"
+                                             Selected="@SelectedTeams"
+                                             SelectedChanged="OnTeamsChangedAsync" />
+                        </div>
+                    </fieldset>
+
+                    @if (Panel.ThresholdFeatures.Count > 0)
+                    {
+                        <fieldset class="recruitment-search__thresholds">
+                            <legend>Seuils minimaux</legend>
+                            <p class="recruitment-search__note" id="recruitment-search-threshold-hint">
+                                Chaque seuil est exprime dans l'unite de l'indicateur : un pourcentage de
+                                0 a 100 pour un taux, et une valeur @UnitText pour un decompte. Une
+                                joueuse sans valeur pour un indicateur seuille ne passe pas le seuil.
+                            </p>
+                            <ul class="recruitment-search__threshold-list">
+                                @foreach (FeatureDefinition feature in Panel.ThresholdFeatures)
+                                {
+                                    string code = feature.Code;
+                                    <li>
+                                        <label for="@ThresholdId(code)">@ThresholdLabel(feature)</label>
+                                        <input type="number"
+                                               id="@ThresholdId(code)"
+                                               class="recruitment-search__number"
+                                               min="0"
+                                               step="@ThresholdStep(feature)"
+                                               placeholder="Aucun seuil"
+                                               value="@ThresholdText(code)"
+                                               aria-describedby="recruitment-search-threshold-hint"
+                                               @onchange="args => OnThresholdChangedAsync(code, args)" />
+                                    </li>
+                                }
+                            </ul>
+                        </fieldset>
+                    }
+
+                    <RecruitmentWeightEditor Population="@Panel.Population"
+                                             Weights="@Weights"
+                                             WeightsChanged="OnWeightsChangedAsync" />
                 </div>
-
-                <div class="recruitment-search__criterion">
-                    <label for="recruitment-search-max-age">Age maximum</label>
-                    <input type="number"
-                           id="recruitment-search-max-age"
-                           class="recruitment-search__number"
-                           min="@MinAgeText"
-                           max="@MaxAgeText"
-                           step="1"
-                           placeholder="Tous les ages"
-                           value="@AgeText"
-                           @onchange="OnMaxAgeChangedAsync" />
-                    <span class="recruitment-search__hint">
-                        Une joueuse dont l'age n'est pas renseigne ne passe pas ce critere.
-                    </span>
+                    </div>
+                    <footer class="filter-drawer__foot">
+                        <div class="filter-drawer__foot-actions">
+                            <button type="button"
+                                    class="ghost-button"
+                                    @onclick="ClearCriteriaAsync"
+                                    disabled="@(ActiveCriteria.Count == 0)">
+                                Reinitialiser
+                            </button>
+                            <button type="button" class="primary-button" @onclick="CloseDrawerAsync">
+                                Appliquer
+                            </button>
+                        </div>
+                    </footer>
                 </div>
-
-                <div class="recruitment-search__criterion">
-                    <label for="recruitment-search-cluster">Profil type</label>
-                    <select id="recruitment-search-cluster"
-                            class="recruitment-search__select"
-                            disabled="@(!Panel.IsClusterFilterAvailable)"
-                            aria-describedby="@(Panel.IsClusterFilterAvailable ? null : "recruitment-search-cluster-off")"
-                            @onchange="OnClusterChangedAsync">
-                        <option value="" selected="@(Panel.EffectiveCriteria.ClusterId is null)">
-                            Tous les profils
-                        </option>
-                        @foreach (ChipOption<int> option in Panel.ClusterChoices)
-                        {
-                            <option value="@option.Value"
-                                    selected="@(Panel.EffectiveCriteria.ClusterId == option.Value)">
-                                @option.Label
-                            </option>
-                        }
-                    </select>
-                </div>
-
-                <div class="recruitment-search__criterion recruitment-search__criterion--wide">
-                    <MultiChipFilter TValue="int"
-                                     Label="Clubs"
-                                     AllLabel="Tous les clubs"
-                                     Options="@Panel.TeamChoices"
-                                     Selected="@SelectedTeams"
-                                     SelectedChanged="OnTeamsChangedAsync" />
-                </div>
-            </fieldset>
-
-            @if (Panel.ThresholdFeatures.Count > 0)
-            {
-                <fieldset class="recruitment-search__thresholds">
-                    <legend>Seuils minimaux</legend>
-                    <p class="recruitment-search__note" id="recruitment-search-threshold-hint">
-                        Chaque seuil est exprime dans l'unite de l'indicateur : un pourcentage de
-                        0 a 100 pour un taux, et une valeur @UnitText pour un decompte. Une
-                        joueuse sans valeur pour un indicateur seuille ne passe pas le seuil.
-                    </p>
-                    <ul class="recruitment-search__threshold-list">
-                        @foreach (FeatureDefinition feature in Panel.ThresholdFeatures)
-                        {
-                            string code = feature.Code;
-                            <li>
-                                <label for="@ThresholdId(code)">@ThresholdLabel(feature)</label>
-                                <input type="number"
-                                       id="@ThresholdId(code)"
-                                       class="recruitment-search__number"
-                                       min="0"
-                                       step="@ThresholdStep(feature)"
-                                       placeholder="Aucun seuil"
-                                       value="@ThresholdText(code)"
-                                       aria-describedby="recruitment-search-threshold-hint"
-                                       @onchange="args => OnThresholdChangedAsync(code, args)" />
-                            </li>
-                        }
-                    </ul>
-                </fieldset>
-            }
-
-            <RecruitmentWeightEditor Population="@Panel.Population"
-                                     Weights="@Weights"
-                                     WeightsChanged="OnWeightsChangedAsync" />
-        </div>
+            </div>
+        }
 
         @* Playing-time coverage is 99.5 % for season 2024-2025 but 4.1 % for 2025-2026, so a
            cohort with no valid k is the ordinary reading of the current season and not an
@@ -184,6 +234,54 @@ else
                 indicateurs, ce qui ne demande aucune segmentation.
             </p>
         }
+
+        @* Above the NoMatch / Ready split on purpose. Putting it inside the branch that
+           has results is how the first version of this row was written, and it recreated
+           the defect this page already paid for once: a panel reporting that nothing
+           matches while nothing on screen says which criterion cut the cohort. The row
+           has to be there precisely when the ranking is empty.
+           Panel_NoMatch_SaysSoAndKeepsTheControls pins it. *@
+        @* The row that pays for hiding the criteria. NN/g's hamburger study
+           measured the cost of hiding: used 27 % of the time against 48-50 %
+           when visible, users at least 39 % slower. Carbon requires a count on
+           the closed state, Baymard requires NAMES rather than a bare count.
+           None of the shipping scouting products surveyed offers removable
+           active-filter chips, so this is also the cheapest differentiation
+           available here. *@
+        <div class="recruitment-search__active" role="group" aria-label="Criteres actifs">
+            <button type="button" class="ghost-button recruitment-search__criteria-trigger" @onclick="OpenDrawerAsync">
+                Criteres
+                @if (ActiveCriteria.Count > 0)
+                {
+                    <span class="badge badge-outline">@ActiveCriteria.Count</span>
+                }
+            </button>
+
+            @if (ActiveCriteria.Count == 0)
+            {
+                <span class="recruitment-search__active-empty">
+                    Aucun critere : les @Panel.EligibleCount joueuses eligibles sont toutes classees.
+                </span>
+            }
+            else
+            {
+                @foreach (RecruitmentSearch.ActiveCriterion chip in ActiveCriteria)
+                {
+                    <button type="button"
+                            class="recruitment-chip"
+                            @onclick="() => RemoveCriterionAsync(chip)">
+                        <span>@chip.Label</span>
+                        <span class="recruitment-chip__remove" aria-hidden="true">&times;</span>
+                        <span class="sr-only">Retirer ce critere</span>
+                    </button>
+                }
+                <button type="button"
+                        class="recruitment-chip recruitment-chip--clear"
+                        @onclick="ClearCriteriaAsync">
+                    Tout effacer
+                </button>
+            }
+        </div>
 
         @if (Panel.State == SearchPanelState.NoMatch)
         {
@@ -426,6 +524,43 @@ else
     /// <c>Panel</c>: it is the same table the scores were computed from, so the
     /// wording cannot disagree with the numbers beside it.
     /// </summary>
+    /// <summary>
+    /// Whether the criteria drawer is open. Owned by the page, which registers the open
+    /// action with CommandBarService so the command bar renders the house "Filtrer"
+    /// button and its count badge; this component only renders the drawer and asks to
+    /// close it.
+    /// </summary>
+    [Parameter] public bool IsFilterDrawerOpen { get; set; }
+
+    [Parameter] public EventCallback<bool> IsFilterDrawerOpenChanged { get; set; }
+
+    /// <summary>
+    /// The chips above the results. Computed once per render from the panel model rather
+    /// than per use, because the row, its count badge and the drawer's Reinitialiser
+    /// button all read it and must agree.
+    /// </summary>
+    private IReadOnlyList<RecruitmentSearch.ActiveCriterion> ActiveCriteria =>
+        RecruitmentSearch.ActiveCriteria(Panel);
+
+    private Task OpenDrawerAsync() => IsFilterDrawerOpenChanged.InvokeAsync(true);
+
+    private Task CloseDrawerAsync() => IsFilterDrawerOpenChanged.InvokeAsync(false);
+
+    private Task RemoveCriterionAsync(RecruitmentSearch.ActiveCriterion chip) =>
+        EmitCriteriaAsync(RecruitmentSearch.Remove(Criteria, chip));
+
+    /// <summary>
+    /// Clears what narrows the cohort and keeps the weight table: the ranking of whoever
+    /// remains is a separate decision from who is in the running.
+    /// </summary>
+    private Task ClearCriteriaAsync() =>
+        EmitCriteriaAsync(RecruitmentSearch.ClearCriteria(Criteria));
+
+    private Task EmitCriteriaAsync(RecruitmentSearchCriteria next) =>
+        ReferenceEquals(next, Criteria) || !CriteriaChanged.HasDelegate
+            ? Task.CompletedTask
+            : CriteriaChanged.InvokeAsync(next);
+
     private bool HasWeightedCriterion => Weights.Values.Any(weight => weight > 0.0);
 
     private string CountText => !HasWeightedCriterion

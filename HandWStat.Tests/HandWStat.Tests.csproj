@@ -35,6 +35,7 @@
     <Compile Include="..\Models\Analytics\DashboardModels.cs" Link="Models\Analytics\DashboardModels.cs" />
     <Compile Include="..\Services\PlayerTableMapper.cs" Link="Services\PlayerTableMapper.cs" />
     <Compile Include="..\Models\Analytics\KpiModels.cs" Link="Models\Analytics\KpiModels.cs" />
+    <Compile Include="..\Services\CommandBarService.cs" Link="Services\CommandBarService.cs" />
     <Compile Include="..\Models\Analytics\MetricDisplayModels.cs" Link="Models\Analytics\MetricDisplayModels.cs" />
     <Compile Include="..\Models\Analytics\PositionBenchmarkHelper.cs" Link="Models\Analytics\PositionBenchmarkHelper.cs" />
     <Compile Include="..\Models\Analytics\PlayerSheetExportModels.cs" Link="Models\Analytics\PlayerSheetExportModels.cs" />

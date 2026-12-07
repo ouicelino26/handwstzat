@@ -482,6 +482,7 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         // §7.6 through the page: a criterion that cuts the cohort must not move a score.
         // TOTAL_GOALS is a /60 count of roughly 2 to 13 here, so 6 removes a real share of
         // the cohort — and the best candidate, who stays, keeps her exact score.
+        await OpenCriteriaAsync(cut);
         await cut.InvokeAsync(
             () => cut.Find("input#recruitment-threshold-total_goals").Change("6"));
         cut.WaitForAssertion(
@@ -537,6 +538,7 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         // The one criterion that needs the clustering is DISABLED and explained, never
         // silently ignored: the select is disabled, it offers no profile to choose, and it
         // points at the paragraph that says why.
+        await OpenCriteriaAsync(cut);
         IElement profile = cut.Find("select#recruitment-search-cluster");
         Assert.True(profile.HasAttribute("disabled"));
         Assert.Equal("recruitment-search-cluster-off", profile.GetAttribute("aria-describedby"));
@@ -552,6 +554,7 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         // player over 6 goals /60, and cutting the other 34 away leaves her score where it
         // was — a score recomputed over the filtered subset would move it.
         string outlier = ScoreOf(cut, "Player 35");
+        await OpenCriteriaAsync(cut);
         await cut.InvokeAsync(
             () => cut.Find("input#recruitment-threshold-total_goals").Change("6"));
         cut.WaitForAssertion(
@@ -761,6 +764,16 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         cut.InvokeAsync(() => All(cut, selector)[index].Click());
 
     /// <summary>
+    /// Opens the criteria drawer by clicking the chip row's trigger, which is how a coach
+    /// reaches the search controls now that they live in the house filter drawer instead
+    /// of in the results column. Clicking it rather than forcing the parameter also keeps
+    /// the trigger itself covered. Opening an already-open drawer is a no-op, so a test
+    /// may call this before each interaction without tracking the state.
+    /// </summary>
+    private static Task OpenCriteriaAsync(IRenderedComponent<Recruitment> cut) =>
+        ClickAsync(cut, "button.recruitment-search__criteria-trigger");
+
+    /// <summary>
     /// The one-line cohort readout above the results. The four counts used to be a local
     /// &lt;dl&gt; of tiles inside the cohort bar; measured on a populated cohort that grid
     /// cost ~190 px above the results while saying exactly what this sentence says, so the
@@ -790,6 +803,10 @@ public sealed class RecruitmentPageRenderTests : BunitContext
 
         Services.AddLogging();
         Services.AddSingleton<IApiAuthService>(auth);
+        // The page registers its criteria drawer with the command bar, which is how every
+        // other filtered page in the studio exposes its filters. Without the service the
+        // page cannot be constructed at all.
+        Services.AddSingleton<CommandBarService>();
         Services.AddSingleton(http);
         Services.AddSingleton(new StatsApiClient(http, new ApiSettings { BaseUrl = "http://test/" }, auth));
         Services.AddSingleton(scope);
