@@ -87,7 +87,11 @@
                 @foreach (RecruitmentClusterMember member in Card.Representatives)
                 {
                     <li class="recruitment-card__player @(member.IsHighlightTeam ? "is-followed" : string.Empty)">
-                        <span class="recruitment-card__player-name">@member.Name</span>
+                        <button type="button"
+                                class="recruitment-card__player-name"
+                                aria-pressed="@(member.PlayerId == PinnedPlayerId ? "true" : "false")"
+                                aria-label="@SheetLabel(member)"
+                                @onclick="() => EmitSheetAsync(member.PlayerId)">@member.Name</button>
                         <span class="recruitment-card__player-team">@TeamOf(member)</span>
                         <span class="recruitment-card__player-actions">
                             <a class="ghost-button recruitment-card__action"
@@ -126,7 +130,11 @@
                 @foreach (RecruitmentClusterMember member in Card.HighlightTeamMembers)
                 {
                     <li class="recruitment-card__player is-followed">
-                        <span class="recruitment-card__player-name">@member.Name</span>
+                        <button type="button"
+                                class="recruitment-card__player-name"
+                                aria-pressed="@(member.PlayerId == PinnedPlayerId ? "true" : "false")"
+                                aria-label="@SheetLabel(member)"
+                                @onclick="() => EmitSheetAsync(member.PlayerId)">@member.Name</button>
                         <span class="recruitment-card__player-team">@TeamOf(member)</span>
                         <span class="recruitment-card__player-actions">
                             <a class="ghost-button recruitment-card__action"
@@ -190,7 +198,26 @@
     /// </summary>
     [Parameter] public EventCallback<int> SimilarityRequested { get; set; }
 
+    /// <summary>
+    /// Player whose sheet the page has pinned, or null for none. It is the pressed state of
+    /// the name buttons below and nothing else; the card never filters on it.
+    /// </summary>
+    [Parameter] public int? PinnedPlayerId { get; set; }
+
+    /// <summary>
+    /// Raised with a player id when her name is pressed. The map pins the same sheet from a
+    /// marker click, but a marker is 5 px wide and is not a control — these buttons are the
+    /// path that works without a mouse, which is why the name itself carries the action
+    /// rather than a fourth button crowding the row.
+    /// </summary>
+    [Parameter] public EventCallback<int> SheetRequested { get; set; }
+
     private string HeadingId => $"recruitment-card-{Card.ClusterId}";
+
+    private string SheetLabel(RecruitmentClusterMember member) =>
+        member.PlayerId == PinnedPlayerId
+            ? $"Fermer la fiche de {member.Name}"
+            : $"Ouvrir la fiche de {member.Name}";
 
     /// <summary>
     /// Heading of the followed-team block: the team by name when the scope resolved one,
@@ -236,4 +263,7 @@
 
     private Task EmitSimilarityAsync(int playerId) =>
         SimilarityRequested.HasDelegate ? SimilarityRequested.InvokeAsync(playerId) : Task.CompletedTask;
+
+    private Task EmitSheetAsync(int playerId) =>
+        SheetRequested.HasDelegate ? SheetRequested.InvokeAsync(playerId) : Task.CompletedTask;
 }

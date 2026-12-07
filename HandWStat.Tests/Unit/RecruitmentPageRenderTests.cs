@@ -637,6 +637,63 @@ public sealed class RecruitmentPageRenderTests : BunitContext
             .ToList();
 
     [Fact]
+    public async Task Page_Ready_AMarkerAndAPlayerNameBothOpenAndCloseTheSameSheet()
+    {
+        Arrange(responses: Load(Eligible(60)));
+
+        IRenderedComponent<Recruitment> cut = Render<Recruitment>();
+        cut.WaitForAssertion(() => AssertReading(cut, Reading.Ready), Settle);
+
+        // Nothing pinned to begin with: the sheet answers a gesture, it is not a default.
+        Assert.Empty(All(cut, "section.recruitment-sheet"));
+
+        // A marker opens it. Markers are 5 px wide and are deliberately not controls, so
+        // this is the pointer path.
+        await ClickAsync(cut, "use.recruitment-map__point");
+        cut.WaitForAssertion(
+            () => Assert.Single(All(cut, "section.recruitment-sheet")),
+            Settle);
+
+        // And the plot marks her, so the sheet is never anonymous on the cloud.
+        Assert.Single(All(cut, "use.recruitment-map__point.is-pinned"));
+
+        // Clicking the same marker again closes it: a marker is a toggle, so it never
+        // leaves a coach hunting for a way out.
+        await ClickAsync(cut, "use.recruitment-map__point");
+        cut.WaitForAssertion(() => Assert.Empty(All(cut, "section.recruitment-sheet")), Settle);
+        Assert.Empty(All(cut, "use.recruitment-map__point.is-pinned"));
+
+        // The keyboard path reaches the same sheet, for the players the cards list. Note
+        // the scope: the cards list a cluster's representatives and the followed team, NOT
+        // all 127 plotted players, so a marker can open a sheet that no button on the page
+        // can. That gap is real and is recorded in KNOWN_LIMITATIONS.md; what this asserts
+        // is that where a button does exist, it and the marker agree.
+        IElement nameButton = All(cut, "button.recruitment-card__player-name")[0];
+        string named = nameButton.TextContent.Trim();
+        await cut.InvokeAsync(() => nameButton.Click());
+
+        cut.WaitForAssertion(
+            () => Assert.Equal(named, cut.Find("#recruitment-sheet-heading").TextContent.Trim()),
+            Settle);
+
+        // Pressed, so a screen-reader user knows which sheet is open, and her marker is the
+        // one the plot singles out.
+        Assert.Equal(
+            "true",
+            All(cut, "button.recruitment-card__player-name")
+                .Single(button => button.TextContent.Trim() == named)
+                .GetAttribute("aria-pressed"));
+        Assert.Single(All(cut, "use.recruitment-map__point.is-pinned"));
+
+        // The name is a toggle too.
+        await cut.InvokeAsync(
+            () => All(cut, "button.recruitment-card__player-name")
+                .Single(button => button.TextContent.Trim() == named)
+                .Click());
+        cut.WaitForAssertion(() => Assert.Empty(All(cut, "section.recruitment-sheet")), Settle);
+    }
+
+    [Fact]
     public async Task Page_Ready_HighlightingAProfileFromItsCardFiltersThePlot()
     {
         Arrange(responses: Load(Eligible(60)));
@@ -650,14 +707,17 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         Assert.NotEmpty(cards);
         Assert.Empty(All(cut, "g.recruitment-map__series.is-muted"));
 
-        // One highlight button per card, and it is the card's only aria-pressed control.
-        var highlights = All(cut, "article.recruitment-card button[aria-pressed]");
+        // One highlight button per card, selected by its own class.  It was once the card's
+        // only aria-pressed control, and that is no longer what identifies it: each player
+        // name is a toggle too, opening and closing her sheet, so it carries aria-pressed
+        // for the same reason this button does.
+        var highlights = All(cut, "article.recruitment-card button.recruitment-card__action[aria-pressed]");
         Assert.Equal(profiles, highlights.Count);
         Assert.All(
             highlights,
             button => Assert.Equal("Mettre ce profil en avant", button.TextContent.Trim()));
 
-        await ClickAsync(cut, "article.recruitment-card button[aria-pressed]");
+        await ClickAsync(cut, "article.recruitment-card button.recruitment-card__action[aria-pressed]");
 
         // The card's button is the affordance the 5 px markers deliberately are not, so
         // pressing it has to reach the plot.

@@ -292,8 +292,8 @@ public sealed class RecruitmentProfilesRenderTests : BunitContext
                 .TextContent);
 
         // The members are listed, so a missing name hides nobody.
-        var listed = All(cut, "li.recruitment-card__player.is-followed span.recruitment-card__player-name")
-            .Select(span => span.TextContent)
+        var listed = All(cut, "li.recruitment-card__player.is-followed button.recruitment-card__player-name")
+            .Select(button => button.TextContent)
             .ToList();
         foreach (RecruitmentClusterMember member in card.HighlightTeamMembers)
         {

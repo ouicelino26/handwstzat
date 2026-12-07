@@ -332,7 +332,19 @@
                                                    HighlightTeamId="@HighlightTeamId"
                                                    HighlightTeamName="@HighlightTeamName"
                                                    SelectedClusterId="@SelectedClusterId"
-                                                   SelectionCleared="ClearSelectedCluster" />
+                                                   SelectionCleared="ClearSelectedCluster"
+                                                   PinnedPlayerId="@_pinnedPlayerId"
+                                                   PlayerPinned="TogglePinnedPlayer" />
+
+                            @* Between the plot and the cards: it answers a gesture made on
+                               the plot, so it belongs next to it, and pushing the cards down
+                               is the point — the sheet is what the coach just asked for. *@
+                            @if (PlayerSheet is { } sheet)
+                            {
+                                <RecruitmentPlayerSheet @key="sheet.PlayerId"
+                                                        Sheet="@sheet"
+                                                        Closed="ClearPinnedPlayer" />
+                            }
 
                             @* Rendered unconditionally: the list is empty exactly when the
                                map above shows its state card, and an empty grid shows
@@ -347,7 +359,9 @@
                                                             HighlightTeamName="@HighlightTeamName"
                                                             HighlightTeamId="@HighlightTeamId"
                                                             SelectToggled="ToggleSelectedCluster"
-                                                            SimilarityRequested="HandleSimilarityRequested" />
+                                                            SimilarityRequested="HandleSimilarityRequested"
+                                                            PinnedPlayerId="@_pinnedPlayerId"
+                                                            SheetRequested="TogglePinnedPlayer" />
                                 }
                             </div>
                             break;
@@ -423,6 +437,65 @@
         _selectedClusterId = SelectedClusterId == clusterId ? null : clusterId;
 
     private void ClearSelectedCluster() => _selectedClusterId = null;
+
+    // ── Profils: the pinned player sheet ──────────────────────────────────────
+    // Same reasoning as the highlighted profile: it belongs to one sub-tab, so it lives
+    // here rather than in the base the three of them share.  null is "nothing pinned";
+    // a player id is never 0.
+
+    private int? _pinnedPlayerId;
+
+    // Memoised on the pinned player and on the same three inputs the plot and the cards
+    // memoise on, because BuildSheet reads exactly those.  Hovering the plot moves
+    // nothing here, so moving the cursor across 127 markers rebuilds no sheet.
+    private RecruitmentPlayerSheetModel? _playerSheet;
+    private RecruitmentModel? _sheetFromModel;
+    private IReadOnlyDictionary<int, PlayerGlobalStatsDto>? _sheetFromDirectory;
+    private int? _sheetFromHighlightTeamId;
+    private int? _sheetFromPlayerId;
+    private bool _sheetBuilt;
+
+    /// <summary>
+    /// The pinned player's sheet, or null when nothing is pinned or the loaded model does
+    /// not place her.  A switch of population, normalisation or preset retrains on its own
+    /// cohort, and a player kept across it may not be in the new one: BuildSheet returns
+    /// null for her and the sheet disappears rather than describing her with the previous
+    /// model's numbers.
+    /// </summary>
+    private RecruitmentPlayerSheetModel? PlayerSheet
+    {
+        get
+        {
+            if (_sheetBuilt
+                && ReferenceEquals(Model, _sheetFromModel)
+                && ReferenceEquals(PlayerDirectory, _sheetFromDirectory)
+                && _sheetFromHighlightTeamId == HighlightTeamId
+                && _sheetFromPlayerId == _pinnedPlayerId)
+            {
+                return _playerSheet;
+            }
+
+            _sheetFromModel = Model;
+            _sheetFromDirectory = PlayerDirectory;
+            _sheetFromHighlightTeamId = HighlightTeamId;
+            _sheetFromPlayerId = _pinnedPlayerId;
+            _sheetBuilt = true;
+            _playerSheet = _pinnedPlayerId is { } id
+                ? RecruitmentProfilesView.BuildSheet(Model, id, HighlightTeamId, PlayerDirectory)
+                : null;
+
+            return _playerSheet;
+        }
+    }
+
+    /// <summary>
+    /// Pressing the pinned player again closes her sheet, so the marker and the name button
+    /// are both toggles and neither leaves the coach hunting for a close button.
+    /// </summary>
+    private void TogglePinnedPlayer(int playerId) =>
+        _pinnedPlayerId = _pinnedPlayerId == playerId ? null : playerId;
+
+    private void ClearPinnedPlayer() => _pinnedPlayerId = null;
 
     // ── Similarite: the reference player and the three filters ────────────────
     // Both belong to one sub-tab, and both live here rather than in the panel for the

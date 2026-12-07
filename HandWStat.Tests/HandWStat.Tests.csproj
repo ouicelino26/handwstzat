@@ -151,6 +151,7 @@
     <RazorComponent Include="..\Components\Shared\RecruitmentCohortReadout.razor" Link="Components\Shared\RecruitmentCohortReadout.razor" />
     <RazorComponent Include="..\Components\Shared\RecruitmentClusterMap.razor" Link="Components\Shared\RecruitmentClusterMap.razor" />
     <RazorComponent Include="..\Components\Shared\RecruitmentClusterCard.razor" Link="Components\Shared\RecruitmentClusterCard.razor" />
+    <RazorComponent Include="..\Components\Shared\RecruitmentPlayerSheet.razor" Link="Components\Shared\RecruitmentPlayerSheet.razor" />
 
     <!-- Task 12: the Similarite sub-tab. -->
     <RazorComponent Include="..\Components\Shared\RecruitmentSimilarityPanel.razor" Link="Components\Shared\RecruitmentSimilarityPanel.razor" />

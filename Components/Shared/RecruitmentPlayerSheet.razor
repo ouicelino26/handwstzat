@@ -1,0 +1,300 @@
+@using HandWStat.Models.Recruitment
+
+@* ─────────────────────────────────────────────────────────────────────────────
+   The pinned sheet of one plotted player, under the cluster map.
+
+   Parameter-driven, per Ruling 11-B: it inherits nothing, injects nothing and
+   loads nothing.  Everything shown comes from RecruitmentPlayerSheetModel, built and
+   tested in RecruitmentProfilesView.
+
+   Why it exists: the map's markers are 5 px wide and carry no identity, so a
+   coach could see a player sitting far from every profile centre and have no way
+   to learn who she was.  This sheet is that answer, and it is reached two ways —
+   clicking a marker, and the player buttons on the cluster cards, which is the
+   path that works without a mouse.
+
+   The reading it has to get right:
+    - An unmeasured feature is NOT a reading at the cohort mean.  Neutral
+      imputation puts an absent value's z at exactly 0.00, and so does a genuine
+      average performance; the sheet distinguishes them because
+      RecruitmentSheetFeature.Value is null only in the first case.
+    - A column the whole cohort shares gives everyone z = 0.00, which says nothing
+      about the player either.  HasSpread marks it and the row says so.
+    - A positive deviation is not automatically good.  Four features are
+      LowerIsBetter, so the tone comes from IsFavourable and never from the sign.
+
+   Names and team names come from the API and are never trusted: each is written
+   as element content, so Razor's encoder handles it, and none is ever markup.
+   ───────────────────────────────────────────────────────────────────────────── *@
+
+<section class="recruitment-sheet"
+         style="@SheetStyle"
+         aria-labelledby="recruitment-sheet-heading"
+         tabindex="-1"
+         @ref="_root">
+
+    <header class="recruitment-sheet__head">
+        <div class="recruitment-sheet__identity">
+            <p class="section-kicker">Fiche joueuse</p>
+            <h4 id="recruitment-sheet-heading">@Sheet.Name</h4>
+            <p class="recruitment-sheet__meta">@IdentityLine</p>
+        </div>
+        <button type="button"
+                class="ghost-button recruitment-sheet__close"
+                aria-label="Fermer la fiche de @Sheet.Name"
+                @onclick="EmitCloseAsync">
+            Fermer
+        </button>
+    </header>
+
+    <dl class="recruitment-sheet__position">
+        <div>
+            <dt>Profil type</dt>
+            <dd>@Sheet.ProfileName</dd>
+        </div>
+        <div>
+            <dt>@Sheet.XLabel</dt>
+            <dd>@Z(Sheet.AxisX)</dd>
+        </div>
+        <div>
+            <dt>@Sheet.YLabel</dt>
+            <dd>@Z(Sheet.AxisY)</dd>
+        </div>
+        <div>
+            <dt>Distance au centre du profil</dt>
+            <dd>@Distance</dd>
+        </div>
+    </dl>
+
+    <p class="recruitment-sheet__typicality">@TypicalityLine</p>
+
+    <table class="recruitment-sheet__features">
+        <caption>
+            Les @Sheet.Features.Count indicateurs du modele, compares a la moyenne de la
+            cohorte. @MeasuredLine
+        </caption>
+        <thead>
+            <tr>
+                <th scope="col">Indicateur</th>
+                <th scope="col">@Sheet.Name</th>
+                <th scope="col">Moyenne cohorte</th>
+                <th scope="col">Ecart</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (RecruitmentSheetFeature feature in Ordered)
+            {
+                <tr class="@RowClass(feature)">
+                    <th scope="row">
+                        @feature.Label
+                        @if (feature.LowerIsBetter)
+                        {
+                            @* Said on the row, not only in the footnote: without it a reader
+                               sees "+1,20" painted as a weakness and reads a rendering fault
+                               instead of the feature's direction. *@
+                            <span class="recruitment-sheet__direction">moins est mieux</span>
+                        }
+                    </th>
+                    <td class="@(feature.Value is null ? "data-na" : null)">@ValueText(feature)</td>
+                    <td>@MeanText(feature)</td>
+                    <td class="recruitment-sheet__gap">
+                        @if (!feature.HasSpread)
+                        {
+                            <span class="data-na">cohorte sans dispersion</span>
+                        }
+                        else if (feature.Z is not { } z)
+                        {
+                            <span class="data-na">non comparable</span>
+                        }
+                        else
+                        {
+                            <span class="recruitment-sheet__bar" aria-hidden="true">
+                                @* Two independent classes, because the two questions are
+                                   independent: the SIDE comes from the sign of z, and the
+                                   COLOUR from whether that side favours the player, which
+                                   LowerIsBetter can invert. Colouring and placing from one
+                                   class made every fill grow from the left edge. *@
+                                <span class="recruitment-sheet__bar-fill @SideClass(z) @FillClass(feature)"
+                                      style="width:@Share(z)%"></span>
+                            </span>
+                            <strong class="recruitment-sheet__score">@Z(z)</strong>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <p class="recruitment-sheet__hint">
+        Les ecarts sont en ecarts-types a la moyenne de la cohorte : 0,00 est la moyenne,
+        +1,00 un ecart-type au-dessus. Un indicateur non renseigne n'est pas un indicateur
+        a la moyenne : le modele le place au centre pour ne pas penaliser la joueuse, et la
+        colonne Ecart reste vide plutot que d'afficher 0,00. Les valeurs de comptage suivent
+        la normalisation de la cohorte (@Unit) ; les taux sont en pourcentage.
+    </p>
+</section>
+
+@code {
+    /// <summary>
+    /// The sheet's content, built by <c>RecruitmentProfilesView.BuildSheet</c>. The page
+    /// renders this component only when it has one, so there is no null state here.
+    /// </summary>
+    [Parameter, EditorRequired] public RecruitmentPlayerSheetModel Sheet { get; set; } = default!;
+
+    /// <summary>Raised when the user closes the sheet; the page owns the pinned player.</summary>
+    [Parameter] public EventCallback Closed { get; set; }
+
+    private ElementReference _root;
+    private int _focusedPlayerId;
+
+    /// <summary>
+    /// Moves focus to the sheet when it first appears for a player, so that opening it
+    /// from a card button does not leave a keyboard user at the other end of the page with
+    /// no indication that anything happened. Re-pinning the same player does not steal
+    /// focus again.
+    /// </summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusedPlayerId == Sheet.PlayerId)
+        {
+            return;
+        }
+
+        _focusedPlayerId = Sheet.PlayerId;
+        await _root.FocusAsync();
+    }
+
+    private string SheetStyle =>
+        $"--cluster-color: {RecruitmentProfilesView.ClusterColor(Sheet.ClusterId)};";
+
+    /// <summary>
+    /// Team, position and age in one line, each part dropped when the directory has none
+    /// rather than shown as an empty field. The followed team is named as such because the
+    /// map enlarges her marker and the sheet has to say why.
+    /// </summary>
+    private string IdentityLine
+    {
+        get
+        {
+            var parts = new List<string>(4);
+            parts.Add(string.IsNullOrWhiteSpace(Sheet.TeamName) ? "Equipe non renseignee" : Sheet.TeamName!);
+
+            if (!string.IsNullOrWhiteSpace(Sheet.PositionName))
+            {
+                parts.Add(Sheet.PositionName!);
+            }
+
+            if (Sheet.Age is { } age)
+            {
+                parts.Add($"{age} ans");
+            }
+
+            if (Sheet.IsHighlightTeam)
+            {
+                parts.Add("equipe suivie");
+            }
+
+            return string.Join(" · ", parts);
+        }
+    }
+
+    private string Distance => Sheet.DistanceToCentroid.ToString("0.00");
+
+    /// <summary>
+    /// How typical of her profile she is, in words, because the raw distance above means
+    /// nothing without a scale. The thresholds are read against the cohort's own spread:
+    /// the vector is standardised, so a distance is in standard deviations across the
+    /// clustered features.
+    /// </summary>
+    private string TypicalityLine => Sheet.DistanceToCentroid switch
+    {
+        < 1.0 => $"Tres representative de {Sheet.ProfileName} : elle est proche du centre du profil.",
+        < 2.5 => $"Representative de {Sheet.ProfileName}, sans etre au centre du profil.",
+        _ => $"Rattachee a {Sheet.ProfileName} mais loin de son centre : "
+             + "c'est le profil le moins eloigne d'elle, pas un profil qui la decrit bien."
+    };
+
+    private string MeasuredLine =>
+        Sheet.MeasuredCount == Sheet.Features.Count
+            ? "Tous sont renseignes pour cette joueuse."
+            : $"{Sheet.MeasuredCount} sur {Sheet.Features.Count} sont renseignes pour cette joueuse.";
+
+    private string Unit => RecruitmentSearch.UnitOf(Sheet.Mode);
+
+    /// <summary>
+    /// Strongest deviations first, then the rest in model order. A coach opening a sheet
+    /// asks what stands out, and model order buries it: the two features that separate her
+    /// from the cohort can sit at positions 11 and 14 of 15. Unmeasured and
+    /// non-comparable rows sort last, because they carry no deviation to rank.
+    /// </summary>
+    private IEnumerable<RecruitmentSheetFeature> Ordered =>
+        Sheet.Features
+            .Select((feature, order) => (feature, order))
+            .OrderByDescending(entry => entry.feature.HasSpread && entry.feature.Z is not null)
+            .ThenByDescending(entry => entry.feature.Z is { } z ? Math.Abs(z) : 0.0)
+            .ThenBy(entry => entry.order)
+            .Select(entry => entry.feature);
+
+    private static string? RowClass(RecruitmentSheetFeature feature) => feature.IsFavourable switch
+    {
+        true => "is-strength",
+        false => "is-weakness",
+        _ => null
+    };
+
+    /// <summary>
+    /// Which side of the cohort mean the bar grows from, which is the sign of z and nothing
+    /// else. A negative deviation on a LowerIsBetter feature is a strength, and it still
+    /// belongs on the left of the mean: the bar reports where she sits, the colour reports
+    /// what that is worth.
+    /// </summary>
+    private static string SideClass(double z) => z < 0.0 ? "is-below" : "is-above";
+
+    private static string FillClass(RecruitmentSheetFeature feature) => feature.IsFavourable switch
+    {
+        true => "is-favourable",
+        false => "is-unfavourable",
+        _ => "is-neutral"
+    };
+
+    /// <summary>
+    /// The player's measured value, or an explicit "non renseigne". Never a 0 standing in
+    /// for an absence: that is the house contract this whole sheet is built around.
+    /// </summary>
+    private static string ValueText(RecruitmentSheetFeature feature) =>
+        feature.Value is { } value ? Number(value, feature.IsRate) : "non renseigne";
+
+    private static string MeanText(RecruitmentSheetFeature feature) =>
+        Number(feature.CohortMean, feature.IsRate);
+
+    /// <summary>
+    /// A rate is a percentage on the 0-100 scale the feature set documents; everything else
+    /// is printed as a plain number with no unit appended. No unit per row on purpose: a
+    /// feature can be mode-independent without being a rate — ASSIST_TURNOVER_RATIO is a
+    /// ratio, not a percentage — so deriving "/60" from IsRate would label a ratio with a
+    /// unit it does not have (RecruitmentFeatureSet.cs:14-16). The footnote names the
+    /// cohort's normalisation once instead.
+    /// </summary>
+    private static string Number(double value, bool isRate) =>
+        isRate ? $"{value.ToString("0.#")} %" : value.ToString("0.##");
+
+    /// <summary>
+    /// Signed, two decimals, in the page's culture like every other number on screen.
+    /// Matches RecruitmentClusterCard.razor:221 so the sheet and the cards read alike.
+    /// </summary>
+    private static string Z(double score) => score.ToString("+0.00;-0.00;0.00");
+
+    private const double BarFullScale = 2.5;
+
+    /// <summary>
+    /// Half-width of the diverging bar as an integer percentage, clamped at
+    /// <c>BarFullScale</c> standard deviations. Decorative: the bar is aria-hidden and the
+    /// signed number beside it is the accessible reading. Integer so no decimal separator
+    /// reaches the CSS, where a comma would drop the declaration.
+    /// </summary>
+    private static int Share(double score) =>
+        (int)Math.Round(Math.Min(Math.Abs(score), BarFullScale) / BarFullScale * 50.0);
+
+    private Task EmitCloseAsync() =>
+        Closed.HasDelegate ? Closed.InvokeAsync() : Task.CompletedTask;
+}
