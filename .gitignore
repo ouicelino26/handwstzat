@@ -25,6 +25,10 @@ audit_reports/
 *_backup_*.json
 .ai-context/
 .artifacts/
+# scripts/release/Package-Windows.ps1 publishes to artifacts\windows\<version>\,
+# without the leading dot that .artifacts/ above covers, so release output was
+# landing in git status as untracked — 338 MB of it after one Windows publish.
+artifacts/
 
 # Compiled Android / Windows packages — never commit binaries
 *.apk
