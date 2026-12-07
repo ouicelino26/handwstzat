@@ -333,5 +333,23 @@ else if (Snapshot is not null)
                 </div>
             </section>
         }
+
+        @* ── Tableau analytique, partage avec la page Today ── *@
+        @* No section header here: AnalyticsPlayerTablePanel carries its own kicker and
+           title, and adding one stacked the same two lines twice. *@
+        <section class="legend-table-section" aria-label="Tableau analytique joueuses">
+            @if (PlayerTableError is { } tableError)
+            {
+                <StateCard Kicker="Tableau indisponible"
+                           Title="Le tableau analytique n'a pas pu etre charge"
+                           Message="@tableError"
+                           Tone="error" />
+            }
+            else
+            {
+                <AnalyticsPlayerTablePanel PlayerTable="@PlayerTable"
+                                           IsPlayerTableLoading="@IsPlayerTableLoading" />
+            }
+        </section>
     </div>
 }

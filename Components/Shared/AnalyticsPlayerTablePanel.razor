@@ -1,0 +1,796 @@
+@using HandWStat.Models.Analytics
+@namespace HandWStat.Components.Shared
+
+@* ─────────────────────────────────────────────────────────────────────────────
+   The analytics player table: field players and goalkeepers, each with a view
+   switch, a search box, a position filter and sortable columns.
+
+   It was the "Classements globaux" section of the Today page and moved here
+   unchanged so the Hall of Legends can show the same table rather than a second
+   implementation of it. Today renders it under its own tab guard; Legends
+   renders it under the all-time filters.
+
+   Everything it needs beyond the data is view state — which group is shown, the
+   search text, the position, the two sort keys — so it owns that itself and
+   takes only the table and its loading flag. Lifting that state to the two
+   pages would have made both of them carry eleven fields they never read, and
+   would have let the two pages drift apart on what "summary" means.
+
+   The parameters keep the page's own names, so every member below is the page's
+   own, moved verbatim: the sorting, the rate-cell renderer and the count tones
+   are the behaviour Today already shipped, not a reimplementation of it.
+   ───────────────────────────────────────────────────────────────────────────── *@
+
+        @if (IsPlayerTableLoading)
+        {
+            <PageLoader Kicker="Chargement à la demande"
+                        Title="Chargement du tableau analytique"
+                        Message="Cette section est chargée uniquement lorsque vous l'ouvrez." />
+        }
+
+        <div class="dashboard-panel pt-panel">
+            <div class="dashboard-panel-head">
+                <div>
+                    <p class="dashboard-section-kicker">Classements globaux</p>
+                    <h3>Tableau analytique joueuses</h3>
+                </div>
+            </div>
+
+            <!-- Groupe joueuses de champ / gardiennes -->
+            <div class="player-table-group-tabs">
+                <button type="button"
+                        class="ptg-tab @(PlayerTableGroup == "field" ? "active" : string.Empty)"
+                        @onclick='() => SetPlayerTableGroup("field")'>
+                    Joueuses de champ
+                    <span class="ptg-count">@PlayerTable.FieldPlayers.Count</span>
+                </button>
+                <button type="button"
+                        class="ptg-tab @(PlayerTableGroup == "goalkeeper" ? "active" : string.Empty)"
+                        @onclick='() => SetPlayerTableGroup("goalkeeper")'>
+                    Gardiennes
+                    <span class="ptg-count">@PlayerTable.Goalkeepers.Count</span>
+                </button>
+            </div>
+
+            <!-- Barre de filtres locaux -->
+            <div class="player-table-local-filters">
+                <input type="search"
+                       placeholder="Rechercher une joueuse&hellip;"
+                       value="@PlayerTableSearch"
+                       @oninput="e => PlayerTableSearch = e.Value?.ToString() ?? string.Empty"
+                       class="pt-search"
+                       aria-label="Rechercher une joueuse" />
+
+                @if (PlayerTableGroup == "field")
+                {
+                    <div class="pt-pos-chips" role="group" aria-label="Filtrer par poste">
+                        <button type="button"
+                                class="pt-pos-chip @(PlayerTablePositionId is null ? "active" : string.Empty)"
+                                @onclick="() => SetPlayerTablePosition(null)">
+                            Tout
+                        </button>
+                        @foreach (var pos in PlayerTableFieldPositions)
+                        {
+                            <button type="button"
+                                    class="pt-pos-chip @(PlayerTablePositionId == pos.Id ? "active" : string.Empty)"
+                                    @onclick="() => SetPlayerTablePosition(pos.Id)">
+                                @pos.Code
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+
+            @if (PlayerTableGroup == "field")
+            {
+                <!-- Sous-onglets vue joueuses de champ -->
+                <div class="player-table-view-tabs">
+                    <button type="button"
+                            class="ptv-tab @(FieldView == "summary" ? "active" : string.Empty)"
+                            @onclick='() => FieldView = "summary"'>
+                        Synthèse
+                    </button>
+                    <button type="button"
+                            class="ptv-tab @(FieldView == "attack" ? "active" : string.Empty)"
+                            @onclick='() => FieldView = "attack"'>
+                        Attaque
+                    </button>
+                    <button type="button"
+                            class="ptv-tab @(FieldView == "defense" ? "active" : string.Empty)"
+                            @onclick='() => FieldView = "defense"'>
+                        Défense
+                    </button>
+                </div>
+
+                <!-- Tableau joueuses de champ -->
+
+                @if (FilteredFieldRows.Count == 0)
+                {
+                    <StateCard Kicker="Aucune joueuse"
+                               Title="Aucune joueuse dans ce filtre"
+                               Message="Changez le poste ou elargissez la recherche."
+                               Tone="empty"
+                               CssClass="empty-card-inline" />
+                }
+                else
+                {
+                    <div class="pt-table-wrap" role="region" aria-label="Tableau joueuses de champ" style="height: 60vh; overflow-y: auto;">
+                        <table class="analytics-table analytics-table--@FieldView" role="grid">
+                            <caption class="sr-only">Tableau analytique des joueuses de champ — vue @FieldView</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col" class="col-identity" aria-sort="@PtSortAria("pt-name")">
+                                        <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-name")'>
+                                            Joueuse @PtSortGlyph("pt-name")
+                                        </button>
+                                    </th>
+                                    @if (FieldView != "defense")
+                                    {
+                                        <th scope="col" class="hide-mobile" aria-sort="@PtSortAria("pt-team")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-team")'>
+                                                Equipe @PtSortGlyph("pt-team")
+                                            </button>
+                                        </th>
+                                    }
+                                    <th scope="col" aria-sort="@PtSortAria("pt-matches")">
+                                        <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-matches")'>
+                                            MJ @PtSortGlyph("pt-matches")
+                                        </button>
+                                    </th>
+                                    @if (FieldView == "summary" || FieldView == "attack")
+                                    {
+                                        <th scope="col" aria-sort="@PtSortAria("pt-goals")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-goals")'>
+                                                Buts @PtSortGlyph("pt-goals")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-open-goals")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-open-goals")'>
+                                                Buts jeu @PtSortGlyph("pt-open-goals")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-penalty-goals")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-penalty-goals")'>
+                                                Buts 7m @PtSortGlyph("pt-penalty-goals")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-assists")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-assists")'>
+                                                Passes @PtSortGlyph("pt-assists")
+                                            </button>
+                                        </th>
+                                    }
+                                    @if (FieldView == "attack")
+                                    {
+                                        <th scope="col" aria-sort="none" title="Non disponible en V1">
+                                            7m obtenus
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-turnovers")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-turnovers")'>
+                                                Pertes @PtSortGlyph("pt-turnovers")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-bad-passes")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-bad-passes")'>
+                                                Mauvaises passes @PtSortGlyph("pt-bad-passes")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="none" title="Donnee non disponible en V1">
+                                            PivotPF
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-open-shot-rate")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-open-shot-rate")'>
+                                                Taux jeu @PtSortGlyph("pt-open-shot-rate")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-penalty-shot-rate")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-penalty-shot-rate")'>
+                                                Taux 7m @PtSortGlyph("pt-penalty-shot-rate")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-total-shot-rate")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-total-shot-rate")'>
+                                                Taux global @PtSortGlyph("pt-total-shot-rate")
+                                            </button>
+                                        </th>
+                                    }
+                                    @if (FieldView == "summary")
+                                    {
+                                        <th scope="col" aria-sort="@PtSortAria("pt-total-shot-rate")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-total-shot-rate")'>
+                                                Taux tir @PtSortGlyph("pt-total-shot-rate")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-interceptions")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-interceptions")'>
+                                                Int. @PtSortGlyph("pt-interceptions")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-turnovers")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-turnovers")'>
+                                                Pertes @PtSortGlyph("pt-turnovers")
+                                            </button>
+                                        </th>
+                                    }
+                                    @if (FieldView == "defense")
+                                    {
+                                        <th scope="col" aria-sort="@PtSortAria("pt-interceptions")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-interceptions")'>
+                                                Interceptions @PtSortGlyph("pt-interceptions")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-blocks")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-blocks")'>
+                                                Contres @PtSortGlyph("pt-blocks")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-neutralizations")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-neutralizations")'>
+                                                Neutral. @PtSortGlyph("pt-neutralizations")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-fouls-drawn")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-fouls-drawn")'>
+                                                PF prov. @PtSortGlyph("pt-fouls-drawn")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-penalties-conceded")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-penalties-conceded")'>
+                                                Pen. c. @PtSortGlyph("pt-penalties-conceded")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@PtSortAria("pt-sanctions")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetPlayerTableSort("pt-sanctions")'>
+                                                Sanctions @PtSortGlyph("pt-sanctions")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="none" title="Non disponible en V1">
+                                            Sanct. obtenues
+                                        </th>
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <Virtualize Items="FilteredFieldRows.ToList()" TItem="DashboardFieldPlayerRow" Context="row" OverscanCount="5">
+                                    <tr>
+                                        <td class="col-identity">
+                                            <span class="pt-name">@row.Identity.FullName</span>
+                                            <span class="pt-position-badge">@row.Identity.PositionLabel</span>
+                                        </td>
+                                        @if (FieldView != "defense")
+                                        {
+                                            <td class="hide-mobile">@row.Identity.TeamName</td>
+                                        }
+                                        <td>@row.Identity.MatchesPlayed</td>
+                                        @if (FieldView == "summary" || FieldView == "attack")
+                                        {
+                                            <td><strong class="@CountToneClass(row.Offense.TotalGoals, 50, 20)">@row.Offense.TotalGoals</strong></td>
+                                            <td><span class="@CountToneClass(row.Offense.OpenPlayGoals, 40, 15)">@row.Offense.OpenPlayGoals</span></td>
+                                            <td><span class="@CountToneClass(row.Offense.PenaltyGoals, 8, 3)">@row.Offense.PenaltyGoals</span></td>
+                                            <td><span class="@CountToneClass(row.Offense.Assists, 30, 10)">@row.Offense.Assists</span></td>
+                                        }
+                                        @if (FieldView == "attack")
+                                        {
+                                            <td><span class="data-unavailable" title="Non disponible en source V1">—</span></td>
+                                            <td><span class="@CountToneClass(row.Offense.TotalTurnovers, 15, 30, lowerIsBetter: true)">@row.Offense.TotalTurnovers</span></td>
+                                            <td><span class="@CountToneClass(row.Offense.BadPasses, 10, 20, lowerIsBetter: true)">@row.Offense.BadPasses</span></td>
+                                            <td><span class="data-missing" title="Donnee non disponible en V1">—</span></td>
+                                            <td>@RenderRateCell(row.Offense.OpenPlayShotRate, HandballKpiHelper.FieldSuccessRateTone(row.Offense.OpenPlayShotRate.Value ?? 0))</td>
+                                            <td>@RenderRateCell(row.Offense.PenaltyShotRate, HandballKpiHelper.FieldPenaltyRateTone(row.Offense.PenaltyShotRate.Value ?? 0))</td>
+                                            <td>@RenderRateCell(row.Offense.TotalShotRate, HandballKpiHelper.FieldSuccessRateTone(row.Offense.TotalShotRate.Value ?? 0))</td>
+                                        }
+                                        @if (FieldView == "summary")
+                                        {
+                                            <td>@RenderRateCell(row.Offense.TotalShotRate, HandballKpiHelper.FieldSuccessRateTone(row.Offense.TotalShotRate.Value ?? 0))</td>
+                                            <td><span class="@CountToneClass(row.Defense.Interceptions, 15, 5)">@row.Defense.Interceptions</span></td>
+                                            <td><span class="@CountToneClass(row.Offense.TotalTurnovers, 15, 30, lowerIsBetter: true)">@row.Offense.TotalTurnovers</span></td>
+                                        }
+                                        @if (FieldView == "defense")
+                                        {
+                                            <td><span class="@CountToneClass(row.Defense.Interceptions, 15, 5)">@row.Defense.Interceptions</span></td>
+                                            <td><span class="@CountToneClass(row.Defense.Blocks, 10, 3)">@row.Defense.Blocks</span></td>
+                                            <td><span class="@CountToneClass(row.Defense.Neutralizations, 8, 2)">@row.Defense.Neutralizations</span></td>
+                                            <td><span class="@CountToneClass(row.Defense.OffensiveFoulsDrawn, 5, 1)">@row.Defense.OffensiveFoulsDrawn</span></td>
+                                            <td><span class="@CountToneClass(row.Defense.PenaltiesConceded, 3, 7, lowerIsBetter: true)">@row.Defense.PenaltiesConceded</span></td>
+                                            <td>
+                                                <span class="@CountToneClass(row.Defense.SanctionsConceded.Total, 3, 8, lowerIsBetter: true)">@row.Defense.SanctionsConceded.Total</span>
+                                                <span class="sanction-detail"
+                                                      title="Avert. @row.Defense.SanctionsConceded.Warnings · 2min @row.Defense.SanctionsConceded.TwoMinutes · DQ @row.Defense.SanctionsConceded.Disqualifications">
+                                                    &#9432;
+                                                </span>
+                                            </td>
+                                            <td><span class="data-unavailable" title="Non disponible en source V1">—</span></td>
+                                        }
+                                    </tr>
+                                </Virtualize>
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+            else
+            {
+                <!-- Sous-onglets vue gardiennes -->
+                <div class="player-table-view-tabs">
+                    <button type="button"
+                            class="ptv-tab @(GoalkeeperView == "summary" ? "active" : string.Empty)"
+                            @onclick='() => GoalkeeperView = "summary"'>
+                        Synthèse
+                    </button>
+                    <button type="button"
+                            class="ptv-tab @(GoalkeeperView == "saves" ? "active" : string.Empty)"
+                            @onclick='() => GoalkeeperView = "saves"'>
+                        Arrêts
+                    </button>
+                    <button type="button"
+                            class="ptv-tab @(GoalkeeperView == "ball" ? "active" : string.Empty)"
+                            @onclick='() => GoalkeeperView = "ball"'>
+                        Avec ballon
+                    </button>
+                </div>
+
+                @if (FilteredGoalkeeperRows.Count == 0)
+                {
+                    <StateCard Kicker="Aucune gardienne"
+                               Title="Aucune gardienne dans ce perimetre"
+                               Message="La selection courante ne retourne pas de profil gardienne."
+                               Tone="empty"
+                               CssClass="empty-card-inline" />
+                }
+                else
+                {
+                    <div class="pt-table-wrap" role="region" aria-label="Tableau gardiennes" style="height: 60vh; overflow-y: auto;">
+                        <table class="analytics-table analytics-table--gk-@GoalkeeperView" role="grid">
+                            <caption class="sr-only">Tableau analytique des gardiennes — vue @GoalkeeperView</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col" class="col-identity" aria-sort="@GkSortAria("gk-name")">
+                                        <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-name")'>
+                                            Gardienne @GkSortGlyph("gk-name")
+                                        </button>
+                                    </th>
+                                    <th scope="col" class="hide-mobile" aria-sort="@GkSortAria("gk-team")">
+                                        <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-team")'>
+                                            Equipe @GkSortGlyph("gk-team")
+                                        </button>
+                                    </th>
+                                    <th scope="col" aria-sort="@GkSortAria("gk-matches")">
+                                        <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-matches")'>
+                                            MJ @GkSortGlyph("gk-matches")
+                                        </button>
+                                    </th>
+                                    @if (GoalkeeperView == "summary" || GoalkeeperView == "saves")
+                                    {
+                                        <th scope="col" aria-sort="@GkSortAria("gk-total-saves")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-total-saves")'>
+                                                Arrets @GkSortGlyph("gk-total-saves")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@GkSortAria("gk-penalty-saves")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-penalty-saves")'>
+                                                Arrets 7m @GkSortGlyph("gk-penalty-saves")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@GkSortAria("gk-total-save-rate")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-total-save-rate")'>
+                                                Taux arret @GkSortGlyph("gk-total-save-rate")
+                                            </button>
+                                        </th>
+                                    }
+                                    @if (GoalkeeperView == "saves")
+                                    {
+                                        <th scope="col" aria-sort="@GkSortAria("gk-open-saves")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-open-saves")'>
+                                                Arr. jeu @GkSortGlyph("gk-open-saves")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@GkSortAria("gk-open-save-rate")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-open-save-rate")'>
+                                                Tx arr. jeu @GkSortGlyph("gk-open-save-rate")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@GkSortAria("gk-penalty-save-rate")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-penalty-save-rate")'>
+                                                Tx arr. 7m @GkSortGlyph("gk-penalty-save-rate")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@GkSortAria("gk-shots-faced")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-shots-faced")'>
+                                                Tirs subis @GkSortGlyph("gk-shots-faced")
+                                            </button>
+                                        </th>
+                                    }
+                                    @if (GoalkeeperView == "summary")
+                                    {
+                                        <th scope="col" aria-sort="@GkSortAria("gk-shots-faced")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-shots-faced")'>
+                                                Tirs subis @GkSortGlyph("gk-shots-faced")
+                                            </button>
+                                        </th>
+                                    }
+                                    @if (GoalkeeperView == "ball")
+                                    {
+                                        <th scope="col" aria-sort="@GkSortAria("gk-assists")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-assists")'>
+                                                Passes @GkSortGlyph("gk-assists")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@GkSortAria("gk-goals")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-goals")'>
+                                                Buts @GkSortGlyph("gk-goals")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@GkSortAria("gk-turnovers")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-turnovers")'>
+                                                Pertes @GkSortGlyph("gk-turnovers")
+                                            </button>
+                                        </th>
+                                        <th scope="col" aria-sort="@GkSortAria("gk-missed-shots")">
+                                            <button type="button" class="sort-btn" @onclick='() => SetGoalkeeperTableSort("gk-missed-shots")'>
+                                                Tirs rates @GkSortGlyph("gk-missed-shots")
+                                            </button>
+                                        </th>
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <Virtualize Items="FilteredGoalkeeperRows.ToList()" TItem="DashboardGoalkeeperRow" Context="row" OverscanCount="5">
+                                    <tr>
+                                        <td class="col-identity">
+                                            <span class="pt-name">@row.Identity.FullName</span>
+                                        </td>
+                                        <td class="hide-mobile">@row.Identity.TeamName</td>
+                                        <td>@row.Identity.MatchesPlayed</td>
+                                        @if (GoalkeeperView == "summary" || GoalkeeperView == "saves")
+                                        {
+                                            <td><strong class="@CountToneClass(row.Goalkeeper.TotalSaves, 100, 40)">@row.Goalkeeper.TotalSaves</strong></td>
+                                            <td><span class="@CountToneClass(row.Goalkeeper.PenaltySaves, 8, 3)">@row.Goalkeeper.PenaltySaves</span></td>
+                                            <td>@RenderRateCell(row.Goalkeeper.TotalSaveRate, HandballKpiHelper.GoalkeeperSaveRateTone(row.Goalkeeper.TotalSaveRate.Value ?? 0))</td>
+                                        }
+                                        @if (GoalkeeperView == "saves")
+                                        {
+                                            <td><span class="@CountToneClass(row.Goalkeeper.OpenPlaySaves, 80, 30)">@row.Goalkeeper.OpenPlaySaves</span></td>
+                                            <td>@RenderRateCell(row.Goalkeeper.OpenPlaySaveRate, HandballKpiHelper.GoalkeeperSaveRateTone(row.Goalkeeper.OpenPlaySaveRate.Value ?? 0))</td>
+                                            <td>@RenderRateCell(row.Goalkeeper.PenaltySaveRate, HandballKpiHelper.GoalkeeperPenaltyStopRateTone(row.Goalkeeper.PenaltySaveRate.Value ?? 0))</td>
+                                            <td>@row.Goalkeeper.TotalShotsFaced</td>
+                                        }
+                                        @if (GoalkeeperView == "summary")
+                                        {
+                                            <td>@row.Goalkeeper.TotalShotsFaced</td>
+                                        }
+                                        @if (GoalkeeperView == "ball")
+                                        {
+                                            <td><span class="@CountToneClass(row.Goalkeeper.Assists, 10, 3)">@row.Goalkeeper.Assists</span></td>
+                                            <td><span class="@CountToneClass(row.Goalkeeper.Goals, 5, 1)">@row.Goalkeeper.Goals</span></td>
+                                            <td><span class="@CountToneClass(row.Goalkeeper.TotalTurnovers, 10, 20, lowerIsBetter: true)">@row.Goalkeeper.TotalTurnovers</span></td>
+                                            <td><span class="@CountToneClass(row.Goalkeeper.MissedShots, 15, 30, lowerIsBetter: true)">@row.Goalkeeper.MissedShots</span></td>
+                                        }
+                                    </tr>
+                                </Virtualize>
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+        </div>
+
+@code {
+    /// <summary>
+    /// The table to render, loaded by the page. <c>DashboardPlayerTable.Empty</c> renders
+    /// the empty states below rather than nothing, which is what tells a reader the scope
+    /// returned no player instead of leaving a blank panel.
+    /// </summary>
+    [Parameter] public DashboardPlayerTable PlayerTable { get; set; } = DashboardPlayerTable.Empty;
+
+    /// <summary>
+    /// True while the page is fetching the table. The panel shows the loader and keeps
+    /// whatever it already had, so a reload does not blank the columns a reader is using.
+    /// </summary>
+    [Parameter] public bool IsPlayerTableLoading { get; set; }
+
+    private string PlayerTableGroup { get; set; } = "field";
+    private string FieldView { get; set; } = "summary";
+    private string GoalkeeperView { get; set; } = "summary";
+    private string PlayerTableSearch { get; set; } = string.Empty;
+    private int? PlayerTablePositionId { get; set; }
+    private string PlayerTableSortKey { get; set; } = "pt-goals";
+    private bool PlayerTableSortAsc { get; set; }
+    private string GoalkeeperTableSortKey { get; set; } = "gk-total-saves";
+    private bool GoalkeeperTableSortAsc { get; set; }
+
+    private IReadOnlyList<(int Id, string Code)> PlayerTableFieldPositions =>
+        PlayerTable.FieldPlayers
+            .Where(row => row.Identity.PositionId.HasValue)
+            .Select(row => (Id: row.Identity.PositionId!.Value, Code: row.Identity.PositionLabel))
+            .DistinctBy(pos => pos.Id)
+            .OrderBy(pos => pos.Code)
+            .ToList();
+
+    private (string, int?, string, bool, DashboardPlayerTable) _fieldRowsCacheKey;
+    private IReadOnlyList<DashboardFieldPlayerRow>? _filteredFieldRowsCache;
+    private IReadOnlyList<DashboardFieldPlayerRow> FilteredFieldRows
+    {
+        get
+        {
+            var key = (PlayerTableSearch, PlayerTablePositionId, PlayerTableSortKey, PlayerTableSortAsc, PlayerTable);
+            if (_filteredFieldRowsCache is null || key != _fieldRowsCacheKey)
+            {
+                _filteredFieldRowsCache = GetFilteredFieldRows();
+                _fieldRowsCacheKey = key;
+            }
+            return _filteredFieldRowsCache;
+        }
+    }
+
+    private (string, int?, string, bool, DashboardPlayerTable) _goalkeeperRowsCacheKey;
+    private IReadOnlyList<DashboardGoalkeeperRow>? _filteredGoalkeeperRowsCache;
+    private IReadOnlyList<DashboardGoalkeeperRow> FilteredGoalkeeperRows
+    {
+        get
+        {
+            var key = (PlayerTableSearch, PlayerTablePositionId, PlayerTableSortKey, PlayerTableSortAsc, PlayerTable);
+            if (_filteredGoalkeeperRowsCache is null || key != _goalkeeperRowsCacheKey)
+            {
+                _filteredGoalkeeperRowsCache = GetFilteredGoalkeeperRows();
+                _goalkeeperRowsCacheKey = key;
+            }
+            return _filteredGoalkeeperRowsCache;
+        }
+    }
+
+    private IReadOnlyList<DashboardFieldPlayerRow> GetFilteredFieldRows()
+    {
+        IEnumerable<DashboardFieldPlayerRow> rows = PlayerTable.FieldPlayers;
+
+        if (!string.IsNullOrWhiteSpace(PlayerTableSearch))
+        {
+            rows = rows.Where(row =>
+                row.Identity.FullName.Contains(PlayerTableSearch, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (PlayerTablePositionId.HasValue)
+        {
+            rows = rows.Where(row => row.Identity.PositionId == PlayerTablePositionId.Value);
+        }
+
+        rows = PlayerTableSortKey switch
+        {
+            "pt-name" => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Identity.FullName),
+            "pt-team" => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Identity.TeamName)
+                : rows.OrderByDescending(r => r.Identity.TeamName),
+            "pt-matches" => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName),
+            "pt-open-goals" => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Offense.OpenPlayGoals).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Offense.OpenPlayGoals).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName),
+            "pt-penalty-goals" => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Offense.PenaltyGoals).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Offense.PenaltyGoals).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName),
+            "pt-assists" => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Offense.Assists).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Offense.Assists).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName),
+            "pt-turnovers" => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Offense.TotalTurnovers).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Offense.TotalTurnovers).ThenBy(r => r.Identity.FullName),
+            "pt-bad-passes" => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Offense.BadPasses).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Offense.BadPasses).ThenBy(r => r.Identity.FullName),
+            "pt-open-shot-rate" => SortFieldByRate(rows, r => r.Offense.OpenPlayShotRate, PlayerTableSortAsc),
+            "pt-penalty-shot-rate" => SortFieldByRate(rows, r => r.Offense.PenaltyShotRate, PlayerTableSortAsc),
+            "pt-total-shot-rate" => SortFieldByRate(rows, r => r.Offense.TotalShotRate, PlayerTableSortAsc),
+            "pt-interceptions" => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Defense.Interceptions).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Defense.Interceptions).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName),
+            "pt-blocks" => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Defense.Blocks).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Defense.Blocks).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName),
+            "pt-neutralizations" => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Defense.Neutralizations).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Defense.Neutralizations).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName),
+            "pt-fouls-drawn" => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Defense.OffensiveFoulsDrawn).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Defense.OffensiveFoulsDrawn).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName),
+            "pt-penalties-conceded" => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Defense.PenaltiesConceded).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Defense.PenaltiesConceded).ThenBy(r => r.Identity.FullName),
+            "pt-sanctions" => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Defense.SanctionsConceded.Total).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Defense.SanctionsConceded.Total).ThenBy(r => r.Identity.FullName),
+            _ => PlayerTableSortAsc
+                ? rows.OrderBy(r => r.Offense.TotalGoals).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Offense.TotalGoals).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+        };
+
+        return rows.ToList();
+    }
+
+    private IReadOnlyList<DashboardGoalkeeperRow> GetFilteredGoalkeeperRows()
+    {
+        IEnumerable<DashboardGoalkeeperRow> rows = PlayerTable.Goalkeepers;
+
+        if (!string.IsNullOrWhiteSpace(PlayerTableSearch))
+        {
+            rows = rows.Where(row =>
+                row.Identity.FullName.Contains(PlayerTableSearch, StringComparison.OrdinalIgnoreCase));
+        }
+
+        rows = GoalkeeperTableSortKey switch
+        {
+            "gk-name" => GoalkeeperTableSortAsc
+                ? rows.OrderBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Identity.FullName),
+            "gk-team" => GoalkeeperTableSortAsc
+                ? rows.OrderBy(r => r.Identity.TeamName)
+                : rows.OrderByDescending(r => r.Identity.TeamName),
+            "gk-matches" => GoalkeeperTableSortAsc
+                ? rows.OrderBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName),
+            "gk-penalty-saves" => GoalkeeperTableSortAsc
+                ? rows.OrderBy(r => r.Goalkeeper.PenaltySaves).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Goalkeeper.PenaltySaves).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName),
+            "gk-total-save-rate" => SortGoalkeeperByRate(rows, r => r.Goalkeeper.TotalSaveRate, GoalkeeperTableSortAsc),
+            "gk-open-saves" => GoalkeeperTableSortAsc
+                ? rows.OrderBy(r => r.Goalkeeper.OpenPlaySaves).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Goalkeeper.OpenPlaySaves).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName),
+            "gk-open-save-rate" => SortGoalkeeperByRate(rows, r => r.Goalkeeper.OpenPlaySaveRate, GoalkeeperTableSortAsc),
+            "gk-penalty-save-rate" => SortGoalkeeperByRate(rows, r => r.Goalkeeper.PenaltySaveRate, GoalkeeperTableSortAsc),
+            "gk-shots-faced" => GoalkeeperTableSortAsc
+                ? rows.OrderBy(r => r.Goalkeeper.TotalShotsFaced).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Goalkeeper.TotalShotsFaced).ThenBy(r => r.Identity.FullName),
+            "gk-assists" => GoalkeeperTableSortAsc
+                ? rows.OrderBy(r => r.Goalkeeper.Assists).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Goalkeeper.Assists).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName),
+            "gk-goals" => GoalkeeperTableSortAsc
+                ? rows.OrderBy(r => r.Goalkeeper.Goals).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Goalkeeper.Goals).ThenBy(r => r.Identity.MatchesPlayed).ThenBy(r => r.Identity.FullName),
+            "gk-turnovers" => GoalkeeperTableSortAsc
+                ? rows.OrderBy(r => r.Goalkeeper.TotalTurnovers).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Goalkeeper.TotalTurnovers).ThenBy(r => r.Identity.FullName),
+            "gk-missed-shots" => GoalkeeperTableSortAsc
+                ? rows.OrderBy(r => r.Goalkeeper.MissedShots).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Goalkeeper.MissedShots).ThenBy(r => r.Identity.FullName),
+            _ => GoalkeeperTableSortAsc
+                ? rows.OrderBy(r => r.Goalkeeper.TotalSaves).ThenBy(r => r.Identity.FullName)
+                : rows.OrderByDescending(r => r.Goalkeeper.TotalSaves).ThenBy(r => r.Identity.FullName)
+        };
+
+        return rows.ToList();
+    }
+
+    private static IEnumerable<DashboardFieldPlayerRow> SortFieldByRate(
+        IEnumerable<DashboardFieldPlayerRow> rows,
+        Func<DashboardFieldPlayerRow, TableRateValue> rateSelector,
+        bool ascending)
+    {
+        return ascending
+            ? rows.OrderBy(r => rateSelector(r).Value.HasValue)
+                .ThenBy(r => rateSelector(r).Value)
+                .ThenBy(r => rateSelector(r).Denominator)
+                .ThenBy(r => r.Identity.FullName)
+            : rows.OrderByDescending(r => rateSelector(r).Value.HasValue)
+                .ThenByDescending(r => rateSelector(r).Value)
+                .ThenByDescending(r => rateSelector(r).Denominator)
+                .ThenBy(r => r.Identity.FullName);
+    }
+
+    private static IEnumerable<DashboardGoalkeeperRow> SortGoalkeeperByRate(
+        IEnumerable<DashboardGoalkeeperRow> rows,
+        Func<DashboardGoalkeeperRow, TableRateValue> rateSelector,
+        bool ascending)
+    {
+        return ascending
+            ? rows.OrderBy(r => rateSelector(r).Value.HasValue)
+                .ThenBy(r => rateSelector(r).Value)
+                .ThenBy(r => rateSelector(r).Denominator)
+                .ThenBy(r => r.Identity.FullName)
+            : rows.OrderByDescending(r => rateSelector(r).Value.HasValue)
+                .ThenByDescending(r => rateSelector(r).Value)
+                .ThenByDescending(r => rateSelector(r).Denominator)
+                .ThenBy(r => r.Identity.FullName);
+    }
+
+    private void SetPlayerTableGroup(string group)
+    {
+        PlayerTableGroup = group;
+        PlayerTablePositionId = null;
+        PlayerTableSearch = string.Empty;
+    }
+
+    private void SetPlayerTablePosition(int? positionId)
+    {
+        PlayerTablePositionId = positionId;
+    }
+
+    private void SetPlayerTableSort(string key)
+    {
+        if (PlayerTableSortKey == key)
+        {
+            PlayerTableSortAsc = !PlayerTableSortAsc;
+        }
+        else
+        {
+            PlayerTableSortKey = key;
+            PlayerTableSortAsc = key is "pt-name" or "pt-team";
+        }
+    }
+
+    private void SetGoalkeeperTableSort(string key)
+    {
+        if (GoalkeeperTableSortKey == key)
+        {
+            GoalkeeperTableSortAsc = !GoalkeeperTableSortAsc;
+        }
+        else
+        {
+            GoalkeeperTableSortKey = key;
+            GoalkeeperTableSortAsc = key is "gk-name" or "gk-team";
+        }
+    }
+
+    private string PtSortAria(string key) =>
+        PlayerTableSortKey != key ? "none" : PlayerTableSortAsc ? "ascending" : "descending";
+
+    private string PtSortGlyph(string key) =>
+        PlayerTableSortKey != key ? "▼▲" : PlayerTableSortAsc ? "▲" : "▼";
+
+    private string GkSortAria(string key) =>
+        GoalkeeperTableSortKey != key ? "none" : GoalkeeperTableSortAsc ? "ascending" : "descending";
+
+    private string GkSortGlyph(string key) =>
+        GoalkeeperTableSortKey != key ? "▼▲" : GoalkeeperTableSortAsc ? "▲" : "▼";
+
+    private static RenderFragment RenderRateCell(TableRateValue rate, string tone = "neutral") => builder =>
+    {
+        if (rate.IsUnavailable)
+        {
+            builder.OpenElement(0, "span");
+            builder.AddAttribute(1, "class", "rate-unavailable");
+            builder.AddAttribute(2, "title", rate.UnavailableReason ?? "Denominateur nul");
+            builder.AddContent(3, "—");
+            builder.CloseElement();
+            builder.OpenElement(4, "span");
+            builder.AddAttribute(5, "class", "rate-evidence");
+            builder.AddContent(6, $"{(int)rate.Numerator}/{(int)rate.Denominator}");
+            builder.CloseElement();
+        }
+        else
+        {
+            var toneClass = tone switch
+            {
+                "positive" => "rate-value--positive",
+                "good"     => "rate-value--good",
+                "warning"  => "rate-value--warning",
+                "danger"   => "rate-value--danger",
+                _          => string.Empty
+            };
+            builder.OpenElement(0, "span");
+            builder.AddAttribute(1, "class", $"rate-value {toneClass}".TrimEnd());
+            builder.AddContent(2, $"{rate.Value:0.##}%");
+            builder.CloseElement();
+            builder.OpenElement(3, "span");
+            builder.AddAttribute(4, "class", "rate-evidence");
+            builder.AddContent(5, $"{(int)rate.Numerator}/{(int)rate.Denominator}");
+            builder.CloseElement();
+        }
+    };
+
+    private static string CountTone(int value, int goodThreshold, int warningThreshold, bool lowerIsBetter = false)
+    {
+        if (!lowerIsBetter)
+            return value >= goodThreshold ? "positive" : value >= warningThreshold ? "warning" : "danger";
+        return value <= goodThreshold ? "positive" : value <= warningThreshold ? "warning" : "danger";
+    }
+
+    private static string CountToneClass(int value, int goodThreshold, int warningThreshold, bool lowerIsBetter = false)
+        => CountTone(value, goodThreshold, warningThreshold, lowerIsBetter) switch
+        {
+            "positive" => "count-value--positive",
+            "warning"  => "count-value--warning",
+            "danger"   => "count-value--danger",
+            _          => string.Empty
+        };
+}
