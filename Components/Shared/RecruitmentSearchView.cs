@@ -534,7 +534,6 @@ public static class RecruitmentSearch
     ///         rebuilds its threshold inputs from the new population's features and the
     ///         stale entry is no longer visible anywhere; left in place it would make
     ///         <see cref="Run"/> throw.</item>
-    /// </list>
     ///   <item><c>PositionCode</c> and <c>TeamIds</c> go when the loaded cohort offers no
     ///         such choice.  They are dropped against <paramref name="positionChoices"/>
     ///         and <paramref name="teamChoices"/> — the very lists the panel renders —
