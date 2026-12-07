@@ -120,6 +120,7 @@
     <Compile Include="..\Components\Shared\RecruitmentSimilarityView.cs" Link="Components\Shared\RecruitmentSimilarityView.cs" />
     <Compile Include="..\Components\Shared\RecruitmentSearchView.cs" Link="Components\Shared\RecruitmentSearchView.cs" />
     <Compile Include="..\Components\Shared\RecruitmentCohortFormat.cs" Link="Components\Shared\RecruitmentCohortFormat.cs" />
+    <Compile Include="..\Components\Shared\RecruitmentScopeView.cs" Link="Components\Shared\RecruitmentScopeView.cs" />
     <Compile Include="..\Components\Shared\BusyUiHelper.cs" Link="Components\Shared\BusyUiHelper.cs" />
     <Compile Include="..\Components\Pages\Recruitment.razor.cs" Link="Components\Pages\Recruitment.razor.cs" />
     <Compile Include="..\Services\Navigation\AnalyticsNavigationService.cs" Link="Services\Navigation\AnalyticsNavigationService.cs" />
@@ -160,6 +161,8 @@
     <!-- Task 13: the Recherche sub-tab and its weight editor. -->
     <RazorComponent Include="..\Components\Shared\RecruitmentSearchPanel.razor" Link="Components\Shared\RecruitmentSearchPanel.razor" />
     <RazorComponent Include="..\Components\Shared\RecruitmentWeightEditor.razor" Link="Components\Shared\RecruitmentWeightEditor.razor" />
+    <RazorComponent Include="..\Components\Shared\RecruitmentSearchCriteriaEditor.razor" Link="Components\Shared\RecruitmentSearchCriteriaEditor.razor" />
+    <RazorComponent Include="..\Components\Shared\RecruitmentScopeFilters.razor" Link="Components\Shared\RecruitmentScopeFilters.razor" />
     <RazorComponent Include="..\Components\Pages\Recruitment.razor" Link="Components\Pages\Recruitment.razor" />
   </ItemGroup>
 

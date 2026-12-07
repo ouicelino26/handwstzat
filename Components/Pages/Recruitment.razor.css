@@ -1701,6 +1701,17 @@
     padding: 1rem 1.25rem;
 }
 
+/* app.css:1544-1549 makes .page-filters a repeat(auto-fit, minmax(9rem, 1fr)) grid,
+   which is right for a filter bar across a page and wrong inside a 22rem drawer:
+   two sections of 9rem minimum fit side by side, so the scope and the criteria
+   rendered as two cramped columns with the thresholds clipped. One child hid this —
+   a single grid item fills a single column — and it appeared the moment the drawer
+   carried both groups. The same override already exists one level down for
+   .recruitment-search__criteria. */
+.recruitment-workspace ::deep .filter-drawer__body.page-filters {
+    grid-template-columns: 1fr;
+}
+
 .recruitment-workspace ::deep .filter-drawer__foot {
     padding: 0.75rem 1.25rem;
     border-top: 1px solid var(--line);
@@ -2206,4 +2217,73 @@
     .recruitment-workspace ::deep .recruitment-card__player-name {
         padding: 0.3rem 0;
     }
+}
+
+/* ── The cohort scope section of the filter drawer ───────────────────────────
+   The page already sent competition, season, day and month to the API as lists
+   and keyed its cohort cache on them; it simply offered no way to choose any of
+   them. These are the groups that editor renders, inside the page's one drawer
+   alongside the search criteria.
+   ────────────────────────────────────────────────────────────────────────────── */
+
+.recruitment-workspace ::deep .recruitment-scope__group {
+    margin: 0 0 1rem;
+    padding: 0;
+    border: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-scope__group > legend {
+    padding: 0 0 0.5rem;
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-scope {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.recruitment-workspace ::deep .recruitment-scope__note {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.74rem;
+    line-height: 1.6;
+}
+
+/* Loading and "could not load" are told apart from an empty catalogue on purpose:
+   four empty chip groups would read as "this league has one season", which is a
+   claim about the data rather than a missing feature. */
+.recruitment-workspace ::deep .recruitment-scope__state {
+    margin: 0;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 0.45rem;
+    background: var(--surface-soft);
+    color: var(--text-muted);
+    font-size: 0.76rem;
+    line-height: 1.6;
+}
+
+.recruitment-workspace ::deep .recruitment-scope__state--error {
+    border-color: color-mix(in srgb, var(--danger-400) 35%, transparent);
+    background: var(--danger-soft);
+    color: var(--danger-400);
+}
+
+/* The pooled-seasons caveat sits where the choice is made, not only in the cohort
+   readout: playing-time coverage measured 99.5 % for 2024-2025 against 4.1 % for
+   2025-2026, so cumulating seasons can hand back a cohort whose /60 denominators
+   come almost entirely from one of them. */
+.recruitment-workspace ::deep .recruitment-scope__warn {
+    margin: 0.5rem 0 0;
+    padding: 0.55rem 0.7rem;
+    border-left: 3px solid var(--warning-400);
+    border-radius: 0 0.35rem 0.35rem 0;
+    background: var(--warning-soft);
+    color: var(--text-body);
+    font-size: 0.73rem;
+    line-height: 1.6;
 }

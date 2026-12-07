@@ -1,0 +1,140 @@
+@using HandWStat.Models.Analytics
+
+@* ─────────────────────────────────────────────────────────────────────────────
+   The cohort scope section of the Scouting filter drawer: competition, season,
+   match day and month, each a multi-select chip group.
+
+   Parameter-driven, per Ruling 11-B: it inherits nothing, injects nothing and
+   loads nothing. The page owns the match catalogue these chips are built from
+   and the scope they publish to; everything here comes from
+   RecruitmentScopeCatalog, built and tested in RecruitmentScopeView.
+
+   Why this exists: the page already sent all four dimensions to the API as lists
+   and keyed its cohort cache on them, but offered no way to choose any of them —
+   a coach had to set the scope on another page and come back.
+
+   The three states below are distinct on purpose. "Loading" and "unavailable"
+   must not look like "no filter exists": a drawer that shows four empty chip
+   groups after a failed catalogue load says the league has one competition and
+   one season, which is a lie about the data rather than a missing feature.
+   ───────────────────────────────────────────────────────────────────────────── *@
+
+<div class="recruitment-scope">
+    <p class="recruitment-scope__note">
+        Le perimetre decide quelles rencontres alimentent la cohorte. Le changer
+        reentraine le modele, donc les reglages s'appliquent au bouton
+        <strong>Appliquer</strong> et pas a chaque clic.
+    </p>
+
+    @if (IsLoading)
+    {
+        <p class="recruitment-scope__state" role="status">
+            Chargement du catalogue des rencontres...
+        </p>
+    }
+    else if (ErrorMessage is { } error)
+    {
+        @* Named as a failure, never as an empty catalogue: four empty chip groups
+           would read as "this league has one season". *@
+        <p class="recruitment-scope__state recruitment-scope__state--error" role="alert">
+            Le catalogue des rencontres n'a pas pu etre charge, donc les filtres de
+            perimetre ne sont pas disponibles. Le perimetre en cours reste celui
+            affiche au-dessus. @error
+        </p>
+    }
+    else if (Catalog.IsEmpty)
+    {
+        <p class="recruitment-scope__state" role="status">
+            Le catalogue des rencontres est vide : aucun filtre de perimetre a proposer.
+        </p>
+    }
+    else
+    {
+        <div class="filter-section">
+            <MultiChipFilter TValue="int"
+                             Label="Competition"
+                             Options="@Catalog.Competitions"
+                             Selected="@CompetitionIds"
+                             Collapsible="false"
+                             SelectedChanged="OnCompetitionsChangedAsync" />
+        </div>
+
+        <div class="filter-section">
+            @* Collapsible: 20 seasons on production, so showing them all would push the
+               rest of the drawer off screen. *@
+            <MultiChipFilter TValue="string"
+                             Label="Saison"
+                             Options="@Catalog.Seasons"
+                             Selected="@Seasons"
+                             SelectedChanged="OnSeasonsChangedAsync" />
+            @if (Seasons.Count > 1)
+            {
+                @* Said where the choice is made, not only in the cohort readout: playing
+                   time coverage measured 99.5 % for 2024-2025 against 4.1 % for
+                   2025-2026, so pooling seasons can produce a cohort whose /60
+                   denominators come almost entirely from one of them. *@
+                <p class="recruitment-scope__warn">
+                    @Seasons.Count saisons cumulees : les totaux sont additionnes et les
+                    valeurs /60 reposent sur le temps de jeu de l'ensemble. Une saison dont
+                    le temps de jeu est mal renseigne tire la cohorte vers celle qui l'est
+                    bien. La couverture temps affichee sous les onglets dit ce que ce cumul
+                    vaut reellement.
+                </p>
+            }
+        </div>
+
+        <div class="filter-section">
+            <MultiChipFilter TValue="string"
+                             Label="Journee"
+                             Options="@Catalog.Days"
+                             Selected="@Days"
+                             SelectedChanged="OnDaysChangedAsync" />
+        </div>
+
+        <div class="filter-section">
+            <MultiChipFilter TValue="string"
+                             Label="Mois"
+                             Options="@Catalog.Months"
+                             Selected="@Months"
+                             SelectedChanged="OnMonthsChangedAsync" />
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// The chip lists, already cascaded by <c>RecruitmentScopeView.Build</c>.
+    /// </summary>
+    [Parameter] public RecruitmentScopeCatalog Catalog { get; set; } = RecruitmentScopeCatalog.Empty;
+
+    /// <summary>True while the page is fetching the match catalogue.</summary>
+    [Parameter] public bool IsLoading { get; set; }
+
+    /// <summary>
+    /// Why the catalogue is missing, when it is. Separate from an empty catalogue so the
+    /// section can say "could not load" rather than "nothing to filter".
+    /// </summary>
+    [Parameter] public string? ErrorMessage { get; set; }
+
+    [Parameter] public IReadOnlyList<int> CompetitionIds { get; set; } = [];
+    [Parameter] public IReadOnlyList<string> Seasons { get; set; } = [];
+    [Parameter] public IReadOnlyList<string> Days { get; set; } = [];
+    [Parameter] public IReadOnlyList<string> Months { get; set; } = [];
+
+    [Parameter] public EventCallback<IReadOnlyList<int>> CompetitionIdsChanged { get; set; }
+    [Parameter] public EventCallback<IReadOnlyList<string>> SeasonsChanged { get; set; }
+    [Parameter] public EventCallback<IReadOnlyList<string>> DaysChanged { get; set; }
+    [Parameter] public EventCallback<IReadOnlyList<string>> MonthsChanged { get; set; }
+
+    private Task OnCompetitionsChangedAsync(IReadOnlyList<int> values) =>
+        CompetitionIdsChanged.HasDelegate ? CompetitionIdsChanged.InvokeAsync(values) : Task.CompletedTask;
+
+    private Task OnSeasonsChangedAsync(IReadOnlyList<string> values) =>
+        SeasonsChanged.HasDelegate ? SeasonsChanged.InvokeAsync(values) : Task.CompletedTask;
+
+    private Task OnDaysChangedAsync(IReadOnlyList<string> values) =>
+        DaysChanged.HasDelegate ? DaysChanged.InvokeAsync(values) : Task.CompletedTask;
+
+    private Task OnMonthsChangedAsync(IReadOnlyList<string> values) =>
+        MonthsChanged.HasDelegate ? MonthsChanged.InvokeAsync(values) : Task.CompletedTask;
+}

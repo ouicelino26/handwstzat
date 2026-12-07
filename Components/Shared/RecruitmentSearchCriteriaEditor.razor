@@ -1,0 +1,278 @@
+@using System.Globalization
+@using HandWStat.Models.Analytics
+@using HandWStat.Models.Contracts
+@using HandWStat.Models.Recruitment
+@using HandWStat.Services.Recruitment
+
+@* ─────────────────────────────────────────────────────────────────────────────
+   The search-criteria section of the Scouting filter drawer: position, age,
+   profile, clubs, minimum thresholds and the criterion weights.
+
+   Parameter-driven, per Ruling 11-B. It renders sections and nothing else — no
+   drawer shell, no results — because the drawer it sits in belongs to the page.
+   There is one "Filtrer" button per page in the studio, and on the Recherche tab
+   that single drawer has to carry both the cohort scope and these criteria.
+
+   The SearchPanelModel arrives as a parameter rather than being built here: the
+   page builds it once and shares it with RecruitmentSearchPanel, which renders
+   the results from the same model. Building it twice would score the whole cohort
+   twice, and the two builds could disagree about which criteria were sanitised
+   away — which is the defect that made a stale criterion invisible once already.
+
+   Every member below is the panel's own, moved unchanged. In particular the
+   handlers still emit from Panel.EffectiveCriteria and not from Criteria, which
+   is what keeps a criterion dropped for the lack of a clustering from coming back
+   on the next unrelated edit.
+   ───────────────────────────────────────────────────────────────────────────── *@
+
+    <div class="recruitment-search__controls">
+        <fieldset class="recruitment-search__criteria">
+            @* Names the group, not the drawer: the drawer header already
+               reads "Criteres de recherche", and repeating it stacked two
+               identical titles at the top of the panel and announced the
+               same name twice to a screen reader. *@
+            <legend>Qui chercher ?</legend>
+
+            <div class="recruitment-search__criterion">
+                <label for="recruitment-search-position">Poste</label>
+                <select id="recruitment-search-position"
+                        class="recruitment-search__select"
+                        @onchange="OnPositionChangedAsync">
+                    <option value="" selected="@(Panel.EffectiveCriteria.PositionCode is null)">
+                        Tous les postes
+                    </option>
+                    @foreach (ChipOption<string> option in Panel.PositionChoices)
+                    {
+                        <option value="@option.Value" selected="@IsSelectedPosition(option.Value)">
+                            @option.Label
+                        </option>
+                    }
+                </select>
+            </div>
+
+            <div class="recruitment-search__criterion">
+                <label for="recruitment-search-max-age">Age maximum</label>
+                <input type="number"
+                       id="recruitment-search-max-age"
+                       class="recruitment-search__number"
+                       min="@MinAgeText"
+                       max="@MaxAgeText"
+                       step="1"
+                       placeholder="Tous les ages"
+                       value="@AgeText"
+                       @onchange="OnMaxAgeChangedAsync" />
+                <span class="recruitment-search__hint">
+                    Une joueuse dont l'age n'est pas renseigne ne passe pas ce critere.
+                </span>
+            </div>
+
+            <div class="recruitment-search__criterion">
+                <label for="recruitment-search-cluster">Profil type</label>
+                <select id="recruitment-search-cluster"
+                        class="recruitment-search__select"
+                        disabled="@(!Panel.IsClusterFilterAvailable)"
+                        aria-describedby="@(Panel.IsClusterFilterAvailable ? null : "recruitment-search-cluster-off")"
+                        @onchange="OnClusterChangedAsync">
+                    <option value="" selected="@(Panel.EffectiveCriteria.ClusterId is null)">
+                        Tous les profils
+                    </option>
+                    @foreach (ChipOption<int> option in Panel.ClusterChoices)
+                    {
+                        <option value="@option.Value"
+                                selected="@(Panel.EffectiveCriteria.ClusterId == option.Value)">
+                            @option.Label
+                        </option>
+                    }
+                </select>
+            </div>
+
+            <div class="recruitment-search__criterion recruitment-search__criterion--wide">
+                <MultiChipFilter TValue="int"
+                                 Label="Clubs"
+                                 AllLabel="Tous les clubs"
+                                 Options="@Panel.TeamChoices"
+                                 Selected="@SelectedTeams"
+                                 SelectedChanged="OnTeamsChangedAsync" />
+            </div>
+        </fieldset>
+
+        @if (Panel.ThresholdFeatures.Count > 0)
+        {
+            <fieldset class="recruitment-search__thresholds">
+                <legend>Seuils minimaux</legend>
+                <p class="recruitment-search__note" id="recruitment-search-threshold-hint">
+                    Chaque seuil est exprime dans l'unite de l'indicateur : un pourcentage de
+                    0 a 100 pour un taux, et une valeur @UnitText pour un decompte. Une
+                    joueuse sans valeur pour un indicateur seuille ne passe pas le seuil.
+                </p>
+                <ul class="recruitment-search__threshold-list">
+                    @foreach (FeatureDefinition feature in Panel.ThresholdFeatures)
+                    {
+                        string code = feature.Code;
+                        <li>
+                            <label for="@ThresholdId(code)">@ThresholdLabel(feature)</label>
+                            <input type="number"
+                                   id="@ThresholdId(code)"
+                                   class="recruitment-search__number"
+                                   min="0"
+                                   step="@ThresholdStep(feature)"
+                                   placeholder="Aucun seuil"
+                                   value="@ThresholdText(code)"
+                                   aria-describedby="recruitment-search-threshold-hint"
+                                   @onchange="args => OnThresholdChangedAsync(code, args)" />
+                        </li>
+                    }
+                </ul>
+            </fieldset>
+        }
+
+        <RecruitmentWeightEditor Population="@Panel.Population"
+                                 Weights="@Weights"
+                                 WeightsChanged="OnWeightsChangedAsync" />
+    </div>
+
+@code {
+    /// <summary>
+    /// The panel model, built once by the page and shared with the results panel. Its
+    /// option lists and its sanitised <c>EffectiveCriteria</c> are what these controls
+    /// render, so the options offered and the criteria applied cannot disagree.
+    /// </summary>
+    [Parameter, EditorRequired] public SearchPanelModel Panel { get; set; } = default!;
+
+    /// <summary>Raised with the edited criteria; the page owns them.</summary>
+    [Parameter] public EventCallback<RecruitmentSearchCriteria> CriteriaChanged { get; set; }
+
+    [Parameter] public IReadOnlyDictionary<string, double> Weights { get; set; } =
+        RecruitmentSearch.DefaultWeights(RecruitmentPopulation.Field);
+
+    [Parameter] public EventCallback<IReadOnlyDictionary<string, double>> WeightsChanged { get; set; }
+
+    private string UnitText => RecruitmentSearch.UnitOf(Panel.Mode);
+
+    /// <summary>
+    /// The clubs currently kept. <c>MultiChipFilter</c> reads an empty selection as "no
+    /// constraint", which is the same reading <c>RecruitmentSearchCriteria</c> gives a null
+    /// or empty <c>TeamIds</c>.
+    /// </summary>
+    private IReadOnlyList<int> SelectedTeams =>
+        Panel.EffectiveCriteria.TeamIds is { Count: > 0 } teams ? teams.ToList() : [];
+
+    private bool IsSelectedPosition(string code) =>
+        string.Equals(Panel.EffectiveCriteria.PositionCode, code, StringComparison.OrdinalIgnoreCase);
+
+    private string AgeText => Panel.EffectiveCriteria.MaxAge is { } age
+        ? age.ToString(CultureInfo.InvariantCulture)
+        : string.Empty;
+
+    private string ThresholdText(string code) =>
+        Panel.EffectiveCriteria.MinThresholds is { } thresholds
+        && thresholds.TryGetValue(code, out double threshold)
+            ? threshold.ToString(CultureInfo.InvariantCulture)
+            : string.Empty;
+
+    /// <summary>
+    /// The label says the unit, because the same number means a percentage on a rate and a
+    /// count per 60 minutes or per match everywhere else.
+    /// </summary>
+    private string ThresholdLabel(FeatureDefinition feature) =>
+        feature.IsRate ? $"{feature.Label} (%)" : $"{feature.Label} ({UnitText})";
+
+    private static string ThresholdStep(FeatureDefinition feature) =>
+        feature.IsRate ? "1" : "0.1";
+
+    private static string ThresholdId(string code) =>
+        $"recruitment-threshold-{code.ToLowerInvariant()}";
+
+    private Task OnPositionChangedAsync(ChangeEventArgs args)
+    {
+        string raw = args.Value?.ToString() ?? string.Empty;
+        return EmitAsync(Panel.EffectiveCriteria with
+        {
+            PositionCode = string.IsNullOrWhiteSpace(raw) ? null : raw
+        });
+    }
+
+    /// <summary>
+    /// Parsed invariantly because a number input reports digits with no grouping.  An empty
+    /// or unparseable box clears the ceiling rather than standing in for one, and a
+    /// non-positive age is refused: it would select nobody while looking like a filter.
+    /// </summary>
+    private Task OnMaxAgeChangedAsync(ChangeEventArgs args)
+    {
+        string raw = args.Value?.ToString() ?? string.Empty;
+        int? maxAge =
+            int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+            && parsed > 0
+                ? parsed
+                : null;
+
+        return EmitAsync(Panel.EffectiveCriteria with { MaxAge = maxAge });
+    }
+
+    /// <summary>
+    /// The empty option is "no profile criterion"; 0 is a real cluster id and is parsed as
+    /// one, which is why the absence is carried by the empty string and never by a zero.
+    /// </summary>
+    private Task OnClusterChangedAsync(ChangeEventArgs args)
+    {
+        string raw = args.Value?.ToString() ?? string.Empty;
+        int? clusterId =
+            int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+                ? parsed
+                : null;
+
+        return EmitAsync(Panel.EffectiveCriteria with { ClusterId = clusterId });
+    }
+
+    private Task OnTeamsChangedAsync(IReadOnlyList<int> teams) =>
+        EmitAsync(Panel.EffectiveCriteria with { TeamIds = teams.Count == 0 ? null : teams });
+
+    /// <summary>
+    /// Thresholds are on the feature's own scale, so the number is carried through as
+    /// typed.  An empty or unparseable box, or a non-finite value, removes that threshold
+    /// instead of leaving a filter nobody can read behind.
+    /// </summary>
+    private Task OnThresholdChangedAsync(string code, ChangeEventArgs args)
+    {
+        string raw = args.Value?.ToString() ?? string.Empty;
+        bool parsed = double.TryParse(
+            raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double threshold);
+
+        var thresholds = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (Panel.EffectiveCriteria.MinThresholds is { } current)
+        {
+            foreach (KeyValuePair<string, double> entry in current)
+            {
+                thresholds[entry.Key] = entry.Value;
+            }
+        }
+
+        if (parsed && double.IsFinite(threshold))
+        {
+            thresholds[code] = threshold;
+        }
+        else
+        {
+            thresholds.Remove(code);
+        }
+
+        return EmitAsync(Panel.EffectiveCriteria with
+        {
+            MinThresholds = thresholds.Count == 0 ? null : thresholds
+        });
+    }
+
+    // The criteria go back to the page from EffectiveCriteria, not from the requested
+    // Criteria, so the set the page stores is the one the controls show: a profile
+    // criterion dropped for the lack of a clustering stays dropped instead of coming back
+    // on the next unrelated change.
+    private Task EmitAsync(RecruitmentSearchCriteria criteria) =>
+        CriteriaChanged.HasDelegate ? CriteriaChanged.InvokeAsync(criteria) : Task.CompletedTask;
+
+    private Task OnWeightsChangedAsync(IReadOnlyDictionary<string, double> weights) =>
+        WeightsChanged.HasDelegate ? WeightsChanged.InvokeAsync(weights) : Task.CompletedTask;
+
+    private const string MinAgeText = "15";
+
+    private const string MaxAgeText = "45";
+}

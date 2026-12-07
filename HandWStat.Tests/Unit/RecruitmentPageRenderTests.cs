@@ -869,6 +869,11 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         Services.AddSingleton<CommandBarService>();
         Services.AddSingleton(http);
         Services.AddSingleton(new StatsApiClient(http, new ApiSettings { BaseUrl = "http://test/" }, auth));
+        // The scope editor in the filter drawer builds its chip lists from the match
+        // catalogue, which the page fetches lazily on the first drawer open. Registered
+        // here so the page can be constructed; a test that never opens the drawer never
+        // calls it, and the mock handler is what answers if one does.
+        Services.AddSingleton(new MatchesApiClient(http, new ApiSettings { BaseUrl = "http://test/" }, auth));
         Services.AddSingleton(scope);
         Services.AddSingleton(provider => new RecruitmentModelService(
             provider.GetRequiredService<StatsApiClient>(),
