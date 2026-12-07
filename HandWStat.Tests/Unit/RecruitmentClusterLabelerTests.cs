@@ -315,4 +315,72 @@ public class RecruitmentClusterLabelerTests
         Assert.Equal(original[o1[1]], permuted[o2[1]]);
         Assert.Equal(original[o1[2]], permuted[o2[2]]);
     }
+
+    // ── Cross-population code resolution ─────────────────────────────────────
+    //
+    // ComputeAxes was the last code-to-index resolution in the feature that
+    // resolved silently. StandardScaler.ResolveIndices, RecruitmentScoring.Score
+    // and RecruitmentSearch.ResolveThresholds all throw on a code that does not
+    // belong to the population; this one skipped, and an axis left with no
+    // present feature was emitted as 0.0.
+    //
+    // All current call sites pass the model's own FeatureCodes, so there was no
+    // live bug. The point is the failure mode if one ever stops: every axis 0.0,
+    // so every centroid plots exactly on the line labelled "moyenne de la
+    // cohorte", every profile is named "Profil médian" and every card's bar sits
+    // at zero — a complete, plausible-looking screen with no exception anywhere.
+    // RecruitmentProfilesView.IsPlottable cannot catch it either: ComputeAxes
+    // always emits all of its own population's axis keys, so its ContainsKey
+    // check is vacuous.
+
+    [Fact]
+    public void ComputeAxes_FieldCodesAgainstGoalkeeperAxes_Throws()
+    {
+        var centroid = new double[FieldCodes.Count];
+
+        var ex = Assert.Throws<ArgumentException>(() => ClusterLabeler.ComputeAxes(
+            centroid, FieldCodes, RecruitmentPopulation.Goalkeeper));
+
+        // The population has to be named: the codes are perfectly valid, just not
+        // for this population, so a message about an unknown code would send the
+        // reader hunting for a typo that is not there.
+        Assert.Contains("Goalkeeper", ex.Message);
+    }
+
+    [Fact]
+    public void ComputeAxes_GoalkeeperCodesAgainstFieldAxes_Throws()
+    {
+        var gkCodes = RecruitmentFeatureSet
+            .Clustered(RecruitmentPopulation.Goalkeeper)
+            .Select(f => f.Code)
+            .ToList();
+        var centroid = new double[gkCodes.Count];
+
+        var ex = Assert.Throws<ArgumentException>(() => ClusterLabeler.ComputeAxes(
+            centroid, gkCodes, RecruitmentPopulation.Field));
+
+        Assert.Contains("Field", ex.Message);
+    }
+
+    [Fact]
+    public void ComputeAxes_PartiallyCoveredAxis_StillAveragesOverWhatIsPresent()
+    {
+        // The guard is on an axis with NO present feature, not on a partial one.
+        // GOALS_7M is dropped, so OFFENSIVE_VOLUME keeps only GOALS_IN_PLAY while
+        // every other axis stays fully covered. Averaging over what is present
+        // remains legitimate, and this pins that the throw did not tighten into
+        // rejecting partial coverage.
+        var codes = FieldCodes.Where(code => code != "GOALS_7M").ToList();
+        Assert.Equal(FieldCodes.Count - 1, codes.Count);
+
+        var centroid = new double[codes.Count];
+        for (int i = 0; i < centroid.Length; i++) centroid[i] = 2.0;
+
+        var axes = ClusterLabeler.ComputeAxes(centroid, codes, RecruitmentPopulation.Field);
+
+        // GOALS_IN_PLAY alone, so the mean is its own z-score rather than a value
+        // halved by a feature that is not there.
+        Assert.Equal(2.0, axes["OFFENSIVE_VOLUME"], precision: 9);
+        Assert.All(axes.Values, value => Assert.True(double.IsFinite(value)));
+    }
 }

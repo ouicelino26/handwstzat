@@ -68,17 +68,6 @@ public sealed class RecruitmentProfilesRenderTests : BunitContext
     private static readonly IReadOnlyList<string> AllFieldCodes =
         RecruitmentFeatureSet.Clustered(RecruitmentPopulation.Field).Select(feature => feature.Code).ToList();
 
-    /// <summary>
-    /// The clustered codes with every DEFENSIVE_VOLUME feature removed
-    /// (ClusterLabeler.cs:38-39), so <c>ComputeAxes</c> averages over nothing for that
-    /// axis and returns its <c>count &gt; 0 ? … : 0.0</c> branch — the X axis of the
-    /// field plot with no present feature at all.
-    /// </summary>
-    private static readonly IReadOnlyList<string> CodesWithoutTheXAxisFeatures = AllFieldCodes
-        .Where(code => code is not "INTERCEPTIONS" and not "BLOCKS"
-                           and not "NEUTRALISATIONS" and not "FOULS_PROVOKED")
-        .ToList();
-
     // ── The marker fill mechanism ─────────────────────────────────────────────
 
     [Fact]
@@ -168,14 +157,14 @@ public sealed class RecruitmentProfilesRenderTests : BunitContext
     [InlineData("nominal")]
     [InlineData("identical")]
     [InlineData("single-member")]
-    [InlineData("x-axis-has-no-feature")]
+    [InlineData("x-axis-has-zero-range")]
     public void ClusterMap_SvgNumbers_AreFiniteAndInvariant(string cohort)
     {
         var (model, directory) = cohort switch
         {
             "identical" => Identical(),
             "single-member" => SingleMemberCluster(),
-            "x-axis-has-no-feature" => WithoutTheXAxisFeatures(),
+            "x-axis-has-zero-range" => WithAConstantXAxis(),
             _ => Nominal()
         };
 
@@ -623,28 +612,37 @@ public sealed class RecruitmentProfilesRenderTests : BunitContext
         ["Isolee", "Duo", "Trio"]);
 
     /// <summary>
-    /// The nominal cohort with every feature of the plot's X axis absent from
-    /// <c>Scaled.FeatureCodes</c>, so <c>ComputeAxes</c> returns 0.0 for that axis and
-    /// every point and centroid shares the same X.
+    /// The nominal cohort with every member on the same X, so the plot's X axis has
+    /// zero range and every point and centroid shares one coordinate.  That is the
+    /// degenerate geometry this fixture exists to put through the SVG formatter.
+    /// <para>
+    /// It used to reach the same geometry by removing every DEFENSIVE_VOLUME feature
+    /// from <c>Scaled.FeatureCodes</c> so that <c>ComputeAxes</c> fell into its
+    /// no-present-feature branch and returned 0.0.  That branch now throws, and the
+    /// fixture was simulating a payload the service cannot produce:
+    /// <c>Scaled.FeatureCodes</c> is always the full <c>Clustered(population)</c>
+    /// list.  Constant data reaches the same rendering through a model that is
+    /// actually reachable.
+    /// </para>
     /// </summary>
     private static (RecruitmentModel Model, IReadOnlyDictionary<int, PlayerGlobalStatsDto> Directory)
-        WithoutTheXAxisFeatures()
+        WithAConstantXAxis()
     {
         var (model, directory) = Build(
         [
-            new Member(401, 0, 1.0, 2.0, "Amelie Blanc", OtherTeamId),
-            new Member(402, 0, 2.1, 2.0, "Bea Noir", OtherTeamId),
-            new Member(403, 1, 0.3, 0.0, "Carole Gris", OtherTeamId),
-            new Member(404, 1, -0.3, 0.0, "Dina Vert", OtherTeamId),
-            new Member(405, 2, 3.0, -1.0, "Eva Bleu", OtherTeamId),
-            new Member(406, 2, 3.4, -1.0, "Fanny Rouge", OtherTeamId)
+            new Member(401, 0, 1.5, 2.0, "Amelie Blanc", OtherTeamId),
+            new Member(402, 0, 1.5, 2.0, "Bea Noir", OtherTeamId),
+            new Member(403, 1, 1.5, 0.0, "Carole Gris", OtherTeamId),
+            new Member(404, 1, 1.5, 0.0, "Dina Vert", OtherTeamId),
+            new Member(405, 2, 1.5, -1.0, "Eva Bleu", OtherTeamId),
+            new Member(406, 2, 1.5, -1.0, "Fanny Rouge", OtherTeamId)
         ],
-        ["Profil X", "Profil Y", "Profil Z"],
-        CodesWithoutTheXAxisFeatures);
+        ["Profil X", "Profil Y", "Profil Z"]);
 
-        // The fixture is only worth anything if the axis really is unmeasured.
+        // The fixture is only worth anything if the axis really has zero range.
         var (xCode, _) = RecruitmentPlotAxes.AxisCodes(RecruitmentPopulation.Field);
-        Assert.All(model.Profiles, profile => Assert.Equal(0.0, profile.AxisScores[xCode]));
+        double[] xs = [.. model.Profiles.Select(profile => profile.AxisScores[xCode])];
+        Assert.Equal(1, xs.Distinct().Count());
 
         return (model, directory);
     }

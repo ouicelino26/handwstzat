@@ -116,8 +116,27 @@ public static class ClusterLabeler
     /// Computes axis scores from a centroid z-score vector.
     /// Each axis score is the mean of its features' z-scores, with inverted features
     /// contributing with negated sign.  Feature codes absent from featureCodes are
-    /// skipped (averaged over those present).  An axis with no present features = 0.0.
+    /// skipped, and the axis is averaged over those present.
+    /// <para>
+    /// An axis with NO present feature throws <see cref="ArgumentException"/> naming
+    /// the population.  It used to be emitted as 0.0, which made this the only
+    /// code-to-index resolution in the feature that failed silently — StandardScaler,
+    /// RecruitmentScoring and RecruitmentSearch all throw on a code that belongs to
+    /// another population.  The failure it allowed: pass field codes with
+    /// <see cref="RecruitmentPopulation.Goalkeeper"/> and every axis scores 0.0, so
+    /// every centroid plots exactly on the line labelled "moyenne de la cohorte",
+    /// every profile is named "Profil médian" and every card's bar sits at zero — a
+    /// complete, plausible-looking screen with no exception anywhere.  Nothing
+    /// downstream could catch it: ComputeAxes always emits all of its own
+    /// population's axis keys, so RecruitmentProfilesView.IsPlottable's ContainsKey
+    /// check is vacuous.  Emitting 0.0 was also the house contract's prohibited move,
+    /// since the axis was not measured at zero but not measured at all.
+    /// </para>
     /// </summary>
+    /// <exception cref="ArgumentException">
+    /// An axis of <paramref name="population"/> has none of its feature codes in
+    /// <paramref name="featureCodes"/>.
+    /// </exception>
     public static IReadOnlyDictionary<string, double> ComputeAxes(
         double[] centroidZ, IReadOnlyList<string> featureCodes, RecruitmentPopulation population)
     {
@@ -136,7 +155,15 @@ public static class ClusterLabeler
                 sum += inverted ? -centroidZ[idx] : centroidZ[idx];
                 count++;
             }
-            result[axisName] = count > 0 ? sum / count : 0.0;
+            if (count == 0)
+                throw new ArgumentException(
+                    $"Axis '{axisName}' of population {population} has none of its " +
+                    $"feature codes in the supplied list. Pass the feature codes of " +
+                    $"{population}, typically model.Scaled.FeatureCodes of a model " +
+                    $"trained on that population.",
+                    nameof(featureCodes));
+
+            result[axisName] = sum / count;
         }
 
         return result;
