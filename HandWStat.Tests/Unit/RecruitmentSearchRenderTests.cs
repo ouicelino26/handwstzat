@@ -569,6 +569,49 @@ public sealed class RecruitmentSearchRenderTests : BunitContext
             All(cut, "article.recruitment-search__card"),
             card => card.QuerySelector("h4")!.TextContent.Trim() == name);
 
+    [Fact]
+    public void Panel_NoWeightedCriterion_DoesNotCallTheOrderARanking()
+    {
+        // Drag every slider to zero and RecruitmentScoring gives everyone a score of
+        // 0 by documented contract, so the sort collapses to its tie-break — ascending
+        // PlayerId. The panel used to announce "les N meilleures sont affichees",
+        // which is a false claim about the N lowest player ids.
+        var (model, players, _) = Cohort();
+
+        var zero = RecruitmentSearch
+            .DefaultWeights(RecruitmentPopulation.Field)
+            .ToDictionary(entry => entry.Key, _ => 0.0, StringComparer.Ordinal);
+
+        IReadOnlyList<ScoreBreakdown> scores = RecruitmentSearch.ScoreCohort(model, zero);
+
+        // The premise: every score really is 0, so the wording is the only thing
+        // standing between the coach and a meaningless ranking.
+        Assert.All(scores, score => Assert.Equal(0.0, score.Score));
+
+        IRenderedComponent<RecruitmentSearchPanel> cut =
+            RenderPanel(model, players, scores, weights: zero);
+
+        string markup = cut.Markup;
+        Assert.DoesNotContain("meilleures", markup);
+        Assert.Contains("Aucun critere n'est pondere", markup);
+        Assert.Contains("n'est pas un classement", markup);
+    }
+
+    [Fact]
+    public void Panel_WithWeightedCriteria_StillCallsTheOrderARanking()
+    {
+        // The counterpart, so the notice cannot be left showing permanently. This
+        // cohort fits inside DefaultTopN, so the count text takes its "toutes
+        // affichees" branch rather than the "les N meilleures" one — which is
+        // exactly what distinguishes it from the unweighted wording, where the
+        // number is repeated instead of claimed as a selection.
+        IRenderedComponent<RecruitmentSearchPanel> cut = RenderPanel();
+
+        string markup = cut.Markup;
+        Assert.DoesNotContain("Aucun critere n'est pondere", markup);
+        Assert.Contains("toutes affichees", markup);
+    }
+
     private IRenderedComponent<RecruitmentSearchPanel> RenderPanel(
         bool withClustering = true,
         double? timeCoverage = 1.0,

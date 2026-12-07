@@ -197,6 +197,15 @@ else
         {
             <p class="recruitment-search__count" role="status">@CountText</p>
 
+            @if (!HasWeightedCriterion)
+            {
+                <p class="recruitment-search__notice" role="status">
+                    Aucun critere n'est pondere : tous les scores valent 0 et l'ordre
+                    affiche n'est pas un classement. Donnez du poids a au moins un
+                    critere pour que le tri ait un sens.
+                </p>
+            }
+
             <ol class="recruitment-search__results">
                 @foreach (SearchCandidateRow row in Panel.Candidates)
                 {
@@ -408,10 +417,23 @@ else
             RecruitmentSearch.DefaultTopN);
     }
 
-    private string CountText => Panel.MatchCount == Panel.Candidates.Count
-        ? $"{Panel.MatchCount} joueuses passent les criteres, toutes affichees."
-        : $"{Panel.MatchCount} joueuses passent les criteres, les {Panel.Candidates.Count} "
-          + "meilleures sont affichees.";
+    /// <summary>
+    /// Whether any criterion carries weight.  With the whole table at zero,
+    /// <c>RecruitmentScoring</c> gives every player a score of 0 by documented
+    /// contract, so the ranking collapses to the tie-break — ascending PlayerId —
+    /// and calling the head of that list "les meilleures" is a false claim about
+    /// the lowest player ids.  Read from <c>Weights</c> rather than from
+    /// <c>Panel</c>: it is the same table the scores were computed from, so the
+    /// wording cannot disagree with the numbers beside it.
+    /// </summary>
+    private bool HasWeightedCriterion => Weights.Values.Any(weight => weight > 0.0);
+
+    private string CountText => !HasWeightedCriterion
+        ? $"{Panel.MatchCount} joueuses passent les criteres, {Panel.Candidates.Count} affichees."
+        : Panel.MatchCount == Panel.Candidates.Count
+            ? $"{Panel.MatchCount} joueuses passent les criteres, toutes affichees."
+            : $"{Panel.MatchCount} joueuses passent les criteres, les {Panel.Candidates.Count} "
+              + "meilleures sont affichees.";
 
     private string CoverageText => RecruitmentCohortFormat.Coverage(Panel.TimeCoverage);
 
