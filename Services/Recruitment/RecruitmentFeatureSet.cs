@@ -287,11 +287,52 @@ public static class RecruitmentFeatureSet
     ///   Per60 (both): sentinel guard (avg > 90 min/match), coverage gate (≥ 0.9)
     ///   PerMatch/Large:  MatchesPlayed ≥ 5
     ///   PerMatch/Strict: MatchesPlayed ≥ 10
+    /// <para>
+    /// The goalkeeper population carries one extra gate, on exposure rather than on
+    /// time.  <c>POST api/Stats/compare/players</c> returns a goalkeeper block for
+    /// EVERY requested player, not only for keepers, so a keeper with no recorded
+    /// save events arrives as a block of zeros rather than as an absent block.
+    /// Those zeros are missing events, not performance: measured on the production
+    /// payload of 2026-12-06, 24 of the 228 keepers eligible in PerMatch/Large had
+    /// <c>TirsSubis = 0</c> while having played 39 to 133 matches.
+    /// </para>
+    /// <para>
+    /// Letting them through breaks the house contract on a scored value, not merely
+    /// on a displayed one.  GK_GOALS_CONCEDED is <c>LowerIsBetter</c>, so
+    /// <see cref="RecruitmentScoring"/> negates it before min-max scaling; the
+    /// cohort's conceded goals ran 0.000 to 23.025 per match, so an absent-event row
+    /// inverts to 0, which IS the column maximum, and scores a perfect 1.0.  A keeper
+    /// would be rewarded for the gap in her own data.  Excluding her with a stated
+    /// reason is the honest reading: she is unassessable as a keeper, not excellent.
+    /// </para>
+    /// <para>
+    /// The gate is scoped to <see cref="RecruitmentPopulation.Goalkeeper"/>.  Field
+    /// players carry a zeroed goalkeeper block in every production payload, so
+    /// applying it to them would empty the field cohort instead.
+    /// </para>
     /// </summary>
     public static EligibilityResult Evaluate(
-        RecruitmentSourceRow row, NormalizationMode mode, EligibilityPreset preset)
+        RecruitmentSourceRow row,
+        NormalizationMode mode,
+        EligibilityPreset preset,
+        RecruitmentPopulation population)
     {
         var g = row.Global;
+
+        if (population == RecruitmentPopulation.Goalkeeper)
+        {
+            // An absent block makes all 9 goalkeeper features null, which
+            // standardises to an all-zero row: a zero-norm vector KnnIndex cannot
+            // compare to anything, plotted exactly on the cohort mean.
+            if (row.Goalkeeper is null)
+                return new EligibilityResult(false,
+                    "No goalkeeper block: TirsSubis unknown, goalkeeper features not assessable");
+
+            if (row.Goalkeeper.TirsSubis <= 0)
+                return new EligibilityResult(false,
+                    $"TirsSubis {row.Goalkeeper.TirsSubis:0.#} ≤ 0 " +
+                    "(no recorded shots faced: goalkeeper features would be zeros from absent events)");
+        }
 
         if (mode == NormalizationMode.Per60)
         {

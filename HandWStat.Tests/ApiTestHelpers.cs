@@ -93,7 +93,27 @@ internal static class ApiTestHelpers
             Passing = playerIds.Select(id => new PlayerPassingStatsDto { PlayerId = id }).ToList(),
             Technical = playerIds.Select(id => new PlayerTechnicalStatsDto { PlayerId = id }).ToList(),
             Sanctions = playerIds.Select(id => new PlayerSanctionStatsDto { PlayerId = id }).ToList(),
-            Goalkeeper = playerIds.Select(id => new PlayerGoalkeeperStatsDto { PlayerId = id }).ToList()
+            // The goalkeeper block carries coherent, per-id-varying exposure rather
+            // than the type's default zeros. The production endpoint returns this
+            // block for EVERY requested player, so an all-zero block is not a
+            // realistic payload: it is the signature of a keeper whose save events
+            // are missing, which RecruitmentFeatureSet.Evaluate now excludes from
+            // the goalkeeper cohort. Fixtures that left it at zero made every
+            // goalkeeper-population test train on an empty cohort while still
+            // appearing to pass. TirsSubis is kept equal to the sum of its four
+            // components so GK_SAVE_RATE stays in [0, 100].
+            Goalkeeper = playerIds.Select(id => new PlayerGoalkeeperStatsDto
+            {
+                PlayerId = id,
+                Arrets = 20 + id % 7,
+                ArretsPenalty = 2 + id % 3,
+                ButsPris = 10 + id % 5,
+                ButsPenalty = 1 + id % 2,
+                TirsSubis = (20 + id % 7) + (2 + id % 3) + (10 + id % 5) + (1 + id % 2),
+                PerteDeBalle = id % 4,
+                MauvaisePasse = id % 3,
+                PasseDecisives = id % 5
+            }).ToList()
         };
     }
 

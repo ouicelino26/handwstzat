@@ -655,7 +655,7 @@ public sealed class RecruitmentModelService : IDisposable
 
         foreach (RecruitmentSourceRow row in populationRows)
         {
-            EligibilityResult verdict = RecruitmentFeatureSet.Evaluate(row, mode, preset);
+            EligibilityResult verdict = RecruitmentFeatureSet.Evaluate(row, mode, preset, population);
             if (!verdict.IsEligible)
             {
                 excluded.Add((row.Global.PlayerId, verdict.Reason ?? "ineligible"));

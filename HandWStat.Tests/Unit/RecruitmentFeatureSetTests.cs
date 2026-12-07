@@ -627,7 +627,7 @@ public class RecruitmentFeatureSetTests
             MatchesPlayed = matchesPlayed
         };
         var row = new RecruitmentSourceRow(global, null, null, null, null);
-        var result = RecruitmentFeatureSet.Evaluate(row, mode, preset);
+        var result = RecruitmentFeatureSet.Evaluate(row, mode, preset, RecruitmentPopulation.Field);
         Assert.Equal(expected, result.IsEligible);
     }
 
@@ -643,7 +643,7 @@ public class RecruitmentFeatureSetTests
             MatchesPlayed = 20
         };
         var row = new RecruitmentSourceRow(global, null, null, null, null);
-        var result = RecruitmentFeatureSet.Evaluate(row, NormalizationMode.Per60, EligibilityPreset.Large);
+        var result = RecruitmentFeatureSet.Evaluate(row, NormalizationMode.Per60, EligibilityPreset.Large, RecruitmentPopulation.Field);
         Assert.False(result.IsEligible);
     }
 
@@ -659,7 +659,7 @@ public class RecruitmentFeatureSetTests
             MatchesPlayed = 20
         };
         var row = new RecruitmentSourceRow(global, null, null, null, null);
-        var result = RecruitmentFeatureSet.Evaluate(row, NormalizationMode.PerMatch, EligibilityPreset.Large);
+        var result = RecruitmentFeatureSet.Evaluate(row, NormalizationMode.PerMatch, EligibilityPreset.Large, RecruitmentPopulation.Field);
         Assert.True(result.IsEligible);
     }
 
@@ -676,7 +676,7 @@ public class RecruitmentFeatureSetTests
             MatchesPlayed = 5
         };
         var row = new RecruitmentSourceRow(global, null, null, null, null);
-        var result = RecruitmentFeatureSet.Evaluate(row, NormalizationMode.Per60, EligibilityPreset.Large);
+        var result = RecruitmentFeatureSet.Evaluate(row, NormalizationMode.Per60, EligibilityPreset.Large, RecruitmentPopulation.Field);
         Assert.False(result.IsEligible);
     }
 
@@ -691,7 +691,7 @@ public class RecruitmentFeatureSetTests
             MatchesPlayed = 5
         };
         var row = new RecruitmentSourceRow(global, null, null, null, null);
-        var result = RecruitmentFeatureSet.Evaluate(row, NormalizationMode.PerMatch, EligibilityPreset.Large);
+        var result = RecruitmentFeatureSet.Evaluate(row, NormalizationMode.PerMatch, EligibilityPreset.Large, RecruitmentPopulation.Field);
         Assert.True(result.IsEligible);
     }
 
@@ -705,9 +705,141 @@ public class RecruitmentFeatureSetTests
             MatchesPlayed = 10
         };
         var row = new RecruitmentSourceRow(global, null, null, null, null);
-        var result = RecruitmentFeatureSet.Evaluate(row, NormalizationMode.Per60, EligibilityPreset.Large);
+        var result = RecruitmentFeatureSet.Evaluate(
+            row, NormalizationMode.Per60, EligibilityPreset.Large, RecruitmentPopulation.Field);
         Assert.False(result.IsEligible);
         Assert.NotNull(result.Reason);
         Assert.NotEmpty(result.Reason);
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // Goalkeeper exposure gate
+    //
+    // The compare endpoint returns a goalkeeper block for EVERY requested player,
+    // not only for keepers: in the production payload of 2026-12-06 the
+    // `goalkeeper` list carried 1521 entries for 1521 requested ids. So a keeper
+    // with no recorded save events does not arrive as a null block — she arrives
+    // as a block of zeros, which the /match mode has no gate against.
+    //
+    // Measured on that payload, PerMatch/Large: 228 keepers eligible, of which
+    // 24 had TirsSubis == 0 while having played 39 to 133 matches. Those zeros
+    // are missing events, not performance.
+    //
+    // Why it had to be fixed rather than documented: GK_GOALS_CONCEDED is
+    // LowerIsBetter, so RecruitmentScoring negates it. The cohort's conceded
+    // goals ran 0.000 to 23.025 per match; an absent-event row inverts to 0,
+    // which IS the maximum of the column, so min-max hands it normed = 1.0 —
+    // full marks on "buts encaisses" for having no data. That is the house
+    // contract's cardinal rule ("0 is never a stand-in for no data") broken on a
+    // scored, ranked, displayed value.
+    // ══════════════════════════════════════════════════════════════════════════
+
+    [Theory]
+    [InlineData(NormalizationMode.PerMatch, EligibilityPreset.Large)]
+    [InlineData(NormalizationMode.PerMatch, EligibilityPreset.Strict)]
+    [InlineData(NormalizationMode.Per60,    EligibilityPreset.Large)]
+    [InlineData(NormalizationMode.Per60,    EligibilityPreset.Strict)]
+    public void Evaluate_Goalkeeper_WithoutShotsFaced_IsExcluded(
+        NormalizationMode mode, EligibilityPreset preset)
+    {
+        // Player 878 of the production payload: flagged keeper, position GB,
+        // 133 matches played, TirsSubis = 0. Passes every time-based gate.
+        var global = new PlayerGlobalStatsDto
+        {
+            PlayerId = 878,
+            IsGoalkeeper = true,
+            PositionCode = "GB",
+            PlayingTimeMinutes = 4000,
+            MatchesWithPlayingTime = 133,
+            MatchesPlayed = 133,
+        };
+        var goalkeeper = new PlayerGoalkeeperStatsDto
+        {
+            PlayerId = 878,
+            TirsSubis = 0,
+            Arrets = 0,
+            ButsPris = 0,
+            PerteDeBalle = 16,
+            MauvaisePasse = 3,
+            PasseDecisives = 9,
+        };
+        var row = new RecruitmentSourceRow(global, null, null, null, goalkeeper);
+
+        var result = RecruitmentFeatureSet.Evaluate(row, mode, preset, RecruitmentPopulation.Goalkeeper);
+
+        Assert.False(result.IsEligible);
+        Assert.NotNull(result.Reason);
+        // The reason has to name the exposure, not a time threshold she passes:
+        // otherwise the excluded list sends a coach looking for the wrong cause.
+        Assert.Contains("TirsSubis", result.Reason);
+    }
+
+    [Fact]
+    public void Evaluate_Goalkeeper_WithShotsFaced_IsRetained()
+    {
+        // The same row with a single recorded shot faced is assessable and must
+        // stay in, so the gate cannot be satisfied by excluding every keeper.
+        var global = new PlayerGlobalStatsDto
+        {
+            PlayerId = 879,
+            IsGoalkeeper = true,
+            PositionCode = "GB",
+            PlayingTimeMinutes = 4000,
+            MatchesWithPlayingTime = 133,
+            MatchesPlayed = 133,
+        };
+        var goalkeeper = new PlayerGoalkeeperStatsDto { PlayerId = 879, TirsSubis = 1 };
+        var row = new RecruitmentSourceRow(global, null, null, null, goalkeeper);
+
+        var result = RecruitmentFeatureSet.Evaluate(
+            row, NormalizationMode.PerMatch, EligibilityPreset.Large,
+            RecruitmentPopulation.Goalkeeper);
+
+        Assert.True(result.IsEligible);
+    }
+
+    [Fact]
+    public void Evaluate_Goalkeeper_WithNoGoalkeeperBlock_IsExcluded()
+    {
+        // A missing block makes all 9 goalkeeper features null, which standardises
+        // to an all-zero vector: a zero-norm row that KnnIndex cannot compare to
+        // anything and that plots exactly on the cohort mean. Unassessable for the
+        // same reason as a zero-exposure row.
+        var global = new PlayerGlobalStatsDto
+        {
+            PlayerId = 880,
+            IsGoalkeeper = true,
+            PositionCode = "GB",
+            MatchesPlayed = 20,
+        };
+        var row = new RecruitmentSourceRow(global, null, null, null, null);
+
+        var result = RecruitmentFeatureSet.Evaluate(
+            row, NormalizationMode.PerMatch, EligibilityPreset.Large,
+            RecruitmentPopulation.Goalkeeper);
+
+        Assert.False(result.IsEligible);
+        Assert.NotNull(result.Reason);
+    }
+
+    [Fact]
+    public void Evaluate_Field_IgnoresTheGoalkeeperBlockEntirely()
+    {
+        // The gate is scoped to the goalkeeper population. A field player carries
+        // a zeroed goalkeeper block in every production payload, and gating her on
+        // it would empty the field cohort — the opposite failure.
+        var global = new PlayerGlobalStatsDto
+        {
+            PlayerId = 881,
+            MatchesPlayed = 20,
+        };
+        var goalkeeper = new PlayerGoalkeeperStatsDto { PlayerId = 881, TirsSubis = 0 };
+        var row = new RecruitmentSourceRow(global, null, null, null, goalkeeper);
+
+        var result = RecruitmentFeatureSet.Evaluate(
+            row, NormalizationMode.PerMatch, EligibilityPreset.Large,
+            RecruitmentPopulation.Field);
+
+        Assert.True(result.IsEligible);
     }
 }

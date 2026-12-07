@@ -565,6 +565,57 @@ public sealed class RecruitmentModelServiceTests
     }
 
     [Fact]
+    public async Task GetModelAsync_GoalkeeperWithoutRecordedShotsFaced_IsExcludedNotScored()
+    {
+        // The defect this pins: the compare endpoint returns a goalkeeper block for
+        // every requested player, so a keeper with no recorded save events arrives
+        // as zeros rather than as an absent block. GK_GOALS_CONCEDED is
+        // LowerIsBetter, so RecruitmentScoring negates it: a 0 inverts to the
+        // MAXIMUM of the column and min-max scales it to a perfect 1.0. She would
+        // be rewarded for the gap in her own data and ranked above keepers who
+        // actually conceded little.
+        //
+        // Measured on the production payload of 2026-12-06, PerMatch/Large: 24 of
+        // 228 eligible keepers were in this state, having played 39 to 133 matches.
+        var keepers = new[] { 901, 902, 903, 904, 905 }
+            .Select(id => GoalkeeperPlayer(id))
+            .ToList();
+
+        var compare = ApiTestHelpers.MakeCompareResponse(
+            keepers.Select(k => k.PlayerId).ToArray());
+
+        // 902 alone loses her exposure; the other four keep the fixture's.
+        PlayerGoalkeeperStatsDto blank = compare.Goalkeeper!.Single(g => g.PlayerId == 902);
+        blank.TirsSubis = 0;
+        blank.Arrets = 0;
+        blank.ArretsPenalty = 0;
+        blank.ButsPris = 0;
+        blank.ButsPenalty = 0;
+
+        var (service, _, _) = Create(Responses(
+            ApiTestHelpers.JsonOkList(keepers),
+            ApiTestHelpers.JsonOk(compare)));
+
+        var gk = await service.GetModelAsync(
+            RecruitmentPopulation.Goalkeeper, NormalizationMode.PerMatch,
+            EligibilityPreset.Large, CancellationToken.None);
+
+        // Asserted on Eligible, deliberately NOT on the CohortIds helper: that one
+        // unions Eligible with Excluded, so it cannot tell "kept" from "dropped"
+        // and would pass even if the gate excluded every keeper.
+        IReadOnlyList<int> eligible = [.. gk.Cohort.Eligible.Select(v => v.PlayerId)];
+
+        Assert.DoesNotContain(902, eligible);
+        Assert.Equal(new[] { 901, 903, 904, 905 }, eligible.Order());
+
+        (int PlayerId, string Reason) dropped =
+            gk.Cohort.Excluded.Single(e => e.PlayerId == 902);
+        Assert.Contains("TirsSubis", dropped.Reason);
+
+        service.Dispose();
+    }
+
+    [Fact]
     public async Task GetModelAsync_GoalkeeperWithUnpopulatedFlag_IsRoutedByCorroboratingSignal()
     {
         // The documented risk: IsGoalkeeper not populated by this endpoint. The split
