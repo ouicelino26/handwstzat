@@ -1,5 +1,6 @@
 using System.Reflection;
 using HandWStat.Components.Shared;
+using HandWStat.Models.Analytics;
 using HandWStat.Models.Contracts;
 using HandWStat.Models.Recruitment;
 using HandWStat.Services.Recruitment;
@@ -683,11 +684,11 @@ public sealed class RecruitmentSearchViewTests
         // Cluster 1 exists, so it survives — and the same instance comes back, which is
         // what keeps a caller's memoisation on the criteria from missing every render.
         RecruitmentSearchCriteria kept = RecruitmentSearchCriteria.None with { ClusterId = 1 };
-        Assert.Same(kept, RecruitmentSearch.Sanitize(kept, model));
+        Assert.Same(kept, RecruitmentSearch.Sanitize(kept, model, [], []));
 
         // Cluster 7 does not: a population or preset switch retrains with its own k.
         Assert.Null(RecruitmentSearch
-            .Sanitize(RecruitmentSearchCriteria.None with { ClusterId = 7 }, model)
+            .Sanitize(RecruitmentSearchCriteria.None with { ClusterId = 7 }, model, [], [])
             .ClusterId);
 
         // Nor does any cluster on a cohort that carries no clustering at all.
@@ -696,7 +697,7 @@ public sealed class RecruitmentSearchViewTests
             KSelection = new KSelection(null, 0.0, []),
             Profiles = []
         };
-        Assert.Null(RecruitmentSearch.Sanitize(kept, unclustered).ClusterId);
+        Assert.Null(RecruitmentSearch.Sanitize(kept, unclustered, [], []).ClusterId);
     }
 
     [Fact]
@@ -707,7 +708,7 @@ public sealed class RecruitmentSearchViewTests
         RecruitmentSearchCriteria stale =
             Thresholds(("SHOT_RATE", 55.0), ("GK_SAVE_RATE", 60.0));
 
-        RecruitmentSearchCriteria clean = RecruitmentSearch.Sanitize(stale, model);
+        RecruitmentSearchCriteria clean = RecruitmentSearch.Sanitize(stale, model, [], []);
 
         Assert.Equal(new[] { "SHOT_RATE" }, clean.MinThresholds!.Keys);
 
@@ -719,6 +720,109 @@ public sealed class RecruitmentSearchViewTests
             new[] { 101, 102, 103, 106, 108 },
             RecruitmentSearch.Run(model, players, scores, clean, 50)
                 .Select(candidate => candidate.PlayerId));
+    }
+
+    // ── Sanitize: criteria the controls can no longer display ────────────────
+    //
+    // The defect these pin: position and club used to be kept on the reasoning
+    // that, being checked against the player directory, they "can only fail to
+    // match, never fail to apply". That premise is wrong once the control cannot
+    // display the value. Pick a position on the field cohort, switch to
+    // Gardiennes, and the choice list rebuilds to {GB}: neither the stale option
+    // nor "Tous les postes" carries `selected`, so the browser shows the first
+    // one, while Run still applies the stale code and the panel reports "aucune
+    // des N joueuses eligibles ne passe les criteres retenus" — with every
+    // visible control reading "no criterion".
+
+    [Fact]
+    public void Sanitize_DropsAPositionTheCohortCannotOffer()
+    {
+        var (model, _, _) = Cohort();
+        var keeperChoices = new[] { new ChipOption<string>("GB", "Gardienne") };
+
+        RecruitmentSearchCriteria stale =
+            RecruitmentSearchCriteria.None with { PositionCode = "ARG" };
+
+        Assert.Null(RecruitmentSearch
+            .Sanitize(stale, model, keeperChoices, [])
+            .PositionCode);
+
+        // Offered by the cohort: kept, and the same instance comes back so a
+        // caller's memoisation on the criteria does not miss every render.
+        var fieldChoices = new[]
+        {
+            new ChipOption<string>("ARG", "Arriere gauche"),
+            new ChipOption<string>("ARD", "Arriere droite"),
+        };
+        Assert.Same(stale, RecruitmentSearch.Sanitize(stale, model, fieldChoices, []));
+    }
+
+    [Fact]
+    public void Sanitize_DropsClubsTheCohortCannotOffer()
+    {
+        var (model, _, _) = Cohort();
+        var choices = new[]
+        {
+            new ChipOption<int>(OtherTeamId, "Other"),
+            new ChipOption<int>(ThirdTeamId, "Third"),
+        };
+
+        // 9999 left the cohort when the scope changed. MultiChipFilter renders no
+        // chip for it AND leaves "Tous les clubs" inactive, so the filter would be
+        // invisible and unremovable.
+        RecruitmentSearchCriteria stale =
+            RecruitmentSearchCriteria.None with { TeamIds = [OtherTeamId, 9999] };
+
+        RecruitmentSearchCriteria clean =
+            RecruitmentSearch.Sanitize(stale, model, [], choices);
+
+        Assert.Equal(new[] { OtherTeamId }, clean.TeamIds);
+
+        // All offered: kept as-is.
+        RecruitmentSearchCriteria valid =
+            RecruitmentSearchCriteria.None with { TeamIds = [OtherTeamId, ThirdTeamId] };
+        Assert.Same(valid, RecruitmentSearch.Sanitize(valid, model, [], choices));
+    }
+
+    [Fact]
+    public void Sanitize_WithNoModel_KeepsPositionAndClubs()
+    {
+        // During a load the choice lists are empty because nothing is known, not
+        // because nothing matches. Dropping here would discard a coach's criteria
+        // on every transient reload.
+        RecruitmentSearchCriteria criteria = RecruitmentSearchCriteria.None with
+        {
+            PositionCode = "ARG",
+            TeamIds = [OtherTeamId],
+        };
+
+        Assert.Same(criteria, RecruitmentSearch.Sanitize(criteria, null, [], []));
+    }
+
+    [Fact]
+    public void BuildPanel_PositionTheCohortCannotOffer_RanksInsteadOfReportingNoMatch()
+    {
+        // The end-to-end reading. "PIV" is held by nobody in this cohort, which is
+        // the state a population switch leaves behind. Before the fix the panel
+        // reported NoMatch while the select displayed "Tous les postes".
+        var (model, players, scores) = Cohort();
+
+        SearchPanelModel panel = RecruitmentSearch.BuildPanel(
+            model,
+            players,
+            scores,
+            RecruitmentSearch.DefaultWeights(RecruitmentPopulation.Field),
+            RecruitmentSearchCriteria.None with { PositionCode = "PIV" },
+            null,
+            12);
+
+        Assert.Null(panel.EffectiveCriteria.PositionCode);
+        Assert.Equal(SearchPanelState.Ready, panel.State);
+        Assert.Equal(12, panel.MatchCount);
+
+        // And the dropped code is absent from the options, which is precisely why
+        // it had to be dropped rather than left to "fail to match".
+        Assert.DoesNotContain("PIV", panel.PositionChoices.Select(option => option.Value));
     }
 
     // ── BuildPanel ───────────────────────────────────────────────────────────

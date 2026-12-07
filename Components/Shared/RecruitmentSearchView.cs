@@ -535,12 +535,38 @@ public static class RecruitmentSearch
     ///         stale entry is no longer visible anywhere; left in place it would make
     ///         <see cref="Run"/> throw.</item>
     /// </list>
-    /// Position, age and club are kept as they are: they are checked against the player
-    /// directory, so they can only fail to match, never fail to apply.
+    ///   <item><c>PositionCode</c> and <c>TeamIds</c> go when the loaded cohort offers no
+    ///         such choice.  They are dropped against <paramref name="positionChoices"/>
+    ///         and <paramref name="teamChoices"/> — the very lists the panel renders —
+    ///         so the criterion a coach can see and the criterion <see cref="Run"/>
+    ///         applies cannot diverge by construction.</item>
+    /// </list>
+    /// <para>
+    /// An earlier version kept position and club on the reasoning that, being checked
+    /// against the player directory, they "can only fail to match, never fail to apply".
+    /// That premise was the bug: failing to match is indistinguishable from having no
+    /// constraint once the control can no longer display the value.  Pick
+    /// <c>Poste = Arriere gauche</c> on the field cohort, then switch to Gardiennes: the
+    /// choice list rebuilds to {GB}, so neither the stale option nor "Tous les postes"
+    /// carries <c>selected</c>, the browser falls back to showing the first one, and the
+    /// panel reports "aucune des N joueuses eligibles ne passe les criteres retenus"
+    /// while every visible control reads "no criterion".  A coach reads that as "no
+    /// keeper is worth looking at".  Clubs had the same shape through
+    /// <c>MultiChipFilter</c>, where a selected id absent from the options renders no
+    /// chip AND leaves "Tous les clubs" inactive, making the filter unremovable except
+    /// by chance.  Age is unaffected: a number is always displayable.
+    /// </para>
+    /// <para>
+    /// Only applied when a model is loaded.  With no model the choice lists are empty
+    /// because nothing is known, not because nothing matches, and wiping the criteria on
+    /// a transient load would discard a coach's work.
+    /// </para>
     /// </summary>
     public static RecruitmentSearchCriteria Sanitize(
         RecruitmentSearchCriteria criteria,
-        RecruitmentModel? model)
+        RecruitmentModel? model,
+        IReadOnlyList<ChipOption<string>> positionChoices,
+        IReadOnlyList<ChipOption<int>> teamChoices)
     {
         int? cluster = criteria.ClusterId;
         if (cluster is { } id
@@ -576,9 +602,46 @@ public static class RecruitmentSearch
             }
         }
 
-        return cluster == criteria.ClusterId && ReferenceEquals(thresholds, criteria.MinThresholds)
-            ? criteria
-            : criteria with { ClusterId = cluster, MinThresholds = thresholds };
+        string? position = criteria.PositionCode;
+        IReadOnlyCollection<int>? teams = criteria.TeamIds;
+
+        if (model is not null)
+        {
+            if (position is not null
+                && !positionChoices.Any(option =>
+                    string.Equals(option.Value, position, StringComparison.OrdinalIgnoreCase)))
+            {
+                position = null;
+            }
+
+            if (teams is { Count: > 0 })
+            {
+                // Walked in choice order, not in the criterion's order, so the kept
+                // list never depends on the enumeration order of the one it came from.
+                var keptTeams = teamChoices
+                    .Where(option => teams.Contains(option.Value))
+                    .Select(option => option.Value)
+                    .ToList();
+
+                if (keptTeams.Count != teams.Count)
+                {
+                    teams = keptTeams;
+                }
+            }
+        }
+
+        return cluster == criteria.ClusterId
+            && ReferenceEquals(thresholds, criteria.MinThresholds)
+            && position == criteria.PositionCode
+            && ReferenceEquals(teams, criteria.TeamIds)
+                ? criteria
+                : criteria with
+                {
+                    ClusterId = cluster,
+                    MinThresholds = thresholds,
+                    PositionCode = position,
+                    TeamIds = teams,
+                };
     }
 
     // ── The panel ────────────────────────────────────────────────────────────
@@ -619,7 +682,16 @@ public static class RecruitmentSearch
         NormalizationMode mode = model?.Cohort.Mode ?? NormalizationMode.Per60;
         int eligible = model?.Cohort.Eligible.Count ?? 0;
         bool clusterFilterAvailable = model is not null && model.HasUsableClustering;
-        RecruitmentSearchCriteria effective = Sanitize(criteria, model);
+
+        // Computed before Sanitize and reused by it, so the options the panel renders
+        // and the criteria Run applies come from one source and cannot drift apart.
+        IReadOnlyList<ChipOption<string>> positionChoices =
+            model is null ? [] : PositionChoicesOf(model, players);
+        IReadOnlyList<ChipOption<int>> teamChoices =
+            model is null ? [] : TeamChoicesOf(model, players);
+
+        RecruitmentSearchCriteria effective =
+            Sanitize(criteria, model, positionChoices, teamChoices);
         IReadOnlyList<FeatureDefinition> weighted = WeightedFeatures(population, weights);
 
         if (model is null || eligible == 0 || cohortScores is null || cohortScores.Count == 0
@@ -674,8 +746,8 @@ public static class RecruitmentSearch
             clusterFilterAvailable,
             effective,
             rows.AsReadOnly(),
-            PositionChoicesOf(model, players),
-            TeamChoicesOf(model, players),
+            positionChoices,
+            teamChoices,
             ClusterChoicesOf(model, clusterFilterAvailable),
             weighted,
             ThresholdFeaturesOf(weighted),
