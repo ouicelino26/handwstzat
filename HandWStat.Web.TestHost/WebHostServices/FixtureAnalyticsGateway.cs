@@ -50,8 +50,20 @@ internal sealed class FixtureAnalyticsGateway : IAnalyticsGateway
     public Task<StatsOverviewDto?> GetOverviewAsync(StatsQueryOptionsDto options, CancellationToken cancellationToken)
         => Task.FromResult<StatsOverviewDto?>(null);
 
+    /// <summary>
+    /// The cohort FixtureScoutingDataset already builds for the Scouting page, reused
+    /// here so the analytics player table can be seen with rows in a browser. It answered
+    /// an empty list before, which is why the Today page's "Classements globaux" tab and
+    /// the same table on the Hall of Legends both rendered only their empty state — the
+    /// table's chrome could be checked, its columns could not.
+    /// <para>
+    /// The filters are ignored on purpose: this is a fixture whose job is to put data on
+    /// screen, and a filter-aware fixture would be a second implementation of the API's
+    /// own semantics with none of its data.
+    /// </para>
+    /// </summary>
     public Task<IReadOnlyList<PlayerGlobalStatsDto>> GetPlayersAsync(StatsQueryOptionsDto options, CancellationToken cancellationToken)
-        => Task.FromResult<IReadOnlyList<PlayerGlobalStatsDto>>([]);
+        => Task.FromResult<IReadOnlyList<PlayerGlobalStatsDto>>(FixtureScoutingDataset.Globals);
 
     public Task<IReadOnlyList<RankingItemDto>> GetRankingsAsync(string metric, StatsQueryOptionsDto options, int top, CancellationToken cancellationToken)
         => Task.FromResult<IReadOnlyList<RankingItemDto>>([]);
@@ -80,8 +92,13 @@ internal sealed class FixtureAnalyticsGateway : IAnalyticsGateway
     public Task<PlayerSpatialStatsDto?> GetPlayerSpatialAsync(int playerId, StatsQueryOptionsDto options, CancellationToken cancellationToken)
         => Task.FromResult<PlayerSpatialStatsDto?>(null);
 
+    /// <summary>
+    /// Paired with <see cref="GetPlayersAsync"/>: the table is built from this response
+    /// joined to those players, so answering one and not the other would produce a table
+    /// of names with every column unavailable.
+    /// </summary>
     public Task<ComparePlayersResponseDto?> ComparePlayersAsync(ComparePlayersRequestDto request, CancellationToken cancellationToken)
-        => Task.FromResult<ComparePlayersResponseDto?>(null);
+        => Task.FromResult<ComparePlayersResponseDto?>(FixtureScoutingDataset.Compare);
 
     // ── Fixture data ─────────────────────────────────────────────────────────
 

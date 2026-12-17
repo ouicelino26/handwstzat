@@ -172,6 +172,38 @@ system, pas de recrutement.
 le panneau actif existe dans le DOM. Pointer vers un identifiant inexistant
 serait pire ; l'omission est le choix honnête.
 
+### L11 — La fiche joueuse n'est pas atteignable au clavier pour toutes les joueuses
+
+Le nuage des profils identifie désormais chaque marqueur au survol et ouvre une
+fiche détaillée au clic. Les marqueurs font 5 px et ne sont **pas** des contrôles
+— 127 points ne sont pas un ordre de tabulation — donc le chemin clavier passe
+par les boutons au nom de chaque joueuse sur les cartes de profil.
+
+**L'écart.** Ces cartes listent les **joueuses représentatives** d'un profil et
+les joueuses de l'équipe suivie, pas les 127 joueuses tracées. Une joueuse qui
+n'est ni représentative ni dans l'équipe suivie a donc un marqueur qui ouvre sa
+fiche à la souris, et **aucun bouton** qui l'ouvre au clavier. Constaté en
+écrivant `Page_Ready_AMarkerAndAPlayerNameBothOpenAndCloseTheSameSheet` : la
+première version du test cliquait un marqueur puis cherchait le bouton du même
+nom, et ne le trouvait pas.
+
+**Ce qui est couvert malgré tout.** Les cartes restent le chemin non visuel vers
+tout ce que *le nuage* montre — profils, axes, effectifs, représentantes — ce
+qu'elles étaient déjà avant cette fonctionnalité. Ce qui n'est pas couvert, c'est
+la fiche individuelle d'une joueuse non listée, qui est une information **que le
+nuage ne portait pas non plus** auparavant : la fonctionnalité n'a retiré aucun
+accès, elle en a ajouté un qui est pour l'instant réservé au pointeur.
+
+**Correction propre, non faite.** Rendre le nuage navigable au clavier : un seul
+arrêt de tabulation sur le SVG, puis parcours des marqueurs aux flèches avec
+`aria-activedescendant`, le marqueur courant annoncé par la bande de lecture
+(qui est déjà un `role="status"`, donc déjà annoncée). C'est le motif usuel pour
+un nuage de points accessible. Ce n'est pas fait ici parce que c'est un travail à
+part entière, avec sa propre validation au lecteur d'écran, et que l'annoncer
+« fait » sans cette validation serait faux.
+
+---
+
 ---
 
 ## Validation navigateur réelle — ce qui a été vu, et ce qui ne l'a pas été

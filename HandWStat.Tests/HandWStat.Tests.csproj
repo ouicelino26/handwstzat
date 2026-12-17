@@ -35,6 +35,7 @@
     <Compile Include="..\Models\Analytics\DashboardModels.cs" Link="Models\Analytics\DashboardModels.cs" />
     <Compile Include="..\Services\PlayerTableMapper.cs" Link="Services\PlayerTableMapper.cs" />
     <Compile Include="..\Models\Analytics\KpiModels.cs" Link="Models\Analytics\KpiModels.cs" />
+    <Compile Include="..\Services\CommandBarService.cs" Link="Services\CommandBarService.cs" />
     <Compile Include="..\Models\Analytics\MetricDisplayModels.cs" Link="Models\Analytics\MetricDisplayModels.cs" />
     <Compile Include="..\Models\Analytics\PositionBenchmarkHelper.cs" Link="Models\Analytics\PositionBenchmarkHelper.cs" />
     <Compile Include="..\Models\Analytics\PlayerSheetExportModels.cs" Link="Models\Analytics\PlayerSheetExportModels.cs" />
@@ -119,6 +120,7 @@
     <Compile Include="..\Components\Shared\RecruitmentSimilarityView.cs" Link="Components\Shared\RecruitmentSimilarityView.cs" />
     <Compile Include="..\Components\Shared\RecruitmentSearchView.cs" Link="Components\Shared\RecruitmentSearchView.cs" />
     <Compile Include="..\Components\Shared\RecruitmentCohortFormat.cs" Link="Components\Shared\RecruitmentCohortFormat.cs" />
+    <Compile Include="..\Components\Shared\RecruitmentScopeView.cs" Link="Components\Shared\RecruitmentScopeView.cs" />
     <Compile Include="..\Components\Shared\BusyUiHelper.cs" Link="Components\Shared\BusyUiHelper.cs" />
     <Compile Include="..\Components\Pages\Recruitment.razor.cs" Link="Components\Pages\Recruitment.razor.cs" />
     <Compile Include="..\Services\Navigation\AnalyticsNavigationService.cs" Link="Services\Navigation\AnalyticsNavigationService.cs" />
@@ -147,8 +149,10 @@
     <RazorComponent Include="..\Components\Shared\PageLoader.razor" Link="Components\Shared\PageLoader.razor" />
     <RazorComponent Include="..\Components\Shared\AccessRequiredCard.razor" Link="Components\Shared\AccessRequiredCard.razor" />
     <RazorComponent Include="..\Components\Shared\RecruitmentCohortBar.razor" Link="Components\Shared\RecruitmentCohortBar.razor" />
+    <RazorComponent Include="..\Components\Shared\RecruitmentCohortReadout.razor" Link="Components\Shared\RecruitmentCohortReadout.razor" />
     <RazorComponent Include="..\Components\Shared\RecruitmentClusterMap.razor" Link="Components\Shared\RecruitmentClusterMap.razor" />
     <RazorComponent Include="..\Components\Shared\RecruitmentClusterCard.razor" Link="Components\Shared\RecruitmentClusterCard.razor" />
+    <RazorComponent Include="..\Components\Shared\RecruitmentPlayerSheet.razor" Link="Components\Shared\RecruitmentPlayerSheet.razor" />
 
     <!-- Task 12: the Similarite sub-tab. -->
     <RazorComponent Include="..\Components\Shared\RecruitmentSimilarityPanel.razor" Link="Components\Shared\RecruitmentSimilarityPanel.razor" />
@@ -157,6 +161,8 @@
     <!-- Task 13: the Recherche sub-tab and its weight editor. -->
     <RazorComponent Include="..\Components\Shared\RecruitmentSearchPanel.razor" Link="Components\Shared\RecruitmentSearchPanel.razor" />
     <RazorComponent Include="..\Components\Shared\RecruitmentWeightEditor.razor" Link="Components\Shared\RecruitmentWeightEditor.razor" />
+    <RazorComponent Include="..\Components\Shared\RecruitmentSearchCriteriaEditor.razor" Link="Components\Shared\RecruitmentSearchCriteriaEditor.razor" />
+    <RazorComponent Include="..\Components\Shared\RecruitmentScopeFilters.razor" Link="Components\Shared\RecruitmentScopeFilters.razor" />
     <RazorComponent Include="..\Components\Pages\Recruitment.razor" Link="Components\Pages\Recruitment.razor" />
   </ItemGroup>
 

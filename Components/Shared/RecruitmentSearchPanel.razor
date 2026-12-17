@@ -70,107 +70,13 @@ else
             </p>
         </header>
 
-        <div class="recruitment-search__controls">
-            <fieldset class="recruitment-search__criteria">
-                <legend>Criteres de recherche</legend>
-
-                <div class="recruitment-search__criterion">
-                    <label for="recruitment-search-position">Poste</label>
-                    <select id="recruitment-search-position"
-                            class="recruitment-search__select"
-                            @onchange="OnPositionChangedAsync">
-                        <option value="" selected="@(Panel.EffectiveCriteria.PositionCode is null)">
-                            Tous les postes
-                        </option>
-                        @foreach (ChipOption<string> option in Panel.PositionChoices)
-                        {
-                            <option value="@option.Value" selected="@IsSelectedPosition(option.Value)">
-                                @option.Label
-                            </option>
-                        }
-                    </select>
-                </div>
-
-                <div class="recruitment-search__criterion">
-                    <label for="recruitment-search-max-age">Age maximum</label>
-                    <input type="number"
-                           id="recruitment-search-max-age"
-                           class="recruitment-search__number"
-                           min="@MinAgeText"
-                           max="@MaxAgeText"
-                           step="1"
-                           placeholder="Tous les ages"
-                           value="@AgeText"
-                           @onchange="OnMaxAgeChangedAsync" />
-                    <span class="recruitment-search__hint">
-                        Une joueuse dont l'age n'est pas renseigne ne passe pas ce critere.
-                    </span>
-                </div>
-
-                <div class="recruitment-search__criterion">
-                    <label for="recruitment-search-cluster">Profil type</label>
-                    <select id="recruitment-search-cluster"
-                            class="recruitment-search__select"
-                            disabled="@(!Panel.IsClusterFilterAvailable)"
-                            aria-describedby="@(Panel.IsClusterFilterAvailable ? null : "recruitment-search-cluster-off")"
-                            @onchange="OnClusterChangedAsync">
-                        <option value="" selected="@(Panel.EffectiveCriteria.ClusterId is null)">
-                            Tous les profils
-                        </option>
-                        @foreach (ChipOption<int> option in Panel.ClusterChoices)
-                        {
-                            <option value="@option.Value"
-                                    selected="@(Panel.EffectiveCriteria.ClusterId == option.Value)">
-                                @option.Label
-                            </option>
-                        }
-                    </select>
-                </div>
-
-                <div class="recruitment-search__criterion recruitment-search__criterion--wide">
-                    <MultiChipFilter TValue="int"
-                                     Label="Clubs"
-                                     AllLabel="Tous les clubs"
-                                     Options="@Panel.TeamChoices"
-                                     Selected="@SelectedTeams"
-                                     SelectedChanged="OnTeamsChangedAsync" />
-                </div>
-            </fieldset>
-
-            @if (Panel.ThresholdFeatures.Count > 0)
-            {
-                <fieldset class="recruitment-search__thresholds">
-                    <legend>Seuils minimaux</legend>
-                    <p class="recruitment-search__note" id="recruitment-search-threshold-hint">
-                        Chaque seuil est exprime dans l'unite de l'indicateur : un pourcentage de
-                        0 a 100 pour un taux, et une valeur @UnitText pour un decompte. Une
-                        joueuse sans valeur pour un indicateur seuille ne passe pas le seuil.
-                    </p>
-                    <ul class="recruitment-search__threshold-list">
-                        @foreach (FeatureDefinition feature in Panel.ThresholdFeatures)
-                        {
-                            string code = feature.Code;
-                            <li>
-                                <label for="@ThresholdId(code)">@ThresholdLabel(feature)</label>
-                                <input type="number"
-                                       id="@ThresholdId(code)"
-                                       class="recruitment-search__number"
-                                       min="0"
-                                       step="@ThresholdStep(feature)"
-                                       placeholder="Aucun seuil"
-                                       value="@ThresholdText(code)"
-                                       aria-describedby="recruitment-search-threshold-hint"
-                                       @onchange="args => OnThresholdChangedAsync(code, args)" />
-                            </li>
-                        }
-                    </ul>
-                </fieldset>
-            }
-
-            <RecruitmentWeightEditor Population="@Panel.Population"
-                                     Weights="@Weights"
-                                     WeightsChanged="OnWeightsChangedAsync" />
-        </div>
+        @* ── Criteria, in the house filter drawer ──────────────────────────────
+           These 19 controls used to sit in this column, above the results: measured
+           on a populated cohort the first player sat at y=1785 px on a 900 px
+           viewport, and 2907 px at 375 px wide. They now open from the command bar's
+           "Filtrer" button, which is the pattern Dashboard, Matches, Players and
+           Teams already use through CommandBarService — this page was the only one
+           that never registered, which is a large part of why it read as foreign.
 
         @* Playing-time coverage is 99.5 % for season 2024-2025 but 4.1 % for 2025-2026, so a
            cohort with no valid k is the ordinary reading of the current season and not an
@@ -184,6 +90,54 @@ else
                 indicateurs, ce qui ne demande aucune segmentation.
             </p>
         }
+
+        @* Above the NoMatch / Ready split on purpose. Putting it inside the branch that
+           has results is how the first version of this row was written, and it recreated
+           the defect this page already paid for once: a panel reporting that nothing
+           matches while nothing on screen says which criterion cut the cohort. The row
+           has to be there precisely when the ranking is empty.
+           Panel_NoMatch_SaysSoAndKeepsTheControls pins it. *@
+        @* The row that pays for hiding the criteria. NN/g's hamburger study
+           measured the cost of hiding: used 27 % of the time against 48-50 %
+           when visible, users at least 39 % slower. Carbon requires a count on
+           the closed state, Baymard requires NAMES rather than a bare count.
+           None of the shipping scouting products surveyed offers removable
+           active-filter chips, so this is also the cheapest differentiation
+           available here. *@
+        <div class="recruitment-search__active" role="group" aria-label="Criteres actifs">
+            <button type="button" class="ghost-button recruitment-search__criteria-trigger" @onclick="OpenDrawerAsync">
+                Criteres
+                @if (ActiveCriteria.Count > 0)
+                {
+                    <span class="badge badge-outline">@ActiveCriteria.Count</span>
+                }
+            </button>
+
+            @if (ActiveCriteria.Count == 0)
+            {
+                <span class="recruitment-search__active-empty">
+                    Aucun critere : les @Panel.EligibleCount joueuses eligibles sont toutes classees.
+                </span>
+            }
+            else
+            {
+                @foreach (RecruitmentSearch.ActiveCriterion chip in ActiveCriteria)
+                {
+                    <button type="button"
+                            class="recruitment-chip"
+                            @onclick="() => RemoveCriterionAsync(chip)">
+                        <span>@chip.Label</span>
+                        <span class="recruitment-chip__remove" aria-hidden="true">&times;</span>
+                        <span class="sr-only">Retirer ce critere</span>
+                    </button>
+                }
+                <button type="button"
+                        class="recruitment-chip recruitment-chip--clear"
+                        @onclick="ClearCriteriaAsync">
+                    Tout effacer
+                </button>
+            }
+        </div>
 
         @if (Panel.State == SearchPanelState.NoMatch)
         {
@@ -310,29 +264,12 @@ else
 
 @code {
     /// <summary>
-    /// Trained model, owned and loaded by the page.  A null model, or an empty cohort,
-    /// renders the state card above.  A null <c>KSelection.K</c> does NOT: the score is a
-    /// weighted min-max and works without a clustering, which only the profile criterion
-    /// needs.
+    /// The panel model, built by the page and shared with the criteria editor inside the
+    /// filter drawer. It used to be built here and moved up when those controls did: one
+    /// build read by both means the options the drawer offers and the candidates these
+    /// results show cannot come from two different sanitisations.
     /// </summary>
-    [Parameter] public RecruitmentModel? Model { get; set; }
-
-    /// <summary>
-    /// Scores of the whole cohort, computed once by the page from the model and the weight
-    /// table alone.  They are filtered here, never recomputed, which is what makes a
-    /// player's score independent of the criteria (§7.6).
-    /// </summary>
-    [Parameter] public IReadOnlyList<ScoreBreakdown>? CohortScores { get; set; }
-
-    /// <summary>
-    /// Identity of the cohort rows, keyed by PlayerId.  Names and clubs are read here, and
-    /// so are the position, the age and the club that three of the criteria compare on.
-    /// </summary>
-    [Parameter] public IReadOnlyDictionary<int, PlayerGlobalStatsDto> PlayerDirectory { get; set; } =
-        RecruitmentProfilesView.EmptyDirectory;
-
-    /// <summary>Team selected in the global scope. It marks players; it never filters them.</summary>
-    [Parameter] public int? HighlightTeamId { get; set; }
+    [Parameter, EditorRequired] public SearchPanelModel Panel { get; set; } = default!;
 
     /// <summary>
     /// Name of that team when the scope has one.  Label only: the note below is gated on
@@ -356,66 +293,12 @@ else
         RecruitmentSearch.DefaultWeights(RecruitmentPopulation.Field);
 
     /// <summary>Raised with the whole edited weight table; the page owns it and rescores.</summary>
-    [Parameter] public EventCallback<IReadOnlyDictionary<string, double>> WeightsChanged { get; set; }
-
     /// <summary>
     /// Raised when the user asks for the players closest to a candidate.  The page owns the
     /// active tab and the Similarite tab's reference player, so this is a hand-off and not
     /// a navigation.
     /// </summary>
     [Parameter] public EventCallback<int> SimilarityRequested { get; set; }
-
-    private SearchPanelModel Panel { get; set; } = RecruitmentSearch.BuildPanel(
-        null,
-        null,
-        null,
-        RecruitmentSearch.DefaultWeights(RecruitmentPopulation.Field),
-        RecruitmentSearchCriteria.None,
-        null,
-        RecruitmentSearch.DefaultTopN);
-
-    // What Panel was built from.  BuildPanel filters the whole cohort and describes every
-    // candidate it keeps, so it is kept until one of its inputs actually changes; a
-    // re-render that moved none of them rebuilds nothing.  It does NOT score anything:
-    // the scores arrive as a parameter.
-    private bool _built;
-    private RecruitmentModel? _builtFromModel;
-    private IReadOnlyList<ScoreBreakdown>? _builtFromScores;
-    private IReadOnlyDictionary<int, PlayerGlobalStatsDto>? _builtFromDirectory;
-    private IReadOnlyDictionary<string, double>? _builtFromWeights;
-    private int? _builtFromHighlightTeamId;
-    private RecruitmentSearchCriteria? _builtFromCriteria;
-
-    protected override void OnParametersSet()
-    {
-        if (_built
-            && ReferenceEquals(Model, _builtFromModel)
-            && ReferenceEquals(CohortScores, _builtFromScores)
-            && ReferenceEquals(PlayerDirectory, _builtFromDirectory)
-            && ReferenceEquals(Weights, _builtFromWeights)
-            && _builtFromHighlightTeamId == HighlightTeamId
-            && _builtFromCriteria == Criteria)
-        {
-            return;
-        }
-
-        _built = true;
-        _builtFromModel = Model;
-        _builtFromScores = CohortScores;
-        _builtFromDirectory = PlayerDirectory;
-        _builtFromWeights = Weights;
-        _builtFromHighlightTeamId = HighlightTeamId;
-        _builtFromCriteria = Criteria;
-
-        Panel = RecruitmentSearch.BuildPanel(
-            Model,
-            PlayerDirectory,
-            CohortScores,
-            Weights,
-            Criteria,
-            HighlightTeamId,
-            RecruitmentSearch.DefaultTopN);
-    }
 
     /// <summary>
     /// Whether any criterion carries weight.  With the whole table at zero,
@@ -426,6 +309,41 @@ else
     /// <c>Panel</c>: it is the same table the scores were computed from, so the
     /// wording cannot disagree with the numbers beside it.
     /// </summary>
+    /// <summary>
+    /// The chips above the results. Computed once per render from the panel model rather
+    /// than per use, because the row, its count badge and the drawer's Reinitialiser
+    /// button all read it and must agree.
+    /// </summary>
+    private IReadOnlyList<RecruitmentSearch.ActiveCriterion> ActiveCriteria =>
+        RecruitmentSearch.ActiveCriteria(Panel);
+
+    /// <summary>
+    /// Asks the page to open its filter drawer. The drawer itself belongs to the page:
+    /// the studio gives a page one "Filtrer" button, and on this tab that one drawer
+    /// carries the cohort scope as well as these criteria.
+    /// </summary>
+    [Parameter] public EventCallback<bool> FilterDrawerRequested { get; set; }
+
+    private Task OpenDrawerAsync() =>
+        FilterDrawerRequested.HasDelegate
+            ? FilterDrawerRequested.InvokeAsync(true)
+            : Task.CompletedTask;
+
+    private Task RemoveCriterionAsync(RecruitmentSearch.ActiveCriterion chip) =>
+        EmitCriteriaAsync(RecruitmentSearch.Remove(Criteria, chip));
+
+    /// <summary>
+    /// Clears what narrows the cohort and keeps the weight table: the ranking of whoever
+    /// remains is a separate decision from who is in the running.
+    /// </summary>
+    private Task ClearCriteriaAsync() =>
+        EmitCriteriaAsync(RecruitmentSearch.ClearCriteria(Criteria));
+
+    private Task EmitCriteriaAsync(RecruitmentSearchCriteria next) =>
+        ReferenceEquals(next, Criteria) || !CriteriaChanged.HasDelegate
+            ? Task.CompletedTask
+            : CriteriaChanged.InvokeAsync(next);
+
     private bool HasWeightedCriterion => Weights.Values.Any(weight => weight > 0.0);
 
     private string CountText => !HasWeightedCriterion
@@ -437,8 +355,6 @@ else
 
     private string CoverageText => RecruitmentCohortFormat.Coverage(Panel.TimeCoverage);
 
-    private string UnitText => RecruitmentSearch.UnitOf(Panel.Mode);
-
     /// <summary>
     /// Candidates of the followed team in the ranking.  Counted from the marked rows
     /// themselves, which come from <c>HighlightTeamId</c>, so the note never depends on a
@@ -448,40 +364,6 @@ else
 
     private string FollowedTeamLabel =>
         string.IsNullOrWhiteSpace(HighlightTeamName) ? "l'equipe suivie" : HighlightTeamName!;
-
-    /// <summary>
-    /// The clubs currently kept.  <c>MultiChipFilter</c> reads an empty selection as "no
-    /// constraint", which is the same reading <c>RecruitmentSearchCriteria</c> gives a null
-    /// or empty <c>TeamIds</c>.
-    /// </summary>
-    private IReadOnlyList<int> SelectedTeams =>
-        Panel.EffectiveCriteria.TeamIds is { Count: > 0 } teams ? teams.ToList() : [];
-
-    private bool IsSelectedPosition(string code) =>
-        string.Equals(Panel.EffectiveCriteria.PositionCode, code, StringComparison.OrdinalIgnoreCase);
-
-    private string AgeText => Panel.EffectiveCriteria.MaxAge is { } age
-        ? age.ToString(CultureInfo.InvariantCulture)
-        : string.Empty;
-
-    private string ThresholdText(string code) =>
-        Panel.EffectiveCriteria.MinThresholds is { } thresholds
-        && thresholds.TryGetValue(code, out double threshold)
-            ? threshold.ToString(CultureInfo.InvariantCulture)
-            : string.Empty;
-
-    /// <summary>
-    /// The label says the unit, because the same number means a percentage on a rate and a
-    /// count per 60 minutes or per match everywhere else.
-    /// </summary>
-    private string ThresholdLabel(FeatureDefinition feature) =>
-        feature.IsRate ? $"{feature.Label} (%)" : $"{feature.Label} ({UnitText})";
-
-    private static string ThresholdStep(FeatureDefinition feature) =>
-        feature.IsRate ? "1" : "0.1";
-
-    private static string ThresholdId(string code) =>
-        $"recruitment-threshold-{code.ToLowerInvariant()}";
 
     private static string TeamOf(SearchPlayer player) =>
         string.IsNullOrWhiteSpace(player.TeamName) ? "Club non renseigne" : player.TeamName!;
@@ -514,95 +396,6 @@ else
     /// The empty option is "no position", not an empty position code, so it clears the
     /// criterion instead of asking for players whose code is the empty string.
     /// </summary>
-    private Task OnPositionChangedAsync(ChangeEventArgs args)
-    {
-        string raw = args.Value?.ToString() ?? string.Empty;
-        return EmitAsync(Panel.EffectiveCriteria with
-        {
-            PositionCode = string.IsNullOrWhiteSpace(raw) ? null : raw
-        });
-    }
-
-    /// <summary>
-    /// Parsed invariantly because a number input reports digits with no grouping.  An empty
-    /// or unparseable box clears the ceiling rather than standing in for one, and a
-    /// non-positive age is refused: it would select nobody while looking like a filter.
-    /// </summary>
-    private Task OnMaxAgeChangedAsync(ChangeEventArgs args)
-    {
-        string raw = args.Value?.ToString() ?? string.Empty;
-        int? maxAge =
-            int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
-            && parsed > 0
-                ? parsed
-                : null;
-
-        return EmitAsync(Panel.EffectiveCriteria with { MaxAge = maxAge });
-    }
-
-    /// <summary>
-    /// The empty option is "no profile criterion"; 0 is a real cluster id and is parsed as
-    /// one, which is why the absence is carried by the empty string and never by a zero.
-    /// </summary>
-    private Task OnClusterChangedAsync(ChangeEventArgs args)
-    {
-        string raw = args.Value?.ToString() ?? string.Empty;
-        int? clusterId =
-            int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
-                ? parsed
-                : null;
-
-        return EmitAsync(Panel.EffectiveCriteria with { ClusterId = clusterId });
-    }
-
-    private Task OnTeamsChangedAsync(IReadOnlyList<int> teams) =>
-        EmitAsync(Panel.EffectiveCriteria with { TeamIds = teams.Count == 0 ? null : teams });
-
-    /// <summary>
-    /// Thresholds are on the feature's own scale, so the number is carried through as
-    /// typed.  An empty or unparseable box, or a non-finite value, removes that threshold
-    /// instead of leaving a filter nobody can read behind.
-    /// </summary>
-    private Task OnThresholdChangedAsync(string code, ChangeEventArgs args)
-    {
-        string raw = args.Value?.ToString() ?? string.Empty;
-        bool parsed = double.TryParse(
-            raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double threshold);
-
-        var thresholds = new Dictionary<string, double>(StringComparer.Ordinal);
-        if (Panel.EffectiveCriteria.MinThresholds is { } current)
-        {
-            foreach (KeyValuePair<string, double> entry in current)
-            {
-                thresholds[entry.Key] = entry.Value;
-            }
-        }
-
-        if (parsed && double.IsFinite(threshold))
-        {
-            thresholds[code] = threshold;
-        }
-        else
-        {
-            thresholds.Remove(code);
-        }
-
-        return EmitAsync(Panel.EffectiveCriteria with
-        {
-            MinThresholds = thresholds.Count == 0 ? null : thresholds
-        });
-    }
-
-    // The criteria go back to the page from EffectiveCriteria, not from the requested
-    // Criteria, so the set the page stores is the one the controls show: a profile
-    // criterion dropped for the lack of a clustering stays dropped instead of coming back
-    // on the next unrelated change.
-    private Task EmitAsync(RecruitmentSearchCriteria criteria) =>
-        CriteriaChanged.HasDelegate ? CriteriaChanged.InvokeAsync(criteria) : Task.CompletedTask;
-
-    private Task OnWeightsChangedAsync(IReadOnlyDictionary<string, double> weights) =>
-        WeightsChanged.HasDelegate ? WeightsChanged.InvokeAsync(weights) : Task.CompletedTask;
-
     private Task EmitSimilarityAsync(int playerId) =>
         SimilarityRequested.HasDelegate
             ? SimilarityRequested.InvokeAsync(playerId)
@@ -611,7 +404,4 @@ else
     // Bounds of the age box. They only shape the browser's own stepper and validation —
     // the criterion itself accepts any positive age — so they are the range a senior
     // squad actually spans and not a rule the search enforces.
-    private const string MinAgeText = "15";
-
-    private const string MaxAgeText = "45";
 }

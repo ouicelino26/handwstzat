@@ -220,8 +220,8 @@ public sealed class RecruitmentSearchRenderTests : BunitContext
     [Fact]
     public void Panel_NoMatch_SaysSoAndKeepsTheControls()
     {
-        IRenderedComponent<RecruitmentSearchPanel> cut = RenderPanel(
-            criteria: RecruitmentSearchCriteria.None with { PositionCode = "ARD", MaxAge = 18 });
+        var criteria = RecruitmentSearchCriteria.None with { PositionCode = "ARD", MaxAge = 18 };
+        IRenderedComponent<RecruitmentSearchPanel> cut = RenderPanel(criteria: criteria);
 
         Assert.Empty(All(cut, "article.recruitment-search__card"));
 
@@ -229,19 +229,41 @@ public sealed class RecruitmentSearchRenderTests : BunitContext
         Assert.Equal("status", empty.GetAttribute("role"));
         Assert.Contains("Aucune des", empty.TextContent, StringComparison.Ordinal);
 
-        // The controls stay: an empty result is where a coach most needs them.
-        Assert.NotNull(cut.Find("select#recruitment-search-position"));
-        Assert.NotNull(cut.Find("input#recruitment-search-max-age"));
-        Assert.NotEmpty(All(cut, "fieldset.recruitment-weights input[type=range]"));
+        // An empty result is where a coach most needs to see WHY, and this is the exact
+        // shape of the defect fixed earlier on this page: a panel reporting that nothing
+        // matches while every visible control reads "no criterion". The chip row names
+        // both criteria that cut the cohort, and its trigger reopens them.
+        string[] chips = [.. All(cut, "button.recruitment-chip").Select(c => c.TextContent)];
+        Assert.Contains(chips, c => c.Contains("Poste : Arriere droite", StringComparison.Ordinal));
+        Assert.Contains(chips, c => c.Contains("Age maximum : 18 ans", StringComparison.Ordinal));
+        Assert.NotNull(cut.Find("button.recruitment-search__criteria-trigger"));
+
+        // And they are still there once the drawer is open, which is what makes the row
+        // actionable rather than merely informative.
+        IRenderedComponent<RecruitmentSearchCriteriaEditor> opened =
+            RenderCriteria(criteria: criteria);
+        Assert.NotNull(opened.Find("select#recruitment-search-position"));
+        Assert.NotNull(opened.Find("input#recruitment-search-max-age"));
+        Assert.NotEmpty(All(opened, "fieldset.recruitment-weights input[type=range]"));
     }
 
     [Fact]
     public void Panel_NothingToScore_RendersTheStateCardAndNoControl()
     {
+        // The state travels in the model now: BuildPanel with no cohort and no scores is
+        // what reports NothingToScore, and the panel renders what it is given.
         IRenderedComponent<RecruitmentSearchPanel> cut =
             Render<RecruitmentSearchPanel>(parameters => parameters
-                .Add(component => component.Model, (RecruitmentModel?)null)
-                .Add(component => component.CohortScores, (IReadOnlyList<ScoreBreakdown>?)null));
+                .Add(
+                    component => component.Panel,
+                    RecruitmentSearch.BuildPanel(
+                        null,
+                        null,
+                        null,
+                        RecruitmentSearch.DefaultWeights(RecruitmentPopulation.Field),
+                        RecruitmentSearchCriteria.None,
+                        null,
+                        RecruitmentSearch.DefaultTopN)));
 
         Assert.Contains(
             "Aucune cohorte a classer",
@@ -259,11 +281,15 @@ public sealed class RecruitmentSearchRenderTests : BunitContext
     [Fact]
     public void Panel_ClusterCriterionWithoutAClustering_IsDisabledAndSaysWhy()
     {
-        IRenderedComponent<RecruitmentSearchPanel> cut = RenderPanel(
-            withClustering: false,
-            criteria: RecruitmentSearchCriteria.None with { ClusterId = 0 });
+        // The control is in the drawer and the explanation is with the results, so this
+        // renders both over one cohort — which is how the page composes them.
+        var criteria = RecruitmentSearchCriteria.None with { ClusterId = 0 };
+        IRenderedComponent<RecruitmentSearchCriteriaEditor> drawer =
+            RenderCriteria(withClustering: false, criteria: criteria);
+        IRenderedComponent<RecruitmentSearchPanel> results =
+            RenderPanel(withClustering: false, criteria: criteria);
 
-        IElement selector = cut.Find("select#recruitment-search-cluster");
+        IElement selector = drawer.Find("select#recruitment-search-cluster");
         Assert.True(selector.HasAttribute("disabled"));
 
         // Only the "all profiles" option, and it is the selected one: the criterion was
@@ -272,28 +298,32 @@ public sealed class RecruitmentSearchRenderTests : BunitContext
         Assert.Equal(string.Empty, option.GetAttribute("value"));
         Assert.True(option.HasAttribute("selected"));
 
-        // The explanation is on screen, and the control points at it.
-        IElement notice = cut.Find("p.recruitment-search__notice");
+        // The explanation is on screen, and the control points at it by the same id.
+        // Across two components now, which is what makes this assertion worth keeping:
+        // the drawer's aria-describedby has to name an element the results actually
+        // render, and nothing but a test checks that across a component boundary.
+        IElement notice = results.Find("p.recruitment-search__notice");
         Assert.Equal(notice.GetAttribute("id"), selector.GetAttribute("aria-describedby"));
         Assert.Contains("profil type", notice.TextContent, StringComparison.Ordinal);
 
         // And the ranking went ahead: the score needs no segmentation.
-        Assert.Equal(CohortSize, All(cut, "article.recruitment-search__card").Count);
+        Assert.Equal(CohortSize, All(results, "article.recruitment-search__card").Count);
         Assert.All(
-            All(cut, "article.recruitment-search__card p.recruitment-search__meta"),
+            All(results, "article.recruitment-search__card p.recruitment-search__meta"),
             meta => Assert.Contains("Aucun profil type", meta.TextContent, StringComparison.Ordinal));
     }
 
     [Fact]
     public void Panel_WithAValidClustering_SaysNothingAboutAMissingOneAndHonoursTheCriterion()
     {
-        IRenderedComponent<RecruitmentSearchPanel> cut = RenderPanel(
-            criteria: RecruitmentSearchCriteria.None with { ClusterId = 0 });
+        var criteria = RecruitmentSearchCriteria.None with { ClusterId = 0 };
+        IRenderedComponent<RecruitmentSearchCriteriaEditor> drawer = RenderCriteria(criteria: criteria);
+        IRenderedComponent<RecruitmentSearchPanel> results = RenderPanel(criteria: criteria);
 
-        IElement selector = cut.Find("select#recruitment-search-cluster");
+        IElement selector = drawer.Find("select#recruitment-search-cluster");
         Assert.False(selector.HasAttribute("disabled"));
         Assert.Null(selector.GetAttribute("aria-describedby"));
-        Assert.Empty(All(cut, "p.recruitment-search__notice"));
+        Assert.Empty(All(results, "p.recruitment-search__notice"));
 
         // Cluster 0 is a real id and is the selected option, and the ranking is its members.
         IElement selected = Assert.Single(
@@ -301,13 +331,13 @@ public sealed class RecruitmentSearchRenderTests : BunitContext
             option => option.HasAttribute("selected"));
         Assert.Equal("0", selected.GetAttribute("value"));
 
-        Assert.Equal(6, All(cut, "article.recruitment-search__card").Count);
+        Assert.Equal(6, All(results, "article.recruitment-search__card").Count);
         Assert.All(
-            All(cut, "article.recruitment-search__card p.recruitment-search__meta"),
+            All(results, "article.recruitment-search__card p.recruitment-search__meta"),
             meta => Assert.Contains("Scoreuses", meta.TextContent, StringComparison.Ordinal));
         Assert.Contains(
             "6 joueuses passent les criteres",
-            cut.Find("p.recruitment-search__count").TextContent,
+            results.Find("p.recruitment-search__count").TextContent,
             StringComparison.Ordinal);
     }
 
@@ -317,7 +347,7 @@ public sealed class RecruitmentSearchRenderTests : BunitContext
     public async Task Panel_ChangingACriterion_RaisesTheCallbackWithTheWholeSet()
     {
         var seen = new List<RecruitmentSearchCriteria>();
-        IRenderedComponent<RecruitmentSearchPanel> cut = RenderPanel(
+        IRenderedComponent<RecruitmentSearchCriteriaEditor> cut = RenderCriteria(
             criteria: RecruitmentSearchCriteria.None with { PositionCode = "ARG" },
             onCriteria: criteria => seen.Add(criteria));
 
@@ -487,28 +517,32 @@ public sealed class RecruitmentSearchRenderTests : BunitContext
         var (model, players, _) = Cohort();
         IReadOnlyList<ScoreBreakdown> scores = RecruitmentSearch.ScoreCohort(model, zeroed);
 
-        IRenderedComponent<RecruitmentSearchPanel> cut =
+        // The sliders are in the drawer and the breakdown is with the results, so this
+        // renders both over one cohort scored at zero.
+        IRenderedComponent<RecruitmentSearchCriteriaEditor> drawer =
+            RenderCriteria(model, players, scores, weights: zeroed);
+        IRenderedComponent<RecruitmentSearchPanel> results =
             RenderPanel(model, players, scores, weights: zeroed);
 
         // No share to report, so "n/a" and not a 0 % that would read as a weight the coach
         // had chosen.
-        Assert.Equal(9, All(cut, "input[type=range]").Count);
+        Assert.Equal(9, All(drawer, "input[type=range]").Count);
         Assert.All(
-            All(cut, "span.recruitment-weights__share"),
+            All(drawer, "span.recruitment-weights__share"),
             share => Assert.Equal("n/a", share.TextContent.Trim()));
 
         // And every candidate still carries a full breakdown: the panel indexes the score's
         // contributions by criterion code, so a missing entry would be an exception here.
-        Assert.Equal(CohortSize, All(cut, "article.recruitment-search__card").Count);
+        Assert.Equal(CohortSize, All(results, "article.recruitment-search__card").Count);
         Assert.All(
-            All(cut, "article.recruitment-search__card"),
+            All(results, "article.recruitment-search__card"),
             card => Assert.Equal(
                 9,
                 card.QuerySelectorAll("table.recruitment-search__table tbody tr").Count()));
 
         // No weighted criterion left, so there is no coverage denominator either.
         Assert.All(
-            All(cut, "p.recruitment-search__coverage"),
+            All(results, "p.recruitment-search__coverage"),
             coverage => Assert.Contains("n/a", coverage.TextContent, StringComparison.Ordinal));
     }
 
@@ -612,6 +646,12 @@ public sealed class RecruitmentSearchRenderTests : BunitContext
         Assert.Contains("toutes affichees", markup);
     }
 
+    /// <summary>
+    /// <paramref name="criteriaOpen"/> renders with the criteria drawer open. The search
+    /// controls moved into the house filter drawer, so a test that exercises a select, a
+    /// threshold or a weight slider has to say it opened the drawer — the closed state is
+    /// now the default, as it is for a coach.
+    /// </summary>
     private IRenderedComponent<RecruitmentSearchPanel> RenderPanel(
         bool withClustering = true,
         double? timeCoverage = 1.0,
@@ -626,6 +666,27 @@ public sealed class RecruitmentSearchRenderTests : BunitContext
             highlightTeamName: highlightTeamName, onCriteria: onCriteria);
     }
 
+    /// <summary>
+    /// The panel model the page builds and shares between the results panel and the
+    /// criteria editor. Built here from the same inputs so the two renders below describe
+    /// one cohort, exactly as the page does.
+    /// </summary>
+    private static SearchPanelModel BuildPanelModel(
+        RecruitmentModel model,
+        IReadOnlyDictionary<int, PlayerGlobalStatsDto> players,
+        IReadOnlyList<ScoreBreakdown> scores,
+        IReadOnlyDictionary<string, double>? weights,
+        RecruitmentSearchCriteria? criteria,
+        int? highlightTeamId) =>
+        RecruitmentSearch.BuildPanel(
+            model,
+            players,
+            scores,
+            weights ?? RecruitmentSearch.DefaultWeights(RecruitmentPopulation.Field),
+            criteria ?? RecruitmentSearchCriteria.None,
+            highlightTeamId,
+            RecruitmentSearch.DefaultTopN);
+
     private IRenderedComponent<RecruitmentSearchPanel> RenderPanel(
         RecruitmentModel model,
         IReadOnlyDictionary<int, PlayerGlobalStatsDto> players,
@@ -634,19 +695,60 @@ public sealed class RecruitmentSearchRenderTests : BunitContext
         RecruitmentSearchCriteria? criteria = null,
         int? highlightTeamId = null,
         string? highlightTeamName = null,
-        Action<RecruitmentSearchCriteria>? onCriteria = null) =>
+        Action<RecruitmentSearchCriteria>? onCriteria = null,
+        bool criteriaOpen = false) =>
         Render<RecruitmentSearchPanel>(parameters =>
         {
             parameters
-                .Add(component => component.Model, model)
-                .Add(component => component.PlayerDirectory, players)
-                .Add(component => component.CohortScores, scores)
+                .Add(
+                    component => component.Panel,
+                    BuildPanelModel(model, players, scores, weights, criteria, highlightTeamId))
                 .Add(
                     component => component.Weights,
                     weights ?? RecruitmentSearch.DefaultWeights(RecruitmentPopulation.Field))
                 .Add(component => component.Criteria, criteria ?? RecruitmentSearchCriteria.None)
-                .Add(component => component.HighlightTeamId, highlightTeamId)
                 .Add(component => component.HighlightTeamName, highlightTeamName);
+
+            if (onCriteria is not null)
+            {
+                parameters.Add(component => component.CriteriaChanged, onCriteria);
+            }
+        });
+
+    /// <summary>
+    /// Renders the criteria editor, which is where the search controls live now: they
+    /// moved into the page's filter drawer, so a test that exercises a select, a threshold
+    /// or a weight slider renders this and not the results panel.
+    /// </summary>
+    private IRenderedComponent<RecruitmentSearchCriteriaEditor> RenderCriteria(
+        bool withClustering = true,
+        double? timeCoverage = 1.0,
+        RecruitmentSearchCriteria? criteria = null,
+        IReadOnlyDictionary<string, double>? weights = null,
+        int? highlightTeamId = null,
+        Action<RecruitmentSearchCriteria>? onCriteria = null)
+    {
+        var (model, players, scores) = Cohort(withClustering, timeCoverage);
+        return RenderCriteria(model, players, scores, weights, criteria, highlightTeamId, onCriteria);
+    }
+
+    private IRenderedComponent<RecruitmentSearchCriteriaEditor> RenderCriteria(
+        RecruitmentModel model,
+        IReadOnlyDictionary<int, PlayerGlobalStatsDto> players,
+        IReadOnlyList<ScoreBreakdown> scores,
+        IReadOnlyDictionary<string, double>? weights = null,
+        RecruitmentSearchCriteria? criteria = null,
+        int? highlightTeamId = null,
+        Action<RecruitmentSearchCriteria>? onCriteria = null) =>
+        Render<RecruitmentSearchCriteriaEditor>(parameters =>
+        {
+            parameters
+                .Add(
+                    component => component.Panel,
+                    BuildPanelModel(model, players, scores, weights, criteria, highlightTeamId))
+                .Add(
+                    component => component.Weights,
+                    weights ?? RecruitmentSearch.DefaultWeights(RecruitmentPopulation.Field));
 
             if (onCriteria is not null)
             {

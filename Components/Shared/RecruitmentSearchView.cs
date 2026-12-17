@@ -1,3 +1,4 @@
+using System.Globalization;
 using HandWStat.Models.Analytics;
 using HandWStat.Models.Contracts;
 using HandWStat.Models.Recruitment;
@@ -753,6 +754,175 @@ public static class RecruitmentSearch
             model.Cohort.TimeCoverage,
             RecruitmentFeatureSet.All(population).Count);
     }
+
+    // -- Active criteria, as a removable chip row ------------------------------
+    //
+    // The 19 controls moved into the house filter drawer, which hides them. NN/g's
+    // hamburger study measured what that costs: hidden navigation is used 27 % of the
+    // time against 48-50 % when visible, and users are at least 39 % slower. The chip
+    // row is what pays for it -- Carbon mandates a count indicator on the closed state,
+    // and Baymard found that an applied-filter overview must carry filter NAMES, never
+    // a bare count, with 28 % of sites showing no overview at all.
+    //
+    // Worth noting: across the shipping scouting products surveyed, none offers
+    // removable active-filter chips. Wyscout comes closest with a "CURRENT FILTERS"
+    // list of rows; Transfermarkt just tints active inputs green.
+    //
+    // Pure functions on the panel model, so the row and its removals are unit-testable
+    // without a DOM, and so the chips cannot disagree with the criteria Run applies:
+    // both read EffectiveCriteria, which Sanitize has already pruned.
+
+    public enum SearchCriterionKind { Position, MaxAge, Cluster, Team, Threshold }
+
+    /// <summary>
+    /// One active criterion, named for display and carrying what <see cref="Remove"/>
+    /// needs to take it off. <c>FeatureCode</c> is set for a threshold and <c>TeamId</c>
+    /// for a club; both are null for the single-valued kinds.
+    /// </summary>
+    public sealed record ActiveCriterion(
+        SearchCriterionKind Kind,
+        string Label,
+        string? FeatureCode = null,
+        int? TeamId = null);
+
+    /// <summary>
+    /// The criteria currently narrowing the ranking, in a fixed order so the row never
+    /// reshuffles between renders. Reads the panel's EffectiveCriteria, so a criterion the
+    /// cohort can no longer honour is already gone and cannot appear as a chip the coach
+    /// is unable to act on.
+    /// </summary>
+    public static IReadOnlyList<ActiveCriterion> ActiveCriteria(SearchPanelModel panel)
+    {
+        RecruitmentSearchCriteria c = panel.EffectiveCriteria;
+        var chips = new List<ActiveCriterion>();
+
+        if (c.PositionCode is { } position)
+        {
+            chips.Add(new ActiveCriterion(
+                SearchCriterionKind.Position,
+                $"Poste : {LabelOf(panel.PositionChoices, position)}"));
+        }
+
+        if (c.MaxAge is { } age)
+        {
+            chips.Add(new ActiveCriterion(SearchCriterionKind.MaxAge, $"Age maximum : {age} ans"));
+        }
+
+        if (c.ClusterId is { } cluster)
+        {
+            chips.Add(new ActiveCriterion(
+                SearchCriterionKind.Cluster,
+                $"Profil : {LabelOf(panel.ClusterChoices, cluster)}"));
+        }
+
+        if (c.TeamIds is { Count: > 0 } teams)
+        {
+            // Walked in choice order rather than in the criterion's order, so the row does
+            // not depend on the enumeration order of the selection it came from.
+            foreach (ChipOption<int> option in panel.TeamChoices)
+            {
+                if (teams.Contains(option.Value))
+                {
+                    chips.Add(new ActiveCriterion(
+                        SearchCriterionKind.Team, $"Club : {option.Label}", TeamId: option.Value));
+                }
+            }
+        }
+
+        if (c.MinThresholds is { Count: > 0 } thresholds)
+        {
+            // Feature-set order, for the same reason.
+            foreach (FeatureDefinition feature in panel.ThresholdFeatures)
+            {
+                if (!thresholds.TryGetValue(feature.Code, out double value))
+                {
+                    continue;
+                }
+
+                string unit = feature.IsRate ? "%" : UnitOf(panel.Mode);
+                chips.Add(new ActiveCriterion(
+                    SearchCriterionKind.Threshold,
+                    $"{feature.Label} >= {value.ToString("0.#", CultureInfo.InvariantCulture)} {unit}",
+                    FeatureCode: feature.Code));
+            }
+        }
+
+        return chips;
+    }
+
+    /// <summary>
+    /// The criteria with one chip taken off. Returns <paramref name="criteria"/> itself
+    /// when nothing changed, so a caller holding one instance keeps comparing equal
+    /// between renders.
+    /// </summary>
+    public static RecruitmentSearchCriteria Remove(
+        RecruitmentSearchCriteria criteria,
+        ActiveCriterion criterion)
+    {
+        switch (criterion.Kind)
+        {
+            case SearchCriterionKind.Position:
+                return criteria.PositionCode is null ? criteria : criteria with { PositionCode = null };
+
+            case SearchCriterionKind.MaxAge:
+                return criteria.MaxAge is null ? criteria : criteria with { MaxAge = null };
+
+            case SearchCriterionKind.Cluster:
+                return criteria.ClusterId is null ? criteria : criteria with { ClusterId = null };
+
+            case SearchCriterionKind.Team:
+                if (criterion.TeamId is not { } teamId || criteria.TeamIds is not { Count: > 0 } teams)
+                {
+                    return criteria;
+                }
+
+                var keptTeams = teams.Where(id => id != teamId).ToList();
+                return keptTeams.Count == teams.Count ? criteria : criteria with { TeamIds = keptTeams };
+
+            case SearchCriterionKind.Threshold:
+                if (criterion.FeatureCode is not { } code
+                    || criteria.MinThresholds is not { Count: > 0 } current
+                    || !current.ContainsKey(code))
+                {
+                    return criteria;
+                }
+
+                var keptThresholds = new Dictionary<string, double>(current, StringComparer.Ordinal);
+                keptThresholds.Remove(code);
+                return criteria with { MinThresholds = keptThresholds };
+
+            default:
+                // A kind added later must get its own branch. Silently returning the
+                // criteria unchanged would render a chip whose cross does nothing.
+                throw new ArgumentOutOfRangeException(
+                    nameof(criterion),
+                    criterion.Kind,
+                    "No removal defined for this criterion kind.");
+        }
+    }
+
+    /// <summary>
+    /// Every criterion off at once, keeping the weight table: "Tout effacer" clears what
+    /// narrows the cohort, not how the remaining players are ranked. Carbon requires a
+    /// clear-all that works without reopening the panel the filters live in.
+    /// </summary>
+    public static RecruitmentSearchCriteria ClearCriteria(RecruitmentSearchCriteria criteria) =>
+        criteria with
+        {
+            PositionCode = null,
+            MaxAge = null,
+            ClusterId = null,
+            TeamIds = null,
+            MinThresholds = null,
+        };
+
+    private static string LabelOf(IReadOnlyList<ChipOption<string>> options, string value) =>
+        options.FirstOrDefault(o =>
+            string.Equals(o.Value, value, StringComparison.OrdinalIgnoreCase))?.Label ?? value;
+
+    private static string LabelOf(IReadOnlyList<ChipOption<int>> options, int value) =>
+        options.FirstOrDefault(o => o.Value == value)?.Label
+        ?? value.ToString(CultureInfo.InvariantCulture);
 
     // ── Formatting ───────────────────────────────────────────────────────────
 

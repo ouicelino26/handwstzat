@@ -66,11 +66,35 @@ else
             }
         </header>
 
+        @* Always rendered, placeholder included, so that pointing at a marker fills a band
+           that is already there instead of inserting one and shifting the plot under the
+           cursor. role="status" and not an alert: it is an answer to a deliberate gesture,
+           not an event the user needs interrupting for. *@
+        <p class="recruitment-map__readout @(Readout is null ? "is-idle" : null)" role="status">
+            @if (Readout is { } readout)
+            {
+                <strong class="recruitment-map__readout-name">@readout.Name</strong>
+                <span class="recruitment-map__readout-meta">@ReadoutMeta(readout)</span>
+                <span class="recruitment-map__readout-axes">
+                    @Plot.XLabel @Z(readout.AxisX) &middot; @Plot.YLabel @Z(readout.AxisY)
+                </span>
+            }
+            else
+            {
+                <span class="recruitment-map__readout-idle">
+                    Survolez un marqueur pour identifier une joueuse, cliquez pour ouvrir sa
+                    fiche. Au clavier, les boutons au nom de chaque joueuse sur les cartes
+                    ci-dessous ouvrent la meme fiche.
+                </span>
+            }
+        </p>
+
         <svg class="recruitment-map__plot"
              viewBox="@ViewBox"
              role="img"
              aria-labelledby="recruitment-map-title recruitment-map-desc"
-             preserveAspectRatio="xMidYMid meet">
+             preserveAspectRatio="xMidYMid meet"
+             @onmouseleave="() => _hoveredPlayerId = null">
             <title id="recruitment-map-title">Nuage des profils types de la cohorte</title>
             <desc id="recruitment-map-desc">@Plot.Description</desc>
 
@@ -117,9 +141,19 @@ else
                    aria-hidden="true">
                     @foreach (RecruitmentPlotPoint point in series.Points)
                     {
-                        <use class="recruitment-map__point @(point.IsHighlightTeam ? "is-followed" : string.Empty)"
+                        @* Pointer affordances only, and the group stays aria-hidden: a
+                           marker is 5 px wide, so it is not a control and 127 of them would
+                           not be a tab order. The keyboard and screen-reader path to the
+                           same sheet is the player buttons on the cards, which is why the
+                           readout above names it. The native <title> is the cursor-adjacent
+                           tooltip; the readout is the full reading. *@
+                        <use class="recruitment-map__point @(point.IsHighlightTeam ? "is-followed" : string.Empty) @(point.PlayerId == PinnedPlayerId ? "is-pinned" : null)"
                              href="@("#" + MarkerId(RecruitmentProfilesView.ClusterShape(series.ClusterId)))"
-                             transform="@Place(point.X, point.Y, point.IsHighlightTeam ? 0.9 : 0.62)" />
+                             transform="@Place(point.X, point.Y, Scale(point))"
+                             @onmouseenter="() => _hoveredPlayerId = point.PlayerId"
+                             @onclick="() => EmitPinAsync(point.PlayerId)">
+                            <title>@TooltipOf(point.PlayerId)</title>
+                        </use>
                     }
                     <use class="recruitment-map__centroid"
                          href="@("#" + MarkerId(RecruitmentProfilesView.ClusterShape(series.ClusterId)))"
@@ -199,7 +233,26 @@ else
     /// <summary>Raised by the "show every profile" button; the page owns the selection.</summary>
     [Parameter] public EventCallback SelectionCleared { get; set; }
 
+    /// <summary>
+    /// Player whose sheet the page has pinned, or null for none. It marks her marker; it
+    /// never filters the plot.
+    /// </summary>
+    [Parameter] public int? PinnedPlayerId { get; set; }
+
+    /// <summary>
+    /// Raised with a player id when a marker is clicked. The page owns the pinned player,
+    /// and decides that clicking the pinned one again clears it.
+    /// </summary>
+    [Parameter] public EventCallback<int> PlayerPinned { get; set; }
+
     private RecruitmentPlotModel? Plot { get; set; }
+
+    /// <summary>
+    /// Player under the cursor. Set on each marker's mouseenter and cleared on the SVG's
+    /// mouseleave rather than on each marker's: clearing per marker makes the readout
+    /// blink on the way between two neighbours, because leave and enter interleave.
+    /// </summary>
+    private int? _hoveredPlayerId;
 
     // What Plot was built from. Projecting a row calls ClusterLabeler.ComputeAxes, so the
     // whole cohort is re-projected on a rebuild; keeping the result until one of these
@@ -269,6 +322,74 @@ else
     /// Same convention as PositionRadarChart.razor:383.
     /// </summary>
     private static string Svg(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// What the readout band shows: the hovered player, and when nothing is hovered the
+    /// pinned one, so that the band keeps naming the sheet open below instead of falling
+    /// back to its placeholder the moment the cursor leaves the plot.
+    /// </summary>
+    private RecruitmentPointLabel? Readout =>
+        Label(_hoveredPlayerId) ?? Label(PinnedPlayerId);
+
+    private RecruitmentPointLabel? Label(int? playerId) =>
+        playerId is { } id && Plot is not null && Plot.Labels.TryGetValue(id, out RecruitmentPointLabel? label)
+            ? label
+            : null;
+
+    /// <summary>
+    /// Team, position and age after the name, each part dropped when the directory has
+    /// none. The profile is always named: it is what the marker's shape encodes, and the
+    /// readout is where that shape gets spelled out.
+    /// </summary>
+    private static string ReadoutMeta(RecruitmentPointLabel label)
+    {
+        var parts = new List<string>(4)
+        {
+            string.IsNullOrWhiteSpace(label.TeamName) ? "Equipe non renseignee" : label.TeamName!
+        };
+
+        if (!string.IsNullOrWhiteSpace(label.PositionName))
+        {
+            parts.Add(label.PositionName!);
+        }
+
+        if (label.Age is { } age)
+        {
+            parts.Add($"{age} ans");
+        }
+
+        parts.Add(label.ProfileName);
+
+        if (label.IsHighlightTeam)
+        {
+            parts.Add("equipe suivie");
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// The native SVG tooltip of one marker: the name alone, because this is the string the
+    /// browser renders in its own chrome, where a long line is truncated without warning.
+    /// The readout band carries the rest.
+    /// </summary>
+    private string TooltipOf(int playerId) => Label(playerId)?.Name ?? $"Joueuse #{playerId}";
+
+    /// <summary>
+    /// Marker size: the followed team's are larger, and the pinned player's larger still so
+    /// that the sheet below has a visible anchor on the plot.
+    /// </summary>
+    private double Scale(RecruitmentPlotPoint point) =>
+        point.PlayerId == PinnedPlayerId ? 1.25 : point.IsHighlightTeam ? 0.9 : 0.62;
+
+    /// <summary>
+    /// Signed z-score as the cards print it, so the readout and the cards read alike
+    /// (RecruitmentClusterCard.razor:221).
+    /// </summary>
+    private static string Z(double score) => score.ToString("+0.00;-0.00;0.00");
+
+    private Task EmitPinAsync(int playerId) =>
+        PlayerPinned.HasDelegate ? PlayerPinned.InvokeAsync(playerId) : Task.CompletedTask;
 
     private Task EmitClearAsync() =>
         SelectionCleared.HasDelegate ? SelectionCleared.InvokeAsync() : Task.CompletedTask;

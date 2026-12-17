@@ -142,14 +142,19 @@ public sealed class RecruitmentPageRenderTests : BunitContext
 
         cut.WaitForAssertion(() => AssertReading(cut, Reading.InitialLoad), Settle);
 
-        // The cohort bar is on screen through the load, and reports no numbers for it:
-        // Model still holds the previous cohort, so its counts would describe another
-        // scope than the heading above them.
-        Assert.Equal("—", Metric(cut, "Joueuses"));
-        Assert.Equal("—", Metric(cut, "Eligibles"));
-        Assert.Equal("—", Metric(cut, "Exclues"));
-        Assert.Equal("n/a", Metric(cut, "Couverture temps"));
+        // The pinned strip stays on screen through the load, marked busy, because the
+        // scope and the three switches it carries are still the ones the coach set.
         Assert.Equal("true", cut.Find("section.recruitment-cohort-bar").GetAttribute("aria-busy"));
+
+        // The counters are NOT on screen at all. They used to render em dashes here: the
+        // bar carried them, Model still held the previous cohort, and showing its numbers
+        // would have described another scope than the heading above them. Now everything
+        // that reports ON the cohort lives in RecruitmentCohortReadout, below the tab bar,
+        // which the loader branch replaces outright — so there is no number to misread
+        // rather than a dash standing in for one. Asserted as absence, which is the
+        // stronger claim.
+        Assert.Empty(All(cut, "section.recruitment-cohort-readout"));
+        Assert.Empty(All(cut, "div.kpi-tile"));
 
         handler.Release();
         cut.WaitForAssertion(() => AssertReading(cut, Reading.Ready), Settle);
@@ -264,8 +269,9 @@ public sealed class RecruitmentPageRenderTests : BunitContext
             StringComparison.Ordinal);
 
         // Nothing is measured, so coverage is NotApplicable and not a zero.
-        Assert.Equal("n/a", Metric(cut, "Couverture temps"));
-        Assert.Equal("0", Metric(cut, "Joueuses"));
+        Assert.Contains("couverture temps n/a", CohortLine(cut), StringComparison.Ordinal);
+        Assert.DoesNotContain("couverture temps 0 %", CohortLine(cut), StringComparison.Ordinal);
+        Assert.Contains("0 eligibles sur 0 joueuses", CohortLine(cut), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -282,10 +288,12 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         Assert.Contains("35 joueuses seraient eligibles", panel.TextContent, StringComparison.Ordinal);
 
         // Coverage here is MEASURED at zero — 0 timed matches out of 350 played — so it
-        // must read "0 %".  "n/a" is reserved for the absence of a reading.
-        Assert.Equal("0 %", Metric(cut, "Couverture temps"));
-        Assert.Equal("35", Metric(cut, "Joueuses"));
-        Assert.Equal("0", Metric(cut, "Eligibles"));
+        // must read "0 %".  "n/a" is reserved for the absence of a reading, and the two
+        // must stay distinguishable in the one place the number is now shown.
+        Assert.Contains("couverture temps 0 %", CohortLine(cut), StringComparison.Ordinal);
+        Assert.DoesNotContain("n/a", CohortLine(cut), StringComparison.Ordinal);
+        Assert.Contains("0 eligibles sur 35 joueuses", CohortLine(cut), StringComparison.Ordinal);
+        Assert.Contains("35 ecartees", CohortLine(cut), StringComparison.Ordinal);
 
         // The breakdown names the rule that rejected them, with the count.
         IElement reason = Assert.Single(All(cut, "ul.recruitment-reason-list > li"));
@@ -329,7 +337,7 @@ public sealed class RecruitmentPageRenderTests : BunitContext
 
         // ≥ 30 eligible with a null K is a legitimate reading, not a failure.
         Assert.Empty(All(cut, "section.studio-state[data-state=error]"));
-        Assert.Equal("35", Metric(cut, "Eligibles"));
+        Assert.Contains("35 eligibles sur 35 joueuses", CohortLine(cut), StringComparison.Ordinal);
 
         IElement trace = cut.Find("table.recruitment-k-trace");
         var rows = trace.QuerySelectorAll("tbody > tr").ToList();
@@ -474,6 +482,7 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         // §7.6 through the page: a criterion that cuts the cohort must not move a score.
         // TOTAL_GOALS is a /60 count of roughly 2 to 13 here, so 6 removes a real share of
         // the cohort — and the best candidate, who stays, keeps her exact score.
+        await OpenCriteriaAsync(cut);
         await cut.InvokeAsync(
             () => cut.Find("input#recruitment-threshold-total_goals").Change("6"));
         cut.WaitForAssertion(
@@ -507,7 +516,7 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         // The k trace is this page's own proof that KSelection.K came back null over a
         // cohort of 35: PageState reads NoValidClustering for nothing else.
         cut.WaitForAssertion(() => AssertReading(cut, Reading.NoValidClustering), Settle);
-        Assert.Equal("35", Metric(cut, "Eligibles"));
+        Assert.Contains("35 eligibles sur 35 joueuses", CohortLine(cut), StringComparison.Ordinal);
 
         await ClickAsync(cut, "nav[role=tablist] [role=tab]", index: 2);
 
@@ -529,6 +538,7 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         // The one criterion that needs the clustering is DISABLED and explained, never
         // silently ignored: the select is disabled, it offers no profile to choose, and it
         // points at the paragraph that says why.
+        await OpenCriteriaAsync(cut);
         IElement profile = cut.Find("select#recruitment-search-cluster");
         Assert.True(profile.HasAttribute("disabled"));
         Assert.Equal("recruitment-search-cluster-off", profile.GetAttribute("aria-describedby"));
@@ -544,6 +554,7 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         // player over 6 goals /60, and cutting the other 34 away leaves her score where it
         // was — a score recomputed over the filtered subset would move it.
         string outlier = ScoreOf(cut, "Player 35");
+        await OpenCriteriaAsync(cut);
         await cut.InvokeAsync(
             () => cut.Find("input#recruitment-threshold-total_goals").Change("6"));
         cut.WaitForAssertion(
@@ -626,6 +637,63 @@ public sealed class RecruitmentPageRenderTests : BunitContext
             .ToList();
 
     [Fact]
+    public async Task Page_Ready_AMarkerAndAPlayerNameBothOpenAndCloseTheSameSheet()
+    {
+        Arrange(responses: Load(Eligible(60)));
+
+        IRenderedComponent<Recruitment> cut = Render<Recruitment>();
+        cut.WaitForAssertion(() => AssertReading(cut, Reading.Ready), Settle);
+
+        // Nothing pinned to begin with: the sheet answers a gesture, it is not a default.
+        Assert.Empty(All(cut, "section.recruitment-sheet"));
+
+        // A marker opens it. Markers are 5 px wide and are deliberately not controls, so
+        // this is the pointer path.
+        await ClickAsync(cut, "use.recruitment-map__point");
+        cut.WaitForAssertion(
+            () => Assert.Single(All(cut, "section.recruitment-sheet")),
+            Settle);
+
+        // And the plot marks her, so the sheet is never anonymous on the cloud.
+        Assert.Single(All(cut, "use.recruitment-map__point.is-pinned"));
+
+        // Clicking the same marker again closes it: a marker is a toggle, so it never
+        // leaves a coach hunting for a way out.
+        await ClickAsync(cut, "use.recruitment-map__point");
+        cut.WaitForAssertion(() => Assert.Empty(All(cut, "section.recruitment-sheet")), Settle);
+        Assert.Empty(All(cut, "use.recruitment-map__point.is-pinned"));
+
+        // The keyboard path reaches the same sheet, for the players the cards list. Note
+        // the scope: the cards list a cluster's representatives and the followed team, NOT
+        // all 127 plotted players, so a marker can open a sheet that no button on the page
+        // can. That gap is real and is recorded in KNOWN_LIMITATIONS.md; what this asserts
+        // is that where a button does exist, it and the marker agree.
+        IElement nameButton = All(cut, "button.recruitment-card__player-name")[0];
+        string named = nameButton.TextContent.Trim();
+        await cut.InvokeAsync(() => nameButton.Click());
+
+        cut.WaitForAssertion(
+            () => Assert.Equal(named, cut.Find("#recruitment-sheet-heading").TextContent.Trim()),
+            Settle);
+
+        // Pressed, so a screen-reader user knows which sheet is open, and her marker is the
+        // one the plot singles out.
+        Assert.Equal(
+            "true",
+            All(cut, "button.recruitment-card__player-name")
+                .Single(button => button.TextContent.Trim() == named)
+                .GetAttribute("aria-pressed"));
+        Assert.Single(All(cut, "use.recruitment-map__point.is-pinned"));
+
+        // The name is a toggle too.
+        await cut.InvokeAsync(
+            () => All(cut, "button.recruitment-card__player-name")
+                .Single(button => button.TextContent.Trim() == named)
+                .Click());
+        cut.WaitForAssertion(() => Assert.Empty(All(cut, "section.recruitment-sheet")), Settle);
+    }
+
+    [Fact]
     public async Task Page_Ready_HighlightingAProfileFromItsCardFiltersThePlot()
     {
         Arrange(responses: Load(Eligible(60)));
@@ -639,14 +707,17 @@ public sealed class RecruitmentPageRenderTests : BunitContext
         Assert.NotEmpty(cards);
         Assert.Empty(All(cut, "g.recruitment-map__series.is-muted"));
 
-        // One highlight button per card, and it is the card's only aria-pressed control.
-        var highlights = All(cut, "article.recruitment-card button[aria-pressed]");
+        // One highlight button per card, selected by its own class.  It was once the card's
+        // only aria-pressed control, and that is no longer what identifies it: each player
+        // name is a toggle too, opening and closing her sheet, so it carries aria-pressed
+        // for the same reason this button does.
+        var highlights = All(cut, "article.recruitment-card button.recruitment-card__action[aria-pressed]");
         Assert.Equal(profiles, highlights.Count);
         Assert.All(
             highlights,
             button => Assert.Equal("Mettre ce profil en avant", button.TextContent.Trim()));
 
-        await ClickAsync(cut, "article.recruitment-card button[aria-pressed]");
+        await ClickAsync(cut, "article.recruitment-card button.recruitment-card__action[aria-pressed]");
 
         // The card's button is the affordance the 5 px markers deliberately are not, so
         // pressing it has to reach the plot.
@@ -752,11 +823,24 @@ public sealed class RecruitmentPageRenderTests : BunitContext
     private static Task ClickAsync(IRenderedComponent<Recruitment> cut, string selector, int index = 0) =>
         cut.InvokeAsync(() => All(cut, selector)[index].Click());
 
-    private static string Metric(IRenderedComponent<Recruitment> cut, string label) =>
-        Assert.Single(
-            All(cut, "div.recruitment-cohort-bar__metric"),
-            metric => metric.QuerySelector("dt")!.TextContent == label)
-            .QuerySelector("dd")!.TextContent;
+    /// <summary>
+    /// Opens the criteria drawer by clicking the chip row's trigger, which is how a coach
+    /// reaches the search controls now that they live in the house filter drawer instead
+    /// of in the results column. Clicking it rather than forcing the parameter also keeps
+    /// the trigger itself covered. Opening an already-open drawer is a no-op, so a test
+    /// may call this before each interaction without tracking the state.
+    /// </summary>
+    private static Task OpenCriteriaAsync(IRenderedComponent<Recruitment> cut) =>
+        ClickAsync(cut, "button.recruitment-search__criteria-trigger");
+
+    /// <summary>
+    /// The one-line cohort readout above the results. The four counts used to be a local
+    /// &lt;dl&gt; of tiles inside the cohort bar; measured on a populated cohort that grid
+    /// cost ~190 px above the results while saying exactly what this sentence says, so the
+    /// sentence replaced it.
+    /// </summary>
+    private static string CohortLine(IRenderedComponent<Recruitment> cut) =>
+        cut.Find("p.recruitment-cohort-readout__line").TextContent;
 
     // ── Harness ──────────────────────────────────────────────────────────────
 
@@ -779,8 +863,17 @@ public sealed class RecruitmentPageRenderTests : BunitContext
 
         Services.AddLogging();
         Services.AddSingleton<IApiAuthService>(auth);
+        // The page registers its criteria drawer with the command bar, which is how every
+        // other filtered page in the studio exposes its filters. Without the service the
+        // page cannot be constructed at all.
+        Services.AddSingleton<CommandBarService>();
         Services.AddSingleton(http);
         Services.AddSingleton(new StatsApiClient(http, new ApiSettings { BaseUrl = "http://test/" }, auth));
+        // The scope editor in the filter drawer builds its chip lists from the match
+        // catalogue, which the page fetches lazily on the first drawer open. Registered
+        // here so the page can be constructed; a test that never opens the drawer never
+        // calls it, and the mock handler is what answers if one does.
+        Services.AddSingleton(new MatchesApiClient(http, new ApiSettings { BaseUrl = "http://test/" }, auth));
         Services.AddSingleton(scope);
         Services.AddSingleton(provider => new RecruitmentModelService(
             provider.GetRequiredService<StatsApiClient>(),

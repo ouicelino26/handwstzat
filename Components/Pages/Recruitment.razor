@@ -2,6 +2,12 @@
 @inherits RecruitmentBase
 @using HandWStat.Models.Recruitment
 @using HandWStat.Services.Recruitment
+@using HandWStat.Services
+@inject CommandBarService CommandBar
+@inject HandWStat.Services.Api.MatchesApiClient MatchesApi
+@using HandWStat.Models.Analytics
+@using HandWStat.Models.Contracts
+@using Microsoft.Extensions.Logging
 
 <PageTitle>Scouting</PageTitle>
 
@@ -54,15 +60,6 @@
                               ModeChanged="SetModeAsync"
                               Preset="@Preset"
                               PresetChanged="SetPresetAsync"
-                              TotalCount="@CohortBarTotalCount"
-                              EligibleCount="@CohortBarEligibleCount"
-                              ExcludedCount="@CohortBarExcludedCount"
-                              TimeCoverage="@CohortBarTimeCoverage"
-                              AlternateModeEligibleCount="@AlternateModeEligibleCount"
-                              IsPerMatchSuggested="@CohortBarPerMatchSuggested"
-                              MinCohortForClustering="@MinCohortForClustering"
-                              ExclusionBreakdown="@ExclusionBreakdown"
-                              GoalkeeperSplit="@GoalkeeperSplit"
                               IsBusy="@IsBusy" />
 
         @if (PageState == RecruitmentPageState.InitialLoad)
@@ -146,6 +143,20 @@
                 }
             </nav>
 
+            <RecruitmentCohortReadout Mode="@Mode"
+                                      ModeChanged="SetModeAsync"
+                                      Preset="@Preset"
+                                      TotalCount="@CohortBarTotalCount"
+                                      EligibleCount="@CohortBarEligibleCount"
+                                      ExcludedCount="@CohortBarExcludedCount"
+                                      TimeCoverage="@CohortBarTimeCoverage"
+                                      AlternateModeEligibleCount="@AlternateModeEligibleCount"
+                                      IsPerMatchSuggested="@CohortBarPerMatchSuggested"
+                                      MinCohortForClustering="@MinCohortForClustering"
+                                      ExclusionBreakdown="@ExclusionBreakdown"
+                                      GoalkeeperSplit="@GoalkeeperSplit"
+                                      IsBusy="@IsBusy" />
+
             <div class="tab-panel active recruitment-workspace__panel"
                  role="tabpanel"
                  id="@PanelId(ActiveTab)"
@@ -174,16 +185,13 @@
                        a season whose matches carry no playing time.  Only the "profil type"
                        criterion depends on the clustering, and the panel disables it and
                        says why. *@
-                    <RecruitmentSearchPanel Model="@Model"
-                                            CohortScores="@SearchCohortScores"
-                                            PlayerDirectory="@PlayerDirectory"
-                                            HighlightTeamId="@HighlightTeamId"
+                    <RecruitmentSearchPanel Panel="@SearchPanel"
                                             HighlightTeamName="@HighlightTeamName"
                                             Criteria="@_searchCriteria"
                                             CriteriaChanged="SetSearchCriteria"
                                             Weights="@SearchWeights"
-                                            WeightsChanged="SetSearchWeights"
-                                            SimilarityRequested="HandleSimilarityRequested" />
+                                            SimilarityRequested="HandleSimilarityRequested"
+                                            FilterDrawerRequested="SetSearchDrawerOpen" />
                 }
                 else
                 {
@@ -323,7 +331,19 @@
                                                    HighlightTeamId="@HighlightTeamId"
                                                    HighlightTeamName="@HighlightTeamName"
                                                    SelectedClusterId="@SelectedClusterId"
-                                                   SelectionCleared="ClearSelectedCluster" />
+                                                   SelectionCleared="ClearSelectedCluster"
+                                                   PinnedPlayerId="@_pinnedPlayerId"
+                                                   PlayerPinned="TogglePinnedPlayer" />
+
+                            @* Between the plot and the cards: it answers a gesture made on
+                               the plot, so it belongs next to it, and pushing the cards down
+                               is the point — the sheet is what the coach just asked for. *@
+                            @if (PlayerSheet is { } sheet)
+                            {
+                                <RecruitmentPlayerSheet @key="sheet.PlayerId"
+                                                        Sheet="@sheet"
+                                                        Closed="ClearPinnedPlayer" />
+                            }
 
                             @* Rendered unconditionally: the list is empty exactly when the
                                map above shows its state card, and an empty grid shows
@@ -338,7 +358,9 @@
                                                             HighlightTeamName="@HighlightTeamName"
                                                             HighlightTeamId="@HighlightTeamId"
                                                             SelectToggled="ToggleSelectedCluster"
-                                                            SimilarityRequested="HandleSimilarityRequested" />
+                                                            SimilarityRequested="HandleSimilarityRequested"
+                                                            PinnedPlayerId="@_pinnedPlayerId"
+                                                            SheetRequested="TogglePinnedPlayer" />
                                 }
                             </div>
                             break;
@@ -346,6 +368,89 @@
                 }
             </div>
         }
+    }
+
+    @* ────────────────────────────────────────────────────────────────────────
+       The page's one filter drawer. The studio gives a page a single "Filtrer"
+       button in the command bar, so this is where both filter groups live: the
+       cohort scope, which belongs to all three sub-tabs, and the search
+       criteria, which only the Recherche tab has.
+
+       It sits here rather than inside a sub-tab because the scope is not the
+       property of any one of them: Profils and Similarite read the same cohort
+       and could not reach a scope control owned by Recherche.
+
+       Batch, not live: an explicit "Appliquer" rather than refiltering on every
+       click. NN/g recommends an Apply button for batch filtering, and here it is
+       also forced — a scope change refetches the cohort and refits K-Means
+       behind a full-page loader, so live updates would strobe the page.
+       ──────────────────────────────────────────────────────────────────────── *@
+    @if (_isFilterDrawerOpen)
+    {
+        <div class="filter-drawer-overlay"
+             @onclick="CloseFilterDrawer"
+             role="dialog"
+             aria-modal="true"
+             aria-label="Filtres du scouting">
+            <div class="filter-drawer" @onclick:stopPropagation="true">
+                <header class="filter-drawer__head">
+                    <h3 class="filter-drawer__title">Filtres</h3>
+                    <button type="button"
+                            class="filter-drawer__close"
+                            @onclick="CloseFilterDrawer"
+                            aria-label="Fermer">&times;</button>
+                </header>
+                <div class="filter-drawer__body page-filters">
+                    <fieldset class="recruitment-scope__group">
+                        <legend>Perimetre de la cohorte</legend>
+                        <RecruitmentScopeFilters Catalog="@ScopeCatalog"
+                                                 IsLoading="@_scopeCatalogLoading"
+                                                 ErrorMessage="@_scopeCatalogError"
+                                                 CompetitionIds="@_scopeCompetitionIds"
+                                                 CompetitionIdsChanged="SetScopeCompetitions"
+                                                 Seasons="@_scopeSeasons"
+                                                 SeasonsChanged="SetScopeSeasons"
+                                                 Days="@_scopeDays"
+                                                 DaysChanged="SetScopeDays"
+                                                 Months="@_scopeMonths"
+                                                 MonthsChanged="SetScopeMonths" />
+                    </fieldset>
+
+                    @* Only on the tab that has criteria, and only once there is a
+                       cohort to apply them to: the editor renders from the panel
+                       model, which does not exist before the cohort does. *@
+                    @* Gated on exactly what decides to render the results panel, and not
+                       on PageState being Ready: a cohort with no valid clustering still
+                       ranks, so its criteria must still be editable. Adding Ready here
+                       hid them in that state, which
+                       Page_NoKSurvivesTheGuard_SearchTabStillRanksAndDisablesTheProfileCriterion
+                       caught. *@
+                    @if (ActiveTab == RecruitmentTab.Search && IsSearchScorable)
+                    {
+                        <fieldset class="recruitment-scope__group">
+                            <legend>Criteres de recherche</legend>
+                            <RecruitmentSearchCriteriaEditor Panel="@SearchPanel"
+                                                             CriteriaChanged="SetSearchCriteria"
+                                                             Weights="@SearchWeights"
+                                                             WeightsChanged="SetSearchWeights" />
+                        </fieldset>
+                    }
+                </div>
+                <footer class="filter-drawer__foot">
+                    <div class="filter-drawer__foot-actions">
+                        <button type="button"
+                                class="ghost-button"
+                                @onclick="ResetFilters"
+                                disabled="@(!HasAnyFilter)">
+                            Reinitialiser
+                        </button>
+                        <button type="button" class="primary-button" @onclick="ApplyFiltersAsync">
+                            Appliquer
+                        </button>
+                    </div>
+                </footer>
+            </div>
+        </div>
     }
 </div>
 
@@ -414,6 +519,65 @@
         _selectedClusterId = SelectedClusterId == clusterId ? null : clusterId;
 
     private void ClearSelectedCluster() => _selectedClusterId = null;
+
+    // ── Profils: the pinned player sheet ──────────────────────────────────────
+    // Same reasoning as the highlighted profile: it belongs to one sub-tab, so it lives
+    // here rather than in the base the three of them share.  null is "nothing pinned";
+    // a player id is never 0.
+
+    private int? _pinnedPlayerId;
+
+    // Memoised on the pinned player and on the same three inputs the plot and the cards
+    // memoise on, because BuildSheet reads exactly those.  Hovering the plot moves
+    // nothing here, so moving the cursor across 127 markers rebuilds no sheet.
+    private RecruitmentPlayerSheetModel? _playerSheet;
+    private RecruitmentModel? _sheetFromModel;
+    private IReadOnlyDictionary<int, PlayerGlobalStatsDto>? _sheetFromDirectory;
+    private int? _sheetFromHighlightTeamId;
+    private int? _sheetFromPlayerId;
+    private bool _sheetBuilt;
+
+    /// <summary>
+    /// The pinned player's sheet, or null when nothing is pinned or the loaded model does
+    /// not place her.  A switch of population, normalisation or preset retrains on its own
+    /// cohort, and a player kept across it may not be in the new one: BuildSheet returns
+    /// null for her and the sheet disappears rather than describing her with the previous
+    /// model's numbers.
+    /// </summary>
+    private RecruitmentPlayerSheetModel? PlayerSheet
+    {
+        get
+        {
+            if (_sheetBuilt
+                && ReferenceEquals(Model, _sheetFromModel)
+                && ReferenceEquals(PlayerDirectory, _sheetFromDirectory)
+                && _sheetFromHighlightTeamId == HighlightTeamId
+                && _sheetFromPlayerId == _pinnedPlayerId)
+            {
+                return _playerSheet;
+            }
+
+            _sheetFromModel = Model;
+            _sheetFromDirectory = PlayerDirectory;
+            _sheetFromHighlightTeamId = HighlightTeamId;
+            _sheetFromPlayerId = _pinnedPlayerId;
+            _sheetBuilt = true;
+            _playerSheet = _pinnedPlayerId is { } id
+                ? RecruitmentProfilesView.BuildSheet(Model, id, HighlightTeamId, PlayerDirectory)
+                : null;
+
+            return _playerSheet;
+        }
+    }
+
+    /// <summary>
+    /// Pressing the pinned player again closes her sheet, so the marker and the name button
+    /// are both toggles and neither leaves the coach hunting for a close button.
+    /// </summary>
+    private void TogglePinnedPlayer(int playerId) =>
+        _pinnedPlayerId = _pinnedPlayerId == playerId ? null : playerId;
+
+    private void ClearPinnedPlayer() => _pinnedPlayerId = null;
 
     // ── Similarite: the reference player and the three filters ────────────────
     // Both belong to one sub-tab, and both live here rather than in the panel for the
@@ -498,6 +662,235 @@
     /// a min-max says more about the cohort than about the players
     /// (<see cref="RecruitmentSearch.MinCohortForSearch"/>).
     /// </summary>
+    // ── The criteria drawer and the command bar ──────────────────────────────
+    //
+    // CommandBarService is how Dashboard, Matches, Players, Teams, Compare and Home all
+    // expose their filters: the page registers an open action, and MainLayout renders the
+    // house "Filtrer" button with a count badge in studio-scene-heading__tools. This page
+    // was the only one that never registered, so its 19 search controls had nowhere to go
+    // but the main column.
+
+    private bool _isFilterDrawerOpen;
+
+    // The scope the drawer is editing, which is NOT yet the scope the cohort is built
+    // from. A scope change refetches the cohort and refits K-Means, so the edits are held
+    // here and published once, by "Appliquer" — not per chip click.
+    private IReadOnlyList<int> _scopeCompetitionIds = [];
+    private IReadOnlyList<string> _scopeSeasons = [];
+    private IReadOnlyList<string> _scopeDays = [];
+    private IReadOnlyList<string> _scopeMonths = [];
+
+    private Task SetSearchDrawerOpen(bool open) => SetFilterDrawerOpen(open);
+
+    private async Task SetFilterDrawerOpen(bool open)
+    {
+        _isFilterDrawerOpen = open;
+
+        if (!open)
+        {
+            return;
+        }
+
+        // Seeded from the live scope on every open, so the drawer always starts from what
+        // the cohort is actually built from rather than from an abandoned edit.
+        AnalysisScopeSnapshot scope = ScopeService.Current;
+        _scopeCompetitionIds = [.. scope.CompetitionIds];
+        _scopeSeasons = [.. scope.Seasons];
+        _scopeDays = [.. scope.Days];
+        _scopeMonths = [.. scope.Months];
+
+        // Re-rendered explicitly, twice. CommandBarService invokes the registered action
+        // from outside this component's render loop, so without the first call the button
+        // sets the flag and nothing appears on screen — which is exactly what the command
+        // bar button did on this page until now: only the panel's own chip trigger, which
+        // goes through an EventCallback and re-renders itself, had ever been exercised.
+        // Every other filtered page does the same thing (Compare.razor:781).
+        await InvokeAsync(StateHasChanged);
+        await EnsureScopeCatalogAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void CloseFilterDrawer() => _isFilterDrawerOpen = false;
+
+    private void SetScopeCompetitions(IReadOnlyList<int> values) => _scopeCompetitionIds = [.. values];
+
+    private void SetScopeSeasons(IReadOnlyList<string> values) => _scopeSeasons = [.. values];
+
+    private void SetScopeDays(IReadOnlyList<string> values) => _scopeDays = [.. values];
+
+    private void SetScopeMonths(IReadOnlyList<string> values) => _scopeMonths = [.. values];
+
+    /// <summary>
+    /// True when anything in the drawer is narrowing the reading, which is what the
+    /// Reinitialiser button is for. It reads the PENDING scope and not the published one:
+    /// the button has to act on what is on screen.
+    /// </summary>
+    private bool HasAnyFilter =>
+        _scopeCompetitionIds.Count > 0
+        || _scopeSeasons.Count > 0
+        || _scopeDays.Count > 0
+        || _scopeMonths.Count > 0
+        || (SearchPanelOrNull is { } panel && RecruitmentSearch.ActiveCriteria(panel).Count > 0);
+
+    /// <summary>
+    /// The panel model when there is a cohort to build one from, and null otherwise. The
+    /// drawer's footer is rendered in states where no cohort exists — a scope that returns
+    /// nothing still needs its scope controls — so HasAnyFilter cannot assume one.
+    /// </summary>
+    private SearchPanelModel? SearchPanelOrNull => IsSearchScorable ? SearchPanel : null;
+
+    /// <summary>
+    /// Publishes the pending scope and closes. Publishing is what triggers the refetch and
+    /// the retrain; when nothing moved, PublishOwned writes an identical snapshot and the
+    /// service's key comparison drops it, so Appliquer on an untouched drawer costs
+    /// nothing.
+    /// </summary>
+    private Task ApplyFiltersAsync()
+    {
+        _isFilterDrawerOpen = false;
+
+        // Only the four dimensions this drawer owns. Teams and positions are forwarded
+        // untouched: publishing an empty list for a dimension with no group on screen
+        // would erase a selection made on a page that does have one.
+        ScopeService.PublishOwned(
+            competitions: (_scopeCompetitionIds, CompetitionNamesOf(_scopeCompetitionIds)),
+            seasons: _scopeSeasons,
+            days: _scopeDays,
+            months: _scopeMonths);
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Clears the scope the drawer is editing and the search criteria, and leaves the
+    /// drawer open so the coach sees the cleared state before applying it.
+    /// </summary>
+    private void ResetFilters()
+    {
+        _scopeCompetitionIds = [];
+        _scopeSeasons = [];
+        _scopeDays = [];
+        _scopeMonths = [];
+        SetSearchCriteria(RecruitmentSearchCriteria.None);
+    }
+
+    /// <summary>
+    /// Display names for the published competition ids, taken from the catalogue chips so
+    /// the snapshot never carries ids under another page's labels. An id with no chip is
+    /// dropped from the names rather than guessed at: AnalysisScopeSnapshot pairs the two
+    /// lists and the page that reads a name must get the right one.
+    /// </summary>
+    private IReadOnlyList<string> CompetitionNamesOf(IReadOnlyList<int> ids)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var names = new List<string>(ids.Count);
+        foreach (int id in ids)
+        {
+            ChipOption<int>? chip = ScopeCatalog.Competitions
+                .FirstOrDefault(option => option.Value == id);
+            if (chip is not null)
+            {
+                names.Add(chip.Label);
+            }
+        }
+
+        return names;
+    }
+
+    // ── The scope catalogue ───────────────────────────────────────────────────
+    //
+    // The chip lists come from the match list, because the player rows this page reads are
+    // aggregates over the queried scope and do not carry which seasons or days exist.
+    // Loaded lazily, on the first drawer open, and never on the reading path: measured
+    // against production it is 2398 matches over 5 pages in about 2.5 s, against 10.8 s
+    // for the players call, and a coach who never opens the drawer should not pay it.
+
+    private IReadOnlyList<MatchListItemDto>? _matchCatalogue;
+    private bool _scopeCatalogLoading;
+    private string? _scopeCatalogError;
+
+    private RecruitmentScopeCatalog ScopeCatalog =>
+        RecruitmentScopeView.Build(
+            _matchCatalogue, _scopeCompetitionIds, _scopeSeasons, _scopeDays, _scopeMonths);
+
+    private async Task EnsureScopeCatalogAsync()
+    {
+        if (_matchCatalogue is not null || _scopeCatalogLoading)
+        {
+            return;
+        }
+
+        _scopeCatalogLoading = true;
+        _scopeCatalogError = null;
+
+        try
+        {
+            _matchCatalogue = await MatchesApi.GetAllMatchesAsync();
+        }
+        catch (Exception ex)
+        {
+            // Reported, never swallowed into an empty catalogue: four empty chip groups
+            // would read as "this league has one season", which is a lie about the data
+            // rather than a failure a coach can act on. The cohort itself is unaffected —
+            // this list only populates the chips.
+            Logger.Log(LogLevel.Warning, ex, "The Scouting scope catalogue could not be loaded.");
+            _scopeCatalogError = ex.Message;
+        }
+        finally
+        {
+            _scopeCatalogLoading = false;
+        }
+    }
+
+    /// <summary>
+    /// Keeps the command bar's filter button in step with the active tab, from
+    /// OnAfterRender so it also follows a load completing or a cohort switch.
+    /// <para>
+    /// Guarded against the obvious loop: Register raises CommandBarService.Changed,
+    /// MainLayout re-renders on it, and re-rendering the layout re-renders this page. The
+    /// comparison below makes the second pass a no-op, so the cycle terminates instead of
+    /// spinning.
+    /// </para>
+    /// <para>
+    /// The badge counts eligible players, not active criteria, which is the house
+    /// semantic — Players passes its directory count. The number of active criteria is on
+    /// the chip row instead, computed from the same ActiveCriteria call that builds the
+    /// chips, so the count and the names can never disagree.
+    /// </para>
+    /// </summary>
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // Every tab, not just Recherche: the drawer now carries the cohort scope, which
+        // Profils and Similarite read as much as Recherche does. Gated on there being a
+        // cohort at all, because a scope control is only useful once the page is past its
+        // gating states.
+        bool shouldOffer = PageState != RecruitmentPageState.Unauthenticated;
+
+        if (!shouldOffer)
+        {
+            if (CommandBar.HasFilter)
+            {
+                CommandBar.Clear();
+            }
+
+            return;
+        }
+
+        int? eligible = Model?.Cohort.Eligible.Count is > 0 ? Model!.Cohort.Eligible.Count : null;
+
+        if (!CommandBar.HasFilter || CommandBar.ItemCount != eligible)
+        {
+            CommandBar.Register(
+                () => SetFilterDrawerOpen(true),
+                eligible,
+                "eligibles");
+        }
+    }
+
     private bool IsSearchScorable =>
         Model is not null
         && Model.Cohort.Eligible.Count >= RecruitmentSearch.MinCohortForSearch;
@@ -545,6 +938,59 @@
             _cohortScores = Model is null ? [] : RecruitmentSearch.ScoreCohort(Model, weights);
 
             return _cohortScores;
+        }
+    }
+
+    // ── Recherche: the panel model, built once and read twice ─────────────────
+    // It moved up from RecruitmentSearchPanel when the criteria controls moved into the
+    // page's filter drawer: the drawer and the results are now two components, and both
+    // render from this model. Building it in each would filter and describe the cohort
+    // twice, and would let the drawer offer an option the results had already sanitised
+    // away — the "invisible stale criterion" defect this view has paid for once.
+    //
+    // Memoised on the six inputs BuildPanel reads and on nothing else, so a re-render
+    // that moved none of them rebuilds nothing. It does not score: the scores arrive
+    // from SearchCohortScores.
+    private SearchPanelModel? _searchPanel;
+    private RecruitmentModel? _panelFromModel;
+    private IReadOnlyList<ScoreBreakdown>? _panelFromScores;
+    private IReadOnlyDictionary<int, PlayerGlobalStatsDto>? _panelFromDirectory;
+    private IReadOnlyDictionary<string, double>? _panelFromWeights;
+    private int? _panelFromHighlightTeamId;
+    private RecruitmentSearchCriteria? _panelFromCriteria;
+
+    private SearchPanelModel SearchPanel
+    {
+        get
+        {
+            if (_searchPanel is not null
+                && ReferenceEquals(Model, _panelFromModel)
+                && ReferenceEquals(SearchCohortScores, _panelFromScores)
+                && ReferenceEquals(PlayerDirectory, _panelFromDirectory)
+                && ReferenceEquals(SearchWeights, _panelFromWeights)
+                && _panelFromHighlightTeamId == HighlightTeamId
+                && _panelFromCriteria == _searchCriteria)
+            {
+                return _searchPanel;
+            }
+
+            _panelFromModel = Model;
+            _panelFromScores = SearchCohortScores;
+            _panelFromDirectory = PlayerDirectory;
+            _panelFromWeights = SearchWeights;
+            _panelFromHighlightTeamId = HighlightTeamId;
+            _panelFromCriteria = _searchCriteria;
+
+            _searchPanel = RecruitmentSearch.BuildPanel(
+                Model,
+                PlayerDirectory,
+                SearchCohortScores,
+                SearchWeights,
+                _searchCriteria,
+                HighlightTeamId,
+                RecruitmentSearch.DefaultTopN);
+
+            return _searchPanel;
         }
     }
 

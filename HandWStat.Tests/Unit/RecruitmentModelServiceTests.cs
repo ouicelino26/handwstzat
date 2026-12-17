@@ -251,6 +251,59 @@ public sealed class RecruitmentModelServiceTests
     }
 
     [Fact]
+    public async Task RecruitmentModelService_MonthScope_ReachesBothCalls()
+    {
+        // Months was the one scope dimension this service dropped. Sending it on the
+        // players call alone would be worse than dropping it: call 1 would return
+        // players filtered by month while call 2 enriched them with thematic data
+        // covering every month, so a single row would carry two different scopes.
+        var players = FieldCohort(40);
+        var (service, handler, _) = Create(
+            OneLoad(players),
+            ScopeA with { Months = ["2026-03", "2026-04"] });
+
+        await service.GetModelAsync(
+            RecruitmentPopulation.Field, NormalizationMode.Per60, EligibilityPreset.Large,
+            CancellationToken.None);
+
+        // The GET carries them as a query parameter.
+        string playersUri = handler.Requests[0].RequestUri!.ToString();
+        Assert.Contains("months=", playersUri, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("2026-03", playersUri, StringComparison.Ordinal);
+        Assert.Contains("2026-04", playersUri, StringComparison.Ordinal);
+
+        // The POST body carries the same ones.
+        using var body = JsonDocument.Parse(handler.RequestBodies[1]!);
+        var months = body.RootElement.GetProperty("months")
+            .EnumerateArray().Select(entry => entry.GetString()).ToList();
+        Assert.Equal(["2026-03", "2026-04"], months);
+
+        service.Dispose();
+    }
+
+    [Fact]
+    public async Task RecruitmentModelService_MonthChangeAloneInvalidatesTheCohort()
+    {
+        // The cache key is what makes the filter real. While Months was absent from
+        // RawKey, changing only the month left the previous cohort in place: the next
+        // request would have been answered from an entry built for another month.
+        var (service, _, scope) = Create(
+            OneLoad(FieldCohort(40)), ScopeA with { Months = ["2026-03"] });
+
+        // Load once so the service has a remembered key to compare against; without it
+        // OnScopeChanged returns before the comparison and any change would pass.
+        await service.GetRawAsync(CancellationToken.None);
+
+        scope.Update(ScopeA with { Months = ["2026-04"] });
+
+        Assert.True(
+            service.ScopeGeneration > 0,
+            "A month-only scope change must bump the generation, which is what drops the cohort.");
+
+        service.Dispose();
+    }
+
+    [Fact]
     public async Task RecruitmentModelService_PlayersRequest_OmitsTeamIdEvenWhenScopeSelectsTeam()
     {
         var players = FieldCohort(40);

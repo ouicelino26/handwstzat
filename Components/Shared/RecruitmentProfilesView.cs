@@ -63,7 +63,8 @@ public sealed record RecruitmentPlotModel(
     double ZeroY,
     int PlottedCount,
     int UnplottedCount,
-    string Description);
+    string Description,
+    IReadOnlyDictionary<int, RecruitmentPointLabel> Labels);
 
 /// <summary>
 /// One axis of a cluster centroid. <paramref name="PlotAxis"/> is "X" or "Y" for the
@@ -98,8 +99,98 @@ public sealed record RecruitmentClusterCardModel(
     IReadOnlyList<RecruitmentClusterMember> Representatives,
     IReadOnlyList<RecruitmentClusterMember> HighlightTeamMembers);
 
+/// <summary>
+/// What the map reports about one plotted player when she is pointed at.  The axis
+/// figures are the z-scores the plot is drawn from, not the SVG coordinates the marker
+/// sits at: the readout is a reading of the cohort, and a pixel is not.
+/// </summary>
+public sealed record RecruitmentPointLabel(
+    int PlayerId,
+    string Name,
+    string? TeamName,
+    string? PositionName,
+    int? Age,
+    int ClusterId,
+    string ProfileName,
+    double AxisX,
+    double AxisY,
+    bool IsHighlightTeam);
+
+/// <summary>
+/// One clustered feature as the pinned sheet shows it: what the player measured, the
+/// cohort mean she is compared to, and the signed deviation in standard deviations.
+/// <para>
+/// <see cref="Value"/> and <see cref="Z"/> are null together, and exactly when the
+/// feature was not measured for this player.  That case is unreadable from the z-score:
+/// <c>StandardScaler</c> imputes an absent value to the cohort mean, which puts its
+/// z at exactly 0.0 — and a genuine reading at the mean is also 0.0.  So absence is
+/// taken from <c>FeatureVector.Raw</c> and never from the z, per this file's header.
+/// </para>
+/// <para>
+/// <see cref="HasSpread"/> is false for a degenerate column, where the cohort has no
+/// dispersion at all and <c>StandardScaler</c> outputs zeros for everyone.  A z of 0.00
+/// there says nothing about the player, so the sheet must not read it as "at the cohort
+/// mean" either.
+/// </para>
+/// </summary>
+public sealed record RecruitmentSheetFeature(
+    string Code,
+    string Label,
+    double? Value,
+    double CohortMean,
+    double? Z,
+    bool HasSpread,
+    bool IsRate,
+    bool LowerIsBetter)
+{
+    /// <summary>
+    /// True when the deviation favours the player, false when it counts against her, and
+    /// null when there is nothing to judge: an unmeasured feature, a cohort with no
+    /// dispersion, or a deviation inside the neutral band.
+    /// <para>
+    /// <c>LowerIsBetter</c> decides the sign, which is the whole point of carrying it:
+    /// a turnover rate one standard deviation ABOVE the cohort is a worse player, and a
+    /// sheet that painted every positive deviation as a strength would invert the reading
+    /// of the four features the feature set marks that way.
+    /// </para>
+    /// </summary>
+    public bool? IsFavourable =>
+        !HasSpread || Z is not { } z || Math.Abs(z) < RecruitmentProfilesView.SheetNeutralBand
+            ? null
+            : LowerIsBetter ? z < 0.0 : z > 0.0;
+}
+
+/// <summary>
+/// The pinned sheet of one plotted player: who she is, which profile she fell in, how
+/// typical of it she is, and every clustered feature against the cohort.
+/// </summary>
+public sealed record RecruitmentPlayerSheetModel(
+    int PlayerId,
+    string Name,
+    string? TeamName,
+    string? PositionName,
+    int? Age,
+    bool IsHighlightTeam,
+    int ClusterId,
+    string ProfileName,
+    string XLabel,
+    double AxisX,
+    string YLabel,
+    double AxisY,
+    double DistanceToCentroid,
+    int MeasuredCount,
+    NormalizationMode Mode,
+    IReadOnlyList<RecruitmentSheetFeature> Features);
+
 public static class RecruitmentProfilesView
 {
+    /// <summary>
+    /// |z| under which the sheet calls a deviation neither a strength nor a weakness.
+    /// It only decides <see cref="RecruitmentSheetFeature.IsFavourable"/> — the signed
+    /// number is always shown, and never rounded to zero.
+    /// </summary>
+    public const double SheetNeutralBand = 0.25;
+
     // ── Plot geometry, in SVG user units ─────────────────────────────────────
 
     public const double ViewWidth = 760.0;
@@ -327,6 +418,32 @@ public static class RecruitmentProfilesView
         // markers are drawn from, and nothing about the followed team may hang on a name.
         int followed = raw.Count(point => point.Highlight);
 
+        // Built here rather than on demand because the axis z-scores a readout needs are
+        // the ones already computed above: recomputing them per hover would re-run
+        // ClusterLabeler.ComputeAxes on every mouse move across the plot.
+        var profileNames = model.Profiles.ToDictionary(
+            profile => profile.ClusterId, profile => profile.Name);
+        var labels = new Dictionary<int, RecruitmentPointLabel>(raw.Count);
+        foreach (var point in raw)
+        {
+            PlayerGlobalStatsDto? player =
+                players is not null && players.TryGetValue(point.PlayerId, out PlayerGlobalStatsDto? found)
+                    ? found
+                    : null;
+
+            labels[point.PlayerId] = new RecruitmentPointLabel(
+                point.PlayerId,
+                NameOf(player, point.PlayerId),
+                player?.TeamName,
+                player?.PositionName,
+                player?.Age,
+                point.ClusterId,
+                profileNames[point.ClusterId],
+                point.X,
+                point.Y,
+                point.Highlight);
+        }
+
         return new RecruitmentPlotModel(
             series,
             xLabel,
@@ -335,7 +452,184 @@ public static class RecruitmentProfilesView
             ScaleY(0.0, minY, maxY),
             raw.Count,
             unplotted,
-            Describe(model, population, centroids, raw.Count, unplotted, followed, xLabel, yLabel));
+            Describe(model, population, centroids, raw.Count, unplotted, followed, xLabel, yLabel),
+            labels);
+    }
+
+    /// <summary>
+    /// How a plotted player is named when the directory has no entry for her: by id, and
+    /// visibly so.  The alternative — an empty name — would put a nameless row on the
+    /// readout and on the sheet, which reads as a rendering fault rather than as the
+    /// missing directory entry it is.
+    /// </summary>
+    private static string NameOf(PlayerGlobalStatsDto? player, int playerId) =>
+        string.IsNullOrWhiteSpace(player?.FullName) ? $"Joueuse #{playerId}" : player!.FullName;
+
+    /// <summary>
+    /// The pinned sheet of one cohort member, or null when the model holds no clustered
+    /// row for her.  Null is the honest answer rather than an empty sheet: a player with
+    /// no cluster has no marker on the plot and no line on a card, so nothing in the UI
+    /// offers her sheet, and a caller that asks for one is asking about a player this
+    /// model does not place.
+    /// </summary>
+    public static RecruitmentPlayerSheetModel? BuildSheet(
+        RecruitmentModel? model,
+        int playerId,
+        int? highlightTeamId,
+        IReadOnlyDictionary<int, PlayerGlobalStatsDto>? players)
+    {
+        if (!IsPlottable(model))
+        {
+            return null;
+        }
+
+        RecruitmentModel built = model!;
+        int row = IndexOfPlayer(built, playerId);
+        if (row < 0)
+        {
+            return null;
+        }
+
+        int cluster = built.ClusterOfRow[row];
+        ClusterProfile? profile = cluster == RecruitmentModelService.NoCluster
+            ? null
+            : built.Profiles.FirstOrDefault(candidate => candidate.ClusterId == cluster);
+
+        if (profile is null)
+        {
+            return null;
+        }
+
+        RecruitmentPopulation population = built.Cohort.Population;
+        IReadOnlyList<string> codes = built.Scaled.FeatureCodes;
+        double[] z = built.Scaled.Values[row];
+        double?[] raw = built.Cohort.Eligible[row].Raw;
+
+        if (z.Length < codes.Count)
+        {
+            return null;
+        }
+
+        // Raw is indexed by RecruitmentFeatureSet.All(population) — 17 columns for field
+        // players — while z is indexed by Scaled.FeatureCodes. Today those agree for every
+        // clustered feature, because All is "clustered first then display-only"
+        // (RecruitmentFeatureSet.cs:226-228) and Scaled keeps exactly that clustered
+        // prefix, so raw[column] would currently read the right number.
+        //
+        // Resolving by code anyway, because the agreement is a coincidence of the current
+        // order and not a contract: StandardScaler takes the feature list as an argument
+        // and states that "column selection is driven by the featureCodes list, never by
+        // position" (StandardScaler.cs:19-21). A model fitted on a reordered or partial
+        // list is a supported input, and under one of those raw[column] would put one
+        // feature's value under another feature's label.
+        // BuildSheet_ReadsRawByCodeAndNotByColumn pins it with a reordered list.
+        //
+        // This is the third copy of that resolution — StandardScaler.BuildIndex and
+        // RecruitmentSearch.IndexOf are the other two — and it earns its place only by
+        // building the definition lookup the labels need in the same pass. Worth
+        // collapsing onto RecruitmentFeatureSet, which owns the list, but not from here:
+        // StandardScaler's copy carries population-scoped throw semantics that the
+        // scikit-learn parity suite pins.
+        IReadOnlyList<FeatureDefinition> all = RecruitmentFeatureSet.All(population);
+        var rawIndex = new Dictionary<string, int>(all.Count, StringComparer.Ordinal);
+        var definitions = new Dictionary<string, FeatureDefinition>(all.Count, StringComparer.Ordinal);
+        for (int i = 0; i < all.Count; i++)
+        {
+            rawIndex[all[i].Code] = i;
+            definitions[all[i].Code] = all[i];
+        }
+
+        var features = new List<RecruitmentSheetFeature>(codes.Count);
+        int measured = 0;
+
+        for (int column = 0; column < codes.Count; column++)
+        {
+            string code = codes[column];
+            bool known = definitions.TryGetValue(code, out FeatureDefinition? definition);
+
+            // An absent value is read from Raw, never from a z of 0: neutral imputation
+            // and a genuine reading at the cohort mean produce the same 0.0.
+            double? value =
+                rawIndex.TryGetValue(code, out int index) && index < raw.Length
+                    ? raw[index]
+                    : null;
+
+            bool hasSpread = built.Scaled.StdDevs[column] > 0.0;
+            if (value is not null)
+            {
+                measured++;
+            }
+
+            features.Add(new RecruitmentSheetFeature(
+                code,
+                // An unlabelled code appears under its code rather than vanishing, the
+                // same choice RecruitmentPlotAxes.AxisLabel makes for an unknown axis.
+                known ? definition!.Label : code,
+                value,
+                built.Scaled.Means[column],
+                value is null ? null : z[column],
+                hasSpread,
+                known && definition!.IsRate,
+                known && definition!.LowerIsBetter));
+        }
+
+        PlayerGlobalStatsDto? player =
+            players is not null && players.TryGetValue(playerId, out PlayerGlobalStatsDto? found)
+                ? found
+                : null;
+
+        var (xLabel, yLabel) = RecruitmentPlotAxes.AxisLabels(population);
+        var (axisX, axisY) = RecruitmentPlotAxes.Project(z, codes, population);
+
+        return new RecruitmentPlayerSheetModel(
+            playerId,
+            NameOf(player, playerId),
+            player?.TeamName,
+            player?.PositionName,
+            player?.Age,
+            IsHighlightTeam(playerId, highlightTeamId, players),
+            profile.ClusterId,
+            profile.Name,
+            xLabel,
+            axisX,
+            yLabel,
+            axisY,
+            Distance(z, profile.CentroidZ),
+            measured,
+            built.Cohort.Mode,
+            features.AsReadOnly());
+    }
+
+    private static int IndexOfPlayer(RecruitmentModel model, int playerId)
+    {
+        for (int row = 0; row < model.ClusterOfRow.Length && row < model.Cohort.Eligible.Count; row++)
+        {
+            if (model.Cohort.Eligible[row].PlayerId == playerId)
+            {
+                return row;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// Euclidean distance between a player's z vector and her profile's centroid, over
+    /// the columns the two share.  It answers "how typical of this profile is she", which
+    /// is the question a named group invites and the cards cannot currently answer.
+    /// </summary>
+    private static double Distance(double[] z, double[] centroid)
+    {
+        double sum = 0.0;
+        int shared = Math.Min(z.Length, centroid.Length);
+
+        for (int column = 0; column < shared; column++)
+        {
+            double delta = z[column] - centroid[column];
+            sum += delta * delta;
+        }
+
+        return Math.Sqrt(sum);
     }
 
     private static bool IsHighlightTeam(

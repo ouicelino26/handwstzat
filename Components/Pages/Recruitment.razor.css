@@ -876,6 +876,28 @@
     font-size: 0.78rem;
 }
 
+/* app.css:1569-1571 resets `input, select, textarea` to width:100% and
+   min-height:2.7rem — written for text fields, but it catches a checkbox too, and
+   these three rendered as 43 px slabs whose width varied with the label beside
+   them (47 px and 78 px, measured) because flex shared the leftover space. Never
+   seen before now: this panel had never been rendered with a reference player
+   selected, so the controls had never been on screen.
+
+   Export.razor.css:398-404 is the house override and most of this follows it.
+   min-height is the part it does not carry, and height alone cannot win against
+   a min-height — so without the line below the box stays 2.7rem tall. Whether
+   Export has that same problem is unverified: its checkboxes only exist under a
+   preset the fixture host never reaches, so they could not be measured. */
+.recruitment-workspace ::deep .recruitment-similarity__filter input[type="checkbox"] {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    min-height: 0;
+    padding: 0;
+    accent-color: var(--court-400);
+    cursor: pointer;
+}
+
 .recruitment-workspace ::deep .recruitment-similarity__filter input:focus-visible {
     outline: 2px solid var(--court-400);
     outline-offset: 2px;
@@ -1586,4 +1608,682 @@
     color: var(--text-muted);
     font-size: 0.74rem;
     line-height: 1.55;
+}
+
+
+/* ── Criteria drawer and the active-criteria chip row ────────────────────────
+   The drawer is the house pattern, copied from Players.razor.css rather than
+   reinvented: .filter-drawer-overlay / .filter-drawer / .filter-section /
+   .filter-drawer__{head,title,close,body,foot,foot-actions}. Dashboard, Matches,
+   Players and Teams each carry their own copy of these rules, because they live in
+   per-page scoped CSS and not in app.css — so this is the fifth copy, which is a
+   duplication worth promoting into app.css once the in-flight app.css work lands.
+   Promoting it now would mean editing a file that carries uncommitted changes.
+
+   The declarations follow the house copies rather than improving on them: the point
+   of adopting the pattern is that the drawer looks like every other drawer in the
+   studio, and a "small improvement" here would be the fifth variant instead.
+
+   The one place the copies disagree is the overlay inset, and this follows the
+   majority. Dashboard, Matches and Teams offset the overlay by --command-height;
+   Players alone uses inset: 0, which slides the drawer head under the command bar.
+   Measured at 375x812, inset: 0 puts the head at y=13..74 beneath a 60px-tall bar,
+   so the title and the close button land under the account avatar and the avatar
+   wins the hit test. The drawer stays escapable there (the scrim and Appliquer both
+   close it), but the close button is unreachable. Players has the same defect.
+   ────────────────────────────────────────────────────────────────────────────── */
+
+.recruitment-workspace ::deep .filter-drawer-overlay {
+    position: fixed;
+    inset: var(--command-height) 0 0 0;
+    background: rgba(0, 0, 0, 0.4);
+    z-index: 400;
+    display: flex;
+    align-items: stretch;
+    justify-content: flex-end;
+}
+
+.recruitment-workspace ::deep .filter-drawer {
+    width: 22rem;
+    max-width: 100vw;
+    background: var(--surface);
+    border-left: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.recruitment-workspace ::deep .filter-section {
+    margin-bottom: 1.25rem;
+}
+
+/* MultiChipFilter labels itself with this class, so omitting it left the Clubs
+   heading unstyled next to the criteria above it. */
+.recruitment-workspace ::deep .filter-section__label {
+    display: block;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-muted);
+    margin-bottom: 0.5rem;
+}
+
+.recruitment-workspace ::deep .filter-drawer__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+}
+
+.recruitment-workspace ::deep .filter-drawer__title {
+    font-size: 0.9375rem;
+    font-weight: 700;
+    color: var(--text);
+    margin: 0;
+}
+
+.recruitment-workspace ::deep .filter-drawer__close {
+    background: none;
+    border: none;
+    font-size: 1.25rem;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 0.25rem;
+    line-height: 1;
+}
+
+.recruitment-workspace ::deep .filter-drawer__body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 1rem 1.25rem;
+}
+
+/* app.css:1544-1549 makes .page-filters a repeat(auto-fit, minmax(9rem, 1fr)) grid,
+   which is right for a filter bar across a page and wrong inside a 22rem drawer:
+   two sections of 9rem minimum fit side by side, so the scope and the criteria
+   rendered as two cramped columns with the thresholds clipped. One child hid this —
+   a single grid item fills a single column — and it appeared the moment the drawer
+   carried both groups. The same override already exists one level down for
+   .recruitment-search__criteria. */
+.recruitment-workspace ::deep .filter-drawer__body.page-filters {
+    grid-template-columns: 1fr;
+}
+
+.recruitment-workspace ::deep .filter-drawer__foot {
+    padding: 0.75rem 1.25rem;
+    border-top: 1px solid var(--line);
+    flex-shrink: 0;
+}
+
+.recruitment-workspace ::deep .filter-drawer__foot-actions {
+    display: flex;
+    gap: 0.75rem;
+    justify-content: flex-end;
+}
+
+/* The criteria block inside the drawer stacks instead of laying its criteria out in
+   a row: the drawer is 22 rem wide, which is the house width, and three side-by-side
+   selects do not fit it. */
+.recruitment-workspace ::deep .filter-drawer__body .recruitment-search__criteria {
+    display: grid;
+    gap: 0.85rem;
+    grid-template-columns: 1fr;
+    border: 0;
+    padding: 0;
+    margin: 0 0 1.1rem;
+}
+
+.recruitment-workspace ::deep .filter-drawer__body .recruitment-search__criterion {
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .filter-drawer__body .recruitment-search__thresholds {
+    grid-template-columns: 1fr;
+}
+
+/* ── The chip row ───────────────────────────────────────────────────────────── */
+
+.recruitment-workspace ::deep .recruitment-search__active {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0 0 0.75rem;
+}
+
+.recruitment-workspace ::deep .recruitment-search__criteria-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    /* 2.75 rem on coarse pointers, per the WCAG 2.5.5 floor the app.css work applies
+       to the studio icon buttons. */
+    min-height: 2rem;
+}
+
+.recruitment-workspace ::deep .recruitment-search__active-empty {
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
+/* Borrows the tokens of the house .position-chip so the row reads as the same family
+   as the filter chips elsewhere, with a remove affordance the selector chips do not
+   need. */
+.recruitment-workspace ::deep .recruitment-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.25rem 0.55rem;
+    transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.recruitment-workspace ::deep .recruitment-chip:hover {
+    border-color: var(--electric-400);
+}
+
+.recruitment-workspace ::deep .recruitment-chip__remove {
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    line-height: 1;
+}
+
+.recruitment-workspace ::deep .recruitment-chip:hover .recruitment-chip__remove {
+    color: var(--text);
+}
+
+.recruitment-workspace ::deep .recruitment-chip--clear {
+    background: transparent;
+    border-style: dashed;
+    color: var(--text-muted);
+}
+
+.recruitment-workspace ::deep .recruitment-chip--clear:hover {
+    color: var(--text);
+}
+
+@media (pointer: coarse) {
+    .recruitment-workspace ::deep .recruitment-chip,
+    .recruitment-workspace ::deep .recruitment-search__criteria-trigger {
+        min-height: 2.75rem;
+    }
+
+    .recruitment-workspace ::deep .filter-drawer__close {
+        min-width: 2.75rem;
+        min-height: 2.75rem;
+    }
+}
+
+/* ── The one-line cohort readout ───────────────────────────────────────────── */
+
+.recruitment-workspace ::deep .recruitment-cohort-readout {
+    display: grid;
+    gap: 0.6rem;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-readout__line {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    line-height: 1.55;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-readout__suggestion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-raised);
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-readout__suggestion-copy {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    min-width: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-readout__method > summary {
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-readout__method-body {
+    display: grid;
+    gap: 0.6rem;
+    padding: 0.7rem 0 0;
+    font-size: 0.76rem;
+    line-height: 1.6;
+    color: var(--text-muted);
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-readout__method-block ul {
+    list-style: none;
+    margin: 0.35rem 0 0;
+    padding: 0;
+    display: grid;
+    gap: 0.2rem;
+}
+
+.recruitment-workspace ::deep .recruitment-cohort-readout__method-block li {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+/* ── Pointed-at player: the plot readout, the markers, the pinned sheet ───────
+   The map's markers carried no identity, so a coach could see a player sitting
+   far from every profile centre and have no way to learn who she was. Three
+   pieces answer that, and they share the cluster colour so the eye can tie them
+   together: a readout band above the plot, the marker states, and the sheet.
+   ────────────────────────────────────────────────────────────────────────────── */
+
+/* Sticky, because the band sits above a plot that renders some 740 px tall: a
+   coach pointing at a marker near the bottom of the cloud had the answer
+   scrolled off the top of the window. Pinning it under the command bar keeps the
+   name beside the gesture wherever in the plot the gesture happens. The opaque
+   background is load-bearing here — the markers scroll underneath it. */
+.recruitment-workspace ::deep .recruitment-map__readout {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.3rem 0.75rem;
+    margin: 0 0 0.6rem;
+    padding: 0.55rem 0.75rem;
+    min-height: 2.6rem;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    background: var(--surface);
+    font-size: 0.8rem;
+    line-height: 1.5;
+}
+
+/* Idle is quieter but keeps the band's height, so filling it does not nudge the
+   plot downwards under the cursor that is pointing at it. */
+.recruitment-workspace ::deep .recruitment-map__readout.is-idle {
+    color: var(--text-muted);
+}
+
+.recruitment-workspace ::deep .recruitment-map__readout-name {
+    color: var(--text);
+    font-size: 0.92rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-map__readout-meta,
+.recruitment-workspace ::deep .recruitment-map__readout-idle {
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-map__readout-axes {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+/* The markers answer the pointer, so they have to look answerable. */
+.recruitment-workspace ::deep .recruitment-map__point {
+    cursor: pointer;
+}
+
+.recruitment-workspace ::deep .recruitment-map__point:hover {
+    opacity: 1;
+    stroke: var(--text);
+    stroke-width: 1.6;
+}
+
+/* The pinned marker is the sheet's anchor on the plot: the contrasting outline
+   is what marks it, not the colour, which already means its profile. */
+.recruitment-workspace ::deep .recruitment-map__point.is-pinned {
+    opacity: 1;
+    stroke: var(--text);
+    stroke-width: 2;
+}
+
+/* The name is the sheet's trigger, and the keyboard path to it, so it is a real
+   button — stripped back to the text it replaced, plus the pressed state that
+   says which sheet is open. */
+.recruitment-workspace ::deep .recruitment-card__player-name {
+    appearance: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--cluster-color) 55%, transparent);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+}
+
+.recruitment-workspace ::deep .recruitment-card__player-name:hover {
+    text-decoration-color: var(--cluster-color);
+}
+
+.recruitment-workspace ::deep .recruitment-card__player-name[aria-pressed="true"] {
+    color: var(--cluster-color);
+    text-decoration-color: var(--cluster-color);
+}
+
+/* ── The pinned sheet ─────────────────────────────────────────────────────── */
+
+.recruitment-workspace ::deep .recruitment-sheet {
+    display: grid;
+    gap: 0.85rem;
+    margin: 0 0 1rem;
+    padding: 1rem 1.1rem 1.1rem;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--cluster-color);
+    border-radius: 0.6rem;
+    background: var(--surface);
+}
+
+.recruitment-workspace ::deep .recruitment-sheet:focus-visible {
+    outline: 2px solid var(--cluster-color);
+    outline-offset: 2px;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__identity h4 {
+    margin: 0.1rem 0 0;
+    font-size: 1.15rem;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__meta {
+    margin: 0.25rem 0 0;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__position {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.6rem 1rem;
+    margin: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__position dt {
+    color: var(--text-muted);
+    font-size: 0.68rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__position dd {
+    margin: 0.15rem 0 0;
+    color: var(--text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__typicality {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    line-height: 1.6;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__features {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.78rem;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__features caption {
+    caption-side: top;
+    padding: 0 0 0.5rem;
+    color: var(--text-muted);
+    font-size: 0.74rem;
+    line-height: 1.6;
+    text-align: left;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__features th,
+.recruitment-workspace ::deep .recruitment-sheet__features td {
+    padding: 0.4rem 0.5rem;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: middle;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__features thead th {
+    color: var(--text-muted);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__features tbody th {
+    color: var(--text);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__features tbody td {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* The tone is on the row, so the whole line reads as a strength or a weakness
+   rather than only the bar. It is a tint and never the only cue: the signed
+   number and, for an inverted feature, the "moins est mieux" tag carry it in
+   text. */
+.recruitment-workspace ::deep .recruitment-sheet__features tbody tr.is-strength {
+    background: color-mix(in srgb, var(--court-400) 10%, transparent);
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__features tbody tr.is-weakness {
+    background: color-mix(in srgb, var(--danger-400) 10%, transparent);
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__direction {
+    display: block;
+    margin-top: 0.1rem;
+    color: var(--text-muted);
+    font-size: 0.66rem;
+    font-weight: 500;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__gap {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__bar {
+    position: relative;
+    flex: 1 1 4rem;
+    min-width: 3rem;
+    height: 0.45rem;
+    border-radius: 999px;
+    background: var(--surface-soft);
+}
+
+/* Diverging like the cards' axis bars: the mid-point is the cohort mean, a
+   positive deviation grows right of centre and a negative one grows left.
+   The side and the colour are two classes on purpose — is-below/is-above place
+   the fill from the sign of z, is-favourable/is-unfavourable colour it from what
+   that sign is worth, and LowerIsBetter makes those disagree on four features.
+   Placing from the colour class left every fill anchored to the left edge, so a
+   negative and a positive deviation grew the same way. */
+.recruitment-workspace ::deep .recruitment-sheet__bar-fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-radius: 999px;
+    background: var(--text-muted);
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__bar-fill.is-above {
+    left: 50%;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__bar-fill.is-below {
+    right: 50%;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__bar-fill.is-favourable {
+    background: var(--court-400);
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__bar-fill.is-unfavourable {
+    background: var(--danger-400);
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__score {
+    min-width: 3.4rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.recruitment-workspace ::deep .recruitment-sheet__hint {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    line-height: 1.65;
+}
+
+@media (max-width: 720px) {
+    /* The bar is decorative and the number beside it is the reading, so the bar
+       is what goes when the row runs out of width — the same choice the cluster
+       cards' axis bars make at this breakpoint. */
+    .recruitment-workspace ::deep .recruitment-sheet__bar {
+        display: none;
+    }
+
+    /* With the bar gone the cell has one child, and a flex container sized to its
+       content no longer stretches to the row — which top-aligned the number on
+       every row whose label wrapped to two lines. Back to a plain cell, where
+       vertical-align does the centring. */
+    .recruitment-workspace ::deep .recruitment-sheet__gap {
+        display: table-cell;
+        text-align: right;
+    }
+
+    .recruitment-workspace ::deep .recruitment-sheet__features {
+        font-size: 0.74rem;
+    }
+
+    .recruitment-workspace ::deep .recruitment-sheet__features th,
+    .recruitment-workspace ::deep .recruitment-sheet__features td {
+        padding: 0.35rem 0.3rem;
+    }
+
+    .recruitment-workspace ::deep .recruitment-sheet__features thead th:nth-child(3) {
+        white-space: normal;
+    }
+}
+
+@media (pointer: coarse) {
+    /* The name button is a tap target, so it gets a tap target's height without
+       moving the text it replaced. */
+    .recruitment-workspace ::deep .recruitment-card__player-name {
+        padding: 0.3rem 0;
+    }
+}
+
+/* ── The cohort scope section of the filter drawer ───────────────────────────
+   The page already sent competition, season, day and month to the API as lists
+   and keyed its cohort cache on them; it simply offered no way to choose any of
+   them. These are the groups that editor renders, inside the page's one drawer
+   alongside the search criteria.
+   ────────────────────────────────────────────────────────────────────────────── */
+
+.recruitment-workspace ::deep .recruitment-scope__group {
+    margin: 0 0 1rem;
+    padding: 0;
+    border: 0;
+}
+
+.recruitment-workspace ::deep .recruitment-scope__group > legend {
+    padding: 0 0 0.5rem;
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+.recruitment-workspace ::deep .recruitment-scope {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.recruitment-workspace ::deep .recruitment-scope__note {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.74rem;
+    line-height: 1.6;
+}
+
+/* Loading and "could not load" are told apart from an empty catalogue on purpose:
+   four empty chip groups would read as "this league has one season", which is a
+   claim about the data rather than a missing feature. */
+.recruitment-workspace ::deep .recruitment-scope__state {
+    margin: 0;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 0.45rem;
+    background: var(--surface-soft);
+    color: var(--text-muted);
+    font-size: 0.76rem;
+    line-height: 1.6;
+}
+
+.recruitment-workspace ::deep .recruitment-scope__state--error {
+    border-color: color-mix(in srgb, var(--danger-400) 35%, transparent);
+    background: var(--danger-soft);
+    color: var(--danger-400);
+}
+
+/* The pooled-seasons caveat sits where the choice is made, not only in the cohort
+   readout: playing-time coverage measured 99.5 % for 2024-2025 against 4.1 % for
+   2025-2026, so cumulating seasons can hand back a cohort whose /60 denominators
+   come almost entirely from one of them. */
+.recruitment-workspace ::deep .recruitment-scope__warn {
+    margin: 0.5rem 0 0;
+    padding: 0.55rem 0.7rem;
+    border-left: 3px solid var(--warning-400);
+    border-radius: 0 0.35rem 0.35rem 0;
+    background: var(--warning-soft);
+    color: var(--text-body);
+    font-size: 0.73rem;
+    line-height: 1.6;
 }
